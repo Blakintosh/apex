@@ -11,6 +11,7 @@ ap-gdt.workspace = true
 ap-gdf.workspace = true
 ap-model.workspace = true
 crc32fast = "1"
+notify = "8"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
