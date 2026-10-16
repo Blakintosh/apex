@@ -31,6 +31,11 @@ behaviour is inventoried here; the interop isn't.
 
 ### Fixed from 0.4.4
 
+- **Install: a wrong APEX_BO3_ROOT (AP-BOOT, AP-BRW-01).** 0.4.4 fell through to the remembered root, TA_TOOLS_PATH
+  and Steam when APEX_BO3_ROOT named a folder that isn't an install, so a typo silently opened a different install.
+  The port treats the variable as an explicit choice: set but wrong means no install found. Test:
+  `ap_boot_fix_a_wrong_apex_bo3_root_finds_no_install` in `crates/ap-files/src/install.rs`.
+
 - **Preview: `siegeTime` stood still under a playing clip (AP-RND-20, AP-PREV-21).** 0.4.4 documented cb9 `siegeTime`
   as the playing xanim's seconds but never set it, so it was 0 in every frame. The port sets it from the pose while the
   pose drives the shown model (0 otherwise). Test: `ap_rnd_fix_siege_time_follows_the_playing_clip` in `crates/ap-render`.

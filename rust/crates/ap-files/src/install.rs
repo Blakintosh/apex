@@ -188,11 +188,11 @@ fn is_install(dir: &Path, inputs: &DetectInputs, probe: &Arc<dyn Probe>) -> bool
 fn resolve_root(inputs: &DetectInputs, remembered: Option<&str>, probe: &Arc<dyn Probe>) -> Option<PathBuf> {
     let detect = !inputs.simulate_no_install;
 
-    if detect
-        && let Some(explicit) = inputs.apex_bo3_root.as_deref().and_then(normalize)
-        && is_install(&explicit, inputs, probe)
-    {
-        return Some(explicit);
+    // APEX_BO3_ROOT is an explicit choice: when it's set but isn't an install, there is no install, rather than
+    // whichever one detection finds next (0.4.4 fell through, so a typo silently opened another install; fixed:
+    // `ap_boot_fix_a_wrong_apex_bo3_root_finds_no_install`).
+    if detect && let Some(explicit) = inputs.apex_bo3_root.as_deref().and_then(normalize) {
+        return is_install(&explicit, inputs, probe).then_some(explicit);
     }
 
     if let Some(remembered) = remembered.and_then(normalize)
@@ -436,7 +436,10 @@ mod tests {
         };
 
         assert_eq!(root(&inputs, Some(&remembered_text)), Some(env_root.clone()));
+        // A wrong APEX_BO3_ROOT finds nothing (fixed from 0.4.4, which fell through to the next candidate).
         inputs.apex_bo3_root = Some(text(&tmp.join("gone")));
+        assert_eq!(root(&inputs, Some(&remembered_text)), None);
+        inputs.apex_bo3_root = None;
         assert_eq!(root(&inputs, Some(&remembered_text)), Some(remembered.clone()));
         assert_eq!(root(&inputs, Some(&text(&tmp.join("gone-too")))), Some(tools.clone()));
         inputs.ta_tools_path = None;
@@ -661,5 +664,26 @@ mod tests {
         assert_eq!(display_name(r"D:\Games\BO3\"), "BO3");
         assert_eq!(display_name("D:/Games/BO3"), "BO3");
         assert_eq!(display_name(r"D:\"), r"D:\");
+    }
+}
+
+#[cfg(test)]
+mod fix_tests {
+    use super::*;
+
+    #[test]
+    fn ap_boot_fix_a_wrong_apex_bo3_root_finds_no_install() {
+        let dir = std::env::temp_dir().join(format!("apex-fix-root-{}", std::process::id()));
+        let real = dir.join("real");
+        std::fs::create_dir_all(real.join("deffiles")).unwrap();
+        std::fs::create_dir_all(real.join("source_data")).unwrap();
+        let inputs = DetectInputs {
+            apex_bo3_root: Some(dir.join("typo").to_string_lossy().into_owned()),
+            ta_tools_path: Some(real.to_string_lossy().into_owned()),
+            ..DetectInputs::default()
+        };
+        let probe: Arc<dyn Probe> = Arc::new(crate::probe::FsProbe);
+        assert_eq!(GameEnvironment::detect(&inputs, None, &probe).bo3_root(), None);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
