@@ -45,9 +45,9 @@ struct Loaded {
 const NOTE_SECONDS: u64 = 6;
 
 pub struct Workbench {
-    install: Install,
+    pub(crate) install: Install,
     pub(crate) document: Option<Entity<Document>>,
-    enc: GdtEncoding,
+    pub(crate) enc: GdtEncoding,
     pub(crate) explorer: Entity<Explorer>,
     pub(crate) tree_scroll: UniformListScrollHandle,
     menu_bar: Entity<MenuBarState>,
@@ -72,10 +72,13 @@ pub struct Workbench {
     // ── Links (links.rs): asset:// links waiting for the GDTs ──
     pub(crate) links: crate::links::Links,
     // ── Persistence (persist/): saving, the session journal, the watcher, settings ──
-    persist: Entity<crate::persist::Persist>,
+    pub(crate) persist: Entity<crate::persist::Persist>,
     _persist: Vec<Subscription>,
     // ── Table mode and compare (overlays.rs): drawn over the editor area ──
     pub(crate) overlays: crate::overlays::Overlays,
+    // ── Chrome (chrome/): the window title, the Explorer pane, updates, What's new, Locate… ──
+    pub(crate) chrome: crate::chrome::Chrome,
+    // ── end Chrome ──
 }
 
 impl Workbench {
@@ -93,7 +96,9 @@ impl Workbench {
         });
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
         let (persist, persist_links) = Self::make_persist(window, cx);
+        let chrome = crate::chrome::Chrome::new(window, cx);
         let mut bench = Workbench {
+            chrome,
             persist,
             _persist: persist_links,
             _explorer_opens: explorer_opens,
@@ -118,14 +123,20 @@ impl Workbench {
             overlays: Default::default(),
         };
         bench.links.window = Some(window.window_handle());
-        bench.load(cx);
+        // ── Chrome: --mock or APEX_FORCE_MOCK=1 starts on sample data (AP-BOOT-07) ──
+        if crate::chrome::sample::requested() {
+            bench.use_sample_data(cx);
+        } else {
+            bench.load(cx);
+        }
+        bench.chrome_started(window, cx);
         // ── Preview: the dock follows the active tab (preview/) ──
         crate::preview::Hub::install(&cx.entity(), window, cx);
         bench
     }
 
     /// Finds the install, indexes every GDT it lists and interprets its deffiles, off the UI thread.
-    fn load(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn load(&mut self, cx: &mut Context<Self>) {
         let enc = self.enc;
         let remembered = crate::persist::settings::snapshot(cx).bo3_root.clone();
         let stocklib = crate::persist::settings::snapshot(cx).stocklib_path.clone();
@@ -161,6 +172,7 @@ impl Workbench {
         let Some(loaded) = loaded else {
             self.install = Install::NotFound;
             self.links_ready(cx);
+            self.chrome_loaded(cx);
             cx.notify();
             return;
         };
@@ -198,6 +210,7 @@ impl Workbench {
         // ── Stock (stock/) ──
         self.attach_stock(stock, stock_root, cx);
         self.links_ready(cx);
+        self.chrome_loaded(cx);
         cx.notify();
     }
 
@@ -309,8 +322,15 @@ impl Workbench {
     }
     // ── end Asset editor ──
 
-    /// Runs a command from a key, a menu or the palette.
+    /// Runs a command from a key, a menu or the palette. A failure inside it is reported and Apex keeps running
+    /// (AP-BOOT-09, AP-BOOT-13).
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(failure) = crate::chrome::crash::guarded(|| self.run_command(command, window, cx)) {
+            self.command_failed(command, &failure, cx);
+        }
+    }
+
+    fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         if self.persist.update(cx, |p, cx| p.run(command, window, cx)) {
             return;
         }
@@ -333,6 +353,11 @@ impl Workbench {
             cx.notify();
             return;
         }
+        // ── Chrome (chrome/): Show Explorer, F6, updates, What's new, About ──
+        if self.run_chrome(command, window, cx) {
+            return;
+        }
+        // ── end Chrome ──
         if self.run_in_editor(command, window, cx) {
             cx.notify();
             return;
@@ -500,20 +525,23 @@ impl Workbench {
                 MenuEntry::Separator,
                 item(Command::CheckForUpdates),
             ])
-            .menu("Help", vec![item(Command::WhatsNew), item(Command::About)])
+            .menu("Help", vec![self.chrome_updates_menu(cx), item(Command::WhatsNew), item(Command::About)])
     }
 
     fn status(&self) -> String {
         match &self.install {
             Install::Loading => "Loading GDTs…".into(),
             Install::NotFound => "No Black Ops III install found".into(),
+            Install::Ready { gdts, assets, .. } if self.chrome.sample => {
+                format!("Sample data · {gdts} GDTs · {assets} assets")
+            }
             Install::Ready { gdts, assets, types, millis } => {
                 format!("Loaded {gdts} GDTs · {assets} assets · {types} asset types in {millis} ms")
             }
         }
     }
 
-    fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let explorer = self.explorer.clone();
         let chips_target = self.explorer.clone();
         let bench = cx.entity();
@@ -526,7 +554,7 @@ impl Workbench {
         // ── Stock (stock/): the source filter and the cards under the search ──
         let stock_extras = crate::stock::explorer::extras(&self.explorer, cx);
         Card::new()
-            .width(Width::Sidebar)
+            .grow()
             .child(vstack().pad(Space::S2).child(search))
             .child(
                 vstack()
@@ -551,7 +579,7 @@ impl Workbench {
     }
 
     /// The active tab's editor (editor/), or what to do first.
-    fn render_editor(&self) -> AnyElement {
+    fn render_editor(&self, cx: &mut Context<Self>) -> AnyElement {
         // ── Table mode and compare cover the editor area (overlays.rs) ──
         if let Some(overlay) = self.overlays.element() {
             return overlay;
@@ -559,12 +587,8 @@ impl Workbench {
         if let Some(editor) = self.active_editor() {
             return vstack().grow().child(editor).into_any_element();
         }
-        let (title, message) = match &self.install {
-            Install::Loading => ("Loading the install", "Indexing every GDT the BO3 tools list."),
-            Install::NotFound => ("Find your Black Ops III install", "Apex looked in TA_TOOLS_PATH and your Steam libraries."),
-            Install::Ready { .. } => ("Open an asset", "Pick one in the Explorer."),
-        };
-        Card::new().grow().child(EmptyState::new("start", title).message(message)).into_any_element()
+        // ── Chrome: the start page, or the no-install card (start.rs) ──
+        crate::start::view(self, cx)
     }
 }
 
@@ -629,27 +653,29 @@ impl Render for Workbench {
             bench.update(cx, |b, cx| b.run(c, window, cx));
         });
         let tabs = self.render_tabs(cx);
+        self.sync_window_title(window, cx);
+        let explorer = self.chrome_explorer(window, cx);
         scope.child(
             // A hole window: its backdrop paints the base surface around the 3D preview (preview/).
             vstack()
                 .fill()
-                .child(TitleBar::new().left(self.menus(cx)).right(crate::persist::Persist::render_title(&self.persist, cx)))
+                .child(TitleBar::new().left(self.menus(cx)).right(self.chrome_title_right(cx)))
                 .child(
                     hstack()
                         .grow()
                         .gap(Space::S2)
                         .pad_x(Space::S2)
-                        // The Preview layout tucks the Explorer away (preview/).
-                        .children((!crate::preview::maximized(cx)).then(|| self.render_explorer(cx)))
+                        // Show Explorer and the Preview layout tuck it away; its splitter sizes it (chrome/).
+                        .children(explorer)
                         .child(
                             vstack()
                                 .grow()
                                 .children(tabs)
-                                .child(self.render_editor())
+                                .child(self.render_editor(cx))
                                 .children(crate::persist::Persist::render_alerts(&self.persist, cx)),
                         ),
                 )
-                .child(StatusBar::new().message(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()))),
+                .child(self.chrome_status_bar(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()))),
         )
     }
 }

@@ -1,6 +1,7 @@
 //! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
 
 mod cells;
+mod chrome;
 mod clock;
 mod compare;
 mod commands;
@@ -15,16 +16,23 @@ mod overlays;
 mod palette;
 mod persist;
 mod preview;
+mod start;
 mod stock;
 mod table;
 mod tabs;
 #[cfg(test)]
 mod test_assets;
+mod updates;
 mod workbench;
 
 use titanium::prelude::*;
 
 fn main() {
+    // ── Chrome (chrome/): first thing, before any other thread exists: the update that started this one is finished
+    // (AP-BOOT-06) and every panic from here on is written to a crash log (AP-BOOT-08) ──
+    chrome::boot_updates();
+    chrome::crash::install(chrome::log_dir(), crate::updates::APP_VERSION);
+    // ── end Chrome ──
     // Before anything loads a DLL: never resolve native DLLs from the current folder or the BO3 install.
     winx::dll_dirs::harden_dll_search().ok();
     // ── Links (links.rs): a start with asset:// links hands them to the Apex that is running and exits (AP-LIB-15) ──

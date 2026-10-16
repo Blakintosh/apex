@@ -238,6 +238,11 @@ impl Persist {
         self.alert(text, String::new(), false, None, cx);
     }
 
+    /// A banner with a button, from outside the persistence code (a recovered failure, the decimal-comma warning).
+    pub(crate) fn banner(&mut self, text: String, detail: String, error: bool, action: Option<AlertAction>, cx: &mut Context<Self>) {
+        self.alert(text, detail, error, action, cx);
+    }
+
     fn alert(&mut self, text: String, detail: String, error: bool, action: Option<AlertAction>, cx: &mut Context<Self>) {
         let id = self.alerts.push(text, detail, error, action);
         if !error {
@@ -262,6 +267,7 @@ impl Persist {
         match action {
             Some(AlertAction::RetrySave) => self.save_all(Vec::new(), window, cx),
             Some(AlertAction::Review) => cx.emit(PersistEvent::ShowChanged),
+            Some(action @ (AlertAction::ShowLog | AlertAction::OpenRegionSettings)) => crate::chrome::run_alert(action, cx),
             None => {}
         }
         cx.notify();

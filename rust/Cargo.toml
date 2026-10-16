@@ -26,6 +26,8 @@ titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "82b6c2d9
 chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "82b6c2d9f792187ff216594e98133eaab9c903d4" }
 winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "82b6c2d9f792187ff216594e98133eaab9c903d4" }
 viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "82b6c2d9f792187ff216594e98133eaab9c903d4" }
+updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "82b6c2d9f792187ff216594e98133eaab9c903d4" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
 ap-files = { path = "crates/ap-files" }

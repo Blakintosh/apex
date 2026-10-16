@@ -1,0 +1,261 @@
+//! Apex's own update (AP-UPD): the `updates` crate's reducer held in one entity, its effects run as owned background
+//! tasks, the once-a-day check, install on close or relaunch at exit, and What's new's notes (AP-UPD-20). The title-bar
+//! chip, its flyout and the menu lines are in `chrome/updates_view.rs`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use futures::StreamExt as _;
+use titanium::prelude::*;
+use updates::{AppUpdateIo, AppUpdater, Block, UpdateConfig, UpdateEffect, UpdateEvent, UpdateState};
+
+use crate::guard::GuardedSpawn as _;
+
+/// Apex's version, as the updater, What's new and About say it.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Set to a feed (a URL or a `file:` path), a dev or test run checks that and nothing else (AP-UPD-02).
+pub const FEED_VARIABLE: &str = "GSCODE_UPDATE_FEED";
+
+/// How long a check that takes this long says "Checking for updates…" in the status line (AP-UPD-08).
+const SLOW_CHECK: Duration = Duration::from_millis(150);
+
+/// Apex's identity as an updater: `bin/Apex.exe` in the release bundle, `updates.log` beside the crash logs.
+pub fn config(logs: &std::path::Path) -> UpdateConfig {
+    let mut config = UpdateConfig::new("apex", "Apex", "Blakintosh/apex", APP_VERSION, "bin/Apex.exe").with_log_folder(logs);
+    // A test feed (`GSCODE_UPDATE_FEED=<x>.json`) keeps What's new off GitHub too: its notes are `<x>.notes.json`.
+    config.notes_feed_override = config.feed_override.as_ref().map(|f| format!("{}.notes.json", f.trim_end_matches(".json")));
+    config
+}
+
+/// What What's new shows (AP-SHELL-37, AP-UPD-20, AP-UPD-21).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Notes {
+    #[default]
+    Idle,
+    Loading,
+    Shown { blocks: Vec<Block>, url: String, https: bool },
+    Failed(String),
+}
+
+pub enum UpdatesEvent {
+    /// A line for the status bar (the palette's Check for updates).
+    Status(SharedString),
+    /// Install now worked: close, and the new version starts.
+    Restart,
+    /// The release notes arrived (or failed).
+    Notes,
+}
+
+impl EventEmitter<UpdatesEvent> for Updates {}
+
+pub struct Updates {
+    pub(crate) app: AppUpdater,
+    io: Arc<AppUpdateIo>,
+    task: Option<Task<()>>,
+    report: Option<Task<()>>,
+    reporting: bool,
+    /// The title-bar flyout is open.
+    pub(crate) open: bool,
+    pub(crate) notes: Notes,
+    notes_task: Option<Task<()>>,
+}
+
+impl Updates {
+    pub fn new(io: Arc<AppUpdateIo>) -> Self {
+        let app = AppUpdater::from_config(&io.config, io.blocked_reason());
+        Updates { app, io, task: None, report: None, reporting: false, open: false, notes: Notes::Idle, notes_task: None }
+    }
+
+    /// Once a day, after the first frame (AP-UPD-01). A dev or test run (its own data folder) never reaches the real
+    /// feed by itself: it checks only a test feed. Check now still works by hand.
+    pub fn boot_check(&mut self, test_run: bool, last: Option<&str>, cx: &mut Context<Self>) {
+        let test_feed = std::env::var_os(FEED_VARIABLE).is_some_and(|f| !f.is_empty());
+        if test_run && !test_feed {
+            return;
+        }
+        let now = Utc::now();
+        let last = last.and_then(parse_time);
+        let Some(record) = updates::check_to_record(last, now) else { return };
+        // Saved before checking, so a check that never finishes isn't retried on every start.
+        if let Some(settings) = crate::persist::settings::get(cx) {
+            let stamp = ap_files::settings::Timestamp::from_system_time(record.into());
+            settings.update(cx, |s, _| s.save_now(|u| u.last_update_check_utc = Some(stamp)));
+        }
+        self.event(UpdateEvent::Check { user_asked: false }, cx);
+    }
+
+    /// Check now, and the palette's Check for updates (`report`: the outcome goes to the status bar).
+    pub fn check_now(&mut self, report: bool, cx: &mut Context<Self>) {
+        // A check while one is under way, downloading or waiting just shows that state (AP-UPD-07).
+        let busy = matches!(self.app.state(), UpdateState::Checking | UpdateState::Downloading);
+        if !busy {
+            self.event(UpdateEvent::Check { user_asked: true }, cx);
+        }
+        if report {
+            self.reporting = true;
+            if self.app.state() == UpdateState::Checking {
+                self.report = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(SLOW_CHECK).await;
+                    this.update(cx, |this, cx| {
+                        if this.reporting && this.app.state() == UpdateState::Checking {
+                            cx.emit(UpdatesEvent::Status(this.app.result_text().into()));
+                        }
+                    })
+                    .ok();
+                }));
+            } else {
+                self.finish_report(cx);
+            }
+        }
+    }
+
+    fn finish_report(&mut self, cx: &mut Context<Self>) {
+        self.reporting = false;
+        self.report = None;
+        let text = self.app.result_text();
+        if !text.is_empty() {
+            cx.emit(UpdatesEvent::Status(text.into()));
+        }
+    }
+
+    /// The flyout opened or closed; closing puts a failed download or install away (AP-UPD-18).
+    pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.open = open;
+        if !open {
+            self.event(UpdateEvent::Dismiss, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn event(&mut self, event: UpdateEvent, cx: &mut Context<Self>) {
+        let was_checking = self.app.state() == UpdateState::Checking;
+        let (next, effects) = self.app.reduce(event);
+        self.app = next;
+        for effect in effects {
+            self.run(effect, cx);
+        }
+        if self.reporting && was_checking && self.app.state() != UpdateState::Checking {
+            self.finish_report(cx);
+        }
+        // When a newer release appears the flyout has a chip to open from; nothing else to close here.
+        cx.notify();
+    }
+
+    fn run(&mut self, effect: UpdateEffect, cx: &mut Context<Self>) {
+        let io = self.io.clone();
+        match effect {
+            UpdateEffect::RequestRestart => cx.emit(UpdatesEvent::Restart),
+            // Exit effects run in `exit`, synchronously.
+            UpdateEffect::SwapOnExit(_) | UpdateEffect::Relaunch => {}
+            UpdateEffect::Log(line) => {
+                // detach: one line appended to updates.log; nothing waits for it.
+                cx.guarded_spawn(move || io.log(&line)).detach();
+            }
+            effect @ (UpdateEffect::Fetch | UpdateEffect::Download(_) | UpdateEffect::Swap(_)) => {
+                let (tx, mut rx) = futures::channel::mpsc::unbounded();
+                let work = cx.guarded_spawn(move || {
+                    io.run(effect, &mut |event| {
+                        tx.unbounded_send(event).ok();
+                    });
+                });
+                self.task = Some(cx.spawn(async move |this, cx| {
+                    while let Some(event) = rx.next().await {
+                        if this.update(cx, |this, cx| this.event(event, cx)).is_err() {
+                            break;
+                        }
+                    }
+                    work.await;
+                }));
+            }
+        }
+    }
+
+    /// At exit: an update set to install on close is swapped in, or the new version started after Install now
+    /// (AP-UPD-16, AP-UPD-17).
+    pub fn exit(&mut self) {
+        let (next, effects) = self.app.reduce(UpdateEvent::Exit);
+        self.app = next;
+        for effect in effects {
+            self.io.run(effect, &mut |_| {});
+        }
+    }
+
+    // ── What's new ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// Reads this version's release notes off the UI thread; `Notes` is emitted when they are in.
+    pub fn load_notes(&mut self, cx: &mut Context<Self>) {
+        self.notes = Notes::Loading;
+        let config = self.io.config.clone();
+        let task = cx.guarded_spawn(move || updates::fetch_notes(&config, APP_VERSION));
+        let config = self.io.config.clone();
+        self.notes_task = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.notes = match result {
+                    Some(Ok(notes)) => {
+                        Notes::Shown { blocks: notes.blocks(&config), https: notes.has_https_url(), url: notes.url }
+                    }
+                    Some(Err(sentence)) => Notes::Failed(sentence),
+                    None => Notes::Failed("GitHub couldn't be reached. Check your connection.".into()),
+                };
+                cx.emit(UpdatesEvent::Notes);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The page to open for "All release notes on GitHub": the release's own when it is https, else the list.
+    pub fn releases_page(&self) -> String {
+        match &self.notes {
+            Notes::Shown { url, https: true, .. } => url.clone(),
+            _ => self.io.config.releases_page(),
+        }
+    }
+}
+
+/// A saved check time (`2026-01-02T03:04:05.1234567Z`) as a date, or None when it isn't one.
+fn parse_time(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_upd_01_a_saved_time_with_ticks_reads_back() {
+        let t = parse_time("2026-01-02T03:04:05.1234567Z").expect("a time");
+        assert_eq!(t.timestamp(), 1_767_323_045);
+        assert!(parse_time("yesterday").is_none());
+    }
+
+    #[test]
+    fn ap_upd_01_the_check_is_due_once_a_day() {
+        let now = parse_time("2026-01-03T00:00:00Z").expect("now");
+        assert!(updates::check_to_record(None, now).is_some());
+        assert!(updates::check_to_record(parse_time("2026-01-02T12:00:00Z"), now).is_none());
+        assert!(updates::check_to_record(parse_time("2026-01-02T00:00:00Z"), now).is_some());
+        // A saved time in the future counts as due.
+        assert!(updates::check_to_record(parse_time("2026-02-01T00:00:00Z"), now).is_some());
+    }
+
+    #[test]
+    fn ap_upd_config_names_apex() {
+        let c = config(std::path::Path::new("logs"));
+        assert_eq!(c.exe_bundle_path, "bin/Apex.exe");
+        assert_eq!(c.repository, "Blakintosh/apex");
+        assert_eq!(c.bundle_name("0.5.0"), "apex-0.5.0-win-x64.zip");
+        assert_eq!(c.installer_name(), "apex-setup.exe");
+    }
+
+    #[test]
+    fn ap_upd_20_whats_new_is_due_for_a_version_not_yet_shown() {
+        assert!(updates::whats_new_due("0.5.0", None));
+        assert!(updates::whats_new_due("0.5.0", Some("0.4.4")));
+        assert!(!updates::whats_new_due("0.5.0", Some("0.5.0")));
+        assert!(!updates::whats_new_due("0.0.0-dev", None));
+    }
+}

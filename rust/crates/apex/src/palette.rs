@@ -431,14 +431,8 @@ fn command_detail(info: &commands::Info, checked: Option<bool>) -> &'static str 
 const NOT_WIRED: &[Command] = &[
     Command::GoToReference,
     Command::ShowAllTabs,
-    Command::ToggleExplorer,
     Command::MaximizePreview,
     Command::PreviewWindow,
-    Command::NextPane,
-    Command::PreviousPane,
-    Command::CheckForUpdates,
-    Command::SyncWithRadiant,
-    Command::WhatsNew,
     Command::ShowChangedAssets,
     Command::ShowProblemAssets,
     Command::ClearFilters,
@@ -451,12 +445,6 @@ const NOT_WIRED: &[Command] = &[
     Command::Fire,
     Command::AimDownSights,
     Command::ResetRecoil,
-    Command::OpenFileMenu,
-    Command::OpenEditMenu,
-    Command::OpenViewMenu,
-    Command::OpenAssetMenu,
-    Command::OpenToolsMenu,
-    Command::OpenHelpMenu,
 ];
 
 pub fn wired(command: Command) -> bool {

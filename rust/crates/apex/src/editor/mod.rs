@@ -408,6 +408,16 @@ impl AssetEditor {
         }
     }
 
+    /// F6: the keyboard goes to the form (chrome/).
+    pub fn focus_form(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+    }
+
+    /// Whether the keyboard is anywhere in this editor (F6 moves on from the pane it is in).
+    pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
     /// Ctrl+F: the filter takes the keyboard with its text selected.
     pub fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter.update(cx, |input, cx| {

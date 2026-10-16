@@ -140,10 +140,12 @@ pub fn checked(bench: &Workbench, command: Command, cx: &App) -> Option<bool> {
         Command::GroupByGdt => Some(bench.explorer.read(cx).grouping() == crate::explorer::Grouping::Gdt),
         Command::GroupByType => Some(bench.explorer.read(cx).grouping() == crate::explorer::Grouping::Type),
         Command::ToggleInspector => Some(bench.inspector),
-        Command::ThemeGraphite => Some(Theme::get(cx).id == ThemeId::Graphite),
-        Command::ThemeSlate => Some(Theme::get(cx).id == ThemeId::Slate),
-        Command::ThemeMidnight => Some(Theme::get(cx).id == ThemeId::Midnight),
-        Command::ThemeLight => Some(Theme::get(cx).id == ThemeId::Light),
+        // ── Chrome: the themes are a radio group on the saved choice, Match Windows among them; so is Show Explorer ──
+        Command::ThemeSystem | Command::ThemeGraphite | Command::ThemeSlate | Command::ThemeMidnight | Command::ThemeLight => {
+            crate::chrome::theme_checked(command, cx)
+        }
+        Command::ToggleExplorer => Some(bench.chrome.explorer_visible),
+        // ── end Chrome ──
         _ => None,
     }
 }

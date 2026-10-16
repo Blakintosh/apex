@@ -7,6 +7,8 @@
 
 mod backup;
 mod catalog;
+pub mod crash;
+pub mod field_files;
 pub mod components;
 mod guard;
 mod install;

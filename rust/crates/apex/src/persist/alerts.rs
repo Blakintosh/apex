@@ -10,6 +10,10 @@ pub enum AlertAction {
     RetrySave,
     /// List the changed assets (the restore's "Review").
     Review,
+    /// Show the crash log a recovered failure wrote (AP-BOOT-13).
+    ShowLog,
+    /// Open Windows' Region settings (AP-SHELL-40).
+    OpenRegionSettings,
 }
 
 impl AlertAction {
@@ -17,6 +21,8 @@ impl AlertAction {
         match self {
             AlertAction::RetrySave => "Retry",
             AlertAction::Review => "Review",
+            AlertAction::ShowLog => "Show log",
+            AlertAction::OpenRegionSettings => "Open Region settings",
         }
     }
 }

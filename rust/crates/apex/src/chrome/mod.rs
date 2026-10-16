@@ -1,0 +1,503 @@
+//! The app's chrome around the editor (AP-BOOT, AP-SHELL, AP-UPD, AP-THEME, AP-WIN): the window title, the Explorer
+//! pane (Show Explorer, its splitter and saved width, F6), the theme following Windows live, the update chip and What's
+//! new, About, the regional-format banner, Locate…, and a command that fails being reported instead of ending Apex.
+//!
+//! One [`Chrome`] struct held by the workbench; its behaviour is `impl Workbench` here so the workbench file stays
+//! small. The start page is `start.rs`; the updater is `updates.rs`.
+
+pub mod crash;
+pub mod panes;
+pub mod regional;
+pub mod sample;
+mod updates_view;
+
+use std::sync::Arc;
+
+use titanium::actions::Focusable as _;
+use titanium::actions::gpui::AnyWindowHandle;
+use titanium::prelude::*;
+use updates::AppUpdateIo;
+
+use crate::commands::Command;
+use crate::persist::AlertAction;
+use crate::persist::settings;
+use crate::updates::{APP_VERSION, Notes, Updates, UpdatesEvent};
+use crate::workbench::{Install, Workbench};
+
+use panes::Pane;
+
+/// The chrome's state, held by the workbench.
+pub struct Chrome {
+    pub(crate) updates: Entity<Updates>,
+    pub(crate) explorer_visible: bool,
+    /// The Explorer's saved width; what is drawn is fitted to the window (AP-SHELL-24).
+    pub(crate) explorer_width: f64,
+    /// Locate…'s last refusal, in the card's words (AP-SHELL-22), and whether one is being checked.
+    pub(crate) locate_error: Option<SharedString>,
+    pub(crate) locating: bool,
+    /// The start page is showing sample data instead of an install (AP-BOOT-07).
+    pub(crate) sample: bool,
+    /// What's new is open now.
+    whats_new_open: bool,
+    /// The window title last set.
+    title: String,
+    /// The pane F6 last moved to.
+    pane: Option<Pane>,
+    /// Locate… found an install: the Explorer's search takes the keyboard once it has loaded (AP-SHELL-22).
+    focus_search: bool,
+    locate_task: Option<Task<()>>,
+    window: AnyWindowHandle,
+    _subs: Vec<Subscription>,
+}
+
+/// The logs folder: `APEX_LOG_DIR`, else beside the machine-local files (AP-BOOT-23).
+pub fn log_dir() -> std::path::PathBuf {
+    let over = std::env::var_os(ap_files::crash::LOG_DIR_VARIABLE).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    ap_files::crash::log_dir(&ap_files::settings::DataEnv::from_system(), over, &std::env::temp_dir())
+}
+
+/// Whether this is a development or test run: it has its own data folder, so it never reaches the real update feed
+/// by itself (AP-UPD-02).
+fn test_run() -> bool {
+    [ap_files::settings::DATA_DIR_VARIABLE, ap_files::settings::SETTINGS_DIR_VARIABLE]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some_and(|d| !d.is_empty()))
+}
+
+/// The updater's IO, made once: `main` finishes a previous update with it before anything else (AP-BOOT-06).
+static IO: std::sync::OnceLock<Arc<AppUpdateIo>> = std::sync::OnceLock::new();
+
+fn updater_io() -> Arc<AppUpdateIo> {
+    IO.get_or_init(|| Arc::new(AppUpdateIo::new(crate::updates::config(&log_dir())))).clone()
+}
+
+/// First thing in `main`, before any other thread exists: takes `GSCODE_UPDATE_PARENT` out of the environment (so the
+/// tools Apex starts don't inherit it), waits for the version that relaunched this one to exit, and removes the
+/// `.old` files it left (AP-BOOT-06).
+pub fn boot_updates() {
+    let parent = updates::platform::take_parent();
+    updater_io().finish_previous_update(parent.as_deref());
+}
+
+impl Chrome {
+    pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let saved = settings::snapshot(cx);
+        let updates = cx.new(|_| Updates::new(updater_io()));
+        let mut subs = Vec::new();
+        subs.push(cx.observe(&updates, |_, _, cx| cx.notify()));
+        subs.push(cx.subscribe_in(&updates, window, |this: &mut Workbench, _, event: &UpdatesEvent, window, cx| match event {
+            UpdatesEvent::Status(text) => this.set_note(text.clone(), cx),
+            // Install now: the window closes through the same path as any close, and Apex relaunches at exit.
+            UpdatesEvent::Restart => window.remove_window(),
+            UpdatesEvent::Notes => this.whats_new_arrived(window, cx),
+        }));
+        // Match Windows follows the system live (AP-THEME-01).
+        subs.push(cx.observe_window_appearance(window, |this: &mut Workbench, window, cx| this.follow_system_theme(window, cx)));
+        // Install on close, or the new version after Install now (AP-UPD-16, AP-UPD-17).
+        let exit = updates.clone();
+        subs.push(cx.on_app_quit(move |_, cx| {
+            exit.update(cx, |u, _| u.exit());
+            async {}
+        }));
+        Chrome {
+            updates,
+            explorer_visible: saved.explorer_visible,
+            explorer_width: saved.explorer_width,
+            locate_error: None,
+            locating: false,
+            sample: false,
+            whats_new_open: false,
+            title: String::new(),
+            pane: None,
+            focus_search: false,
+            locate_task: None,
+            window: window.window_handle(),
+            _subs: subs,
+        }
+    }
+}
+
+/// "Apex", "<asset> — Apex", or "● <asset> — Apex" while that asset has unsaved changes (AP-SHELL-02).
+pub fn window_title(asset: Option<&str>, changed: bool) -> String {
+    match asset {
+        None => "Apex".to_owned(),
+        Some(name) if changed => format!("● {name} — Apex"),
+        Some(name) => format!("{name} — Apex"),
+    }
+}
+
+/// Whether `command`'s theme is the saved choice (a radio group): an unknown choice counts as Match Windows.
+pub fn theme_checked(command: Command, cx: &App) -> Option<bool> {
+    let name = settings::theme_name(command)?;
+    let saved = settings::snapshot(cx);
+    let known = ["Graphite", "Slate", "Midnight", "Light"].contains(&saved.theme.as_str());
+    let choice = if known { saved.theme.as_str() } else { "System" };
+    Some(choice == name)
+}
+
+/// What a banner's button does outside the persistence code.
+pub fn run_alert(action: AlertAction, cx: &mut App) {
+    match action {
+        AlertAction::OpenRegionSettings => {
+            winx::locale::open_region_settings();
+        }
+        AlertAction::ShowLog => {
+            let log = crash::last_log().unwrap_or_else(log_dir);
+            cx.reveal_path(&log);
+        }
+        AlertAction::RetrySave | AlertAction::Review => {}
+    }
+}
+
+impl Workbench {
+    // ── Commands ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// Runs the commands the chrome owns; true when it did.
+    pub(crate) fn run_chrome(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match command {
+            Command::ToggleExplorer => self.set_explorer_visible(!self.chrome.explorer_visible, window, cx),
+            Command::NextPane => self.cycle_pane(true, window, cx),
+            Command::PreviousPane => self.cycle_pane(false, window, cx),
+            Command::CheckForUpdates => {
+                let updates = self.chrome.updates.clone();
+                updates.update(cx, |u, cx| u.check_now(true, cx));
+            }
+            Command::WhatsNew => self.show_whats_new(window, cx),
+            Command::About => updates_view::open_about(window, cx),
+            // Saved as System by the persistence code; applied here from the window's own appearance.
+            Command::ThemeSystem => self.follow_system_theme(window, cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// After a recovered failure: the status line says so, and a banner names the command, with the log a click
+    /// away (AP-BOOT-13).
+    pub(crate) fn command_failed(&mut self, command: Command, failure: &crash::Failure, cx: &mut Context<Self>) {
+        let kept = self.persist.read(cx).is_session_kept();
+        let mut text = format!("“{}” stopped: something went wrong inside Apex.", command.info().name.trim_end_matches('…'));
+        if kept {
+            text.push_str(" Your changes are kept.");
+        }
+        let mut detail = failure.message.clone();
+        if let Some(log) = &failure.log {
+            detail.push_str(&format!("\nDetails: {}", log.display()));
+        }
+        self.set_note("That didn't work".into(), cx);
+        self.persist.update(cx, |p, cx| p.banner(text, detail, true, Some(AlertAction::ShowLog), cx));
+    }
+
+    // ── Panes (AP-SHELL-23, AP-SHELL-24, AP-WIN-17) ──────────────────────────────────────────────────────────────
+
+    fn set_explorer_visible(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.chrome.explorer_visible = shown;
+        if let Some(s) = settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.explorer_visible = shown));
+        }
+        if !shown && self.explorer_has_focus(window, cx) {
+            self.refocus(window, cx);
+        }
+        if shown {
+            self.focus_explorer(window, cx);
+        }
+    }
+
+    /// The keyboard is in the Explorer: its tree or its search box.
+    fn explorer_has_focus(&self, window: &Window, cx: &App) -> bool {
+        tree_has_focus("explorer", window, cx) || self.explorer.read(cx).input.read(cx).focus_handle(cx).contains_focused(window, cx)
+    }
+
+    /// Moves the keyboard to the Explorer (its search box; ↓ goes on into the tree).
+    fn focus_explorer(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.explorer.read(cx).input.clone();
+        input.update(cx, |i, cx| i.focus(window, cx));
+    }
+
+    /// The Explorer's width as drawn for a window `window_width` wide.
+    pub(crate) fn explorer_width(&self, window_width: f32) -> f32 {
+        let right = if self.inspector { Width::Sidebar.px() } else { 0.0 };
+        panes::explorer_width(self.chrome.explorer_width, window_width, right)
+    }
+
+    /// The Explorer's pane and the handle that sizes it, or nothing while it is hidden or tucked away.
+    pub(crate) fn chrome_explorer(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.chrome.explorer_visible || crate::preview::maximized(cx) {
+            return None;
+        }
+        let window_width = f32::from(window.bounds().size.width);
+        let right = if self.inspector { Width::Sidebar.px() } else { 0.0 };
+        let width = self.explorer_width(window_width);
+        let (min, max) = panes::drag_limits(window_width, right);
+        let (drag, reset) = (cx.entity(), cx.entity());
+        Some(
+            SizedPane::new(width)
+                .child(self.render_explorer(cx))
+                .handle(
+                    Splitter::new("explorer-split", Edge::Leading, width, min, max)
+                        .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
+                        .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(248.0, cx))),
+                    Edge::Leading,
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn set_explorer_width(&mut self, width: f64, cx: &mut Context<Self>) {
+        self.chrome.explorer_width = width;
+        if let Some(s) = settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.explorer_width = width));
+        }
+        cx.notify();
+    }
+
+    /// F6 / Shift+F6: the keyboard moves to the next pane that is showing.
+    fn cycle_pane(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.active_editor();
+        let mut showing = Vec::new();
+        if self.chrome.explorer_visible && !crate::preview::maximized(cx) {
+            showing.push(Pane::Explorer);
+        }
+        if editor.is_some() {
+            showing.push(Pane::Editor);
+        }
+        let current = if self.explorer_has_focus(window, cx) {
+            Some(Pane::Explorer)
+        } else if editor.as_ref().is_some_and(|e| e.read(cx).contains_focus(window, cx)) {
+            Some(Pane::Editor)
+        } else {
+            None
+        };
+        let Some(to) = panes::next_pane(current, forward, &showing) else { return };
+        self.chrome.pane = Some(to);
+        match to {
+            Pane::Explorer => self.focus_explorer(window, cx),
+            Pane::Editor => {
+                if let Some(editor) = editor {
+                    editor.update(cx, |e, cx| e.focus_form(window, cx));
+                }
+            }
+        }
+    }
+
+    // ── Theme (AP-THEME-01) ──────────────────────────────────────────────────────────────────────────────────────
+
+    /// Windows switched between light and dark: Match Windows follows it at once.
+    pub(crate) fn follow_system_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = settings::snapshot(cx);
+        if ["Graphite", "Slate", "Midnight", "Light"].contains(&saved.theme.as_str()) {
+            return;
+        }
+        let id = settings::theme_for("System", titanium::theme::window_is_dark(window));
+        if Theme::get(cx).id != id {
+            Theme::set(id, cx);
+        }
+    }
+
+    // ── The window title (AP-SHELL-02) ───────────────────────────────────────────────────────────────────────────
+
+    /// Rewrites the OS window title when the open asset, or whether it has changes, moved.
+    pub(crate) fn sync_window_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = match (&self.document, self.tabs.active_id()) {
+            (Some(document), Some(id)) => {
+                let d = document.read(cx);
+                window_title(Some(d.store.record(id).name()), d.store.change_count(id) > 0)
+            }
+            _ => window_title(None, false),
+        };
+        if title != self.chrome.title {
+            window.set_window_title(&title);
+            self.chrome.title = title;
+        }
+    }
+
+    /// The title bar's right end: the update chip while there is an update, then the session chip and Save.
+    pub(crate) fn chrome_title_right(&self, cx: &App) -> AnyElement {
+        hstack()
+            .gap(Space::S1)
+            .align(Align::Center)
+            .children(updates_view::chip(&self.chrome.updates, cx))
+            .child(crate::persist::Persist::render_title(&self.persist, cx))
+            .into_any_element()
+    }
+
+    /// Help ▸ Updates.
+    pub(crate) fn chrome_updates_menu(&self, cx: &App) -> MenuEntry {
+        updates_view::menu(&self.chrome.updates, cx)
+    }
+
+    // ── Start and boot (AP-BOOT-15) ──────────────────────────────────────────────────────────────────────────────
+
+    /// After the first frame: the daily update check and the decimal-comma warning.
+    pub(crate) fn chrome_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crash::mark_started();
+        cx.on_next_frame(window, |this, _, cx| {
+            let last = settings::snapshot(cx).last_update_check_utc.as_ref().map(|t| t.as_str().to_owned());
+            let updates = this.chrome.updates.clone();
+            updates.update(cx, |u, cx| u.boot_check(test_run(), last.as_deref(), cx));
+            if regional::decimal_symbol().is_some_and(|s| regional::is_comma(&s)) {
+                this.persist.update(cx, |p, cx| {
+                    p.banner(regional::BANNER.into(), String::new(), true, Some(AlertAction::OpenRegionSettings), cx);
+                });
+            }
+        });
+    }
+
+    /// The install loaded or wasn't found: What's new opens by itself when this version's hasn't been shown
+    /// (AP-UPD-20), and a Locate… that found an install hands the keyboard to the Explorer's search.
+    pub(crate) fn chrome_loaded(&mut self, cx: &mut Context<Self>) {
+        let ready = matches!(self.install, Install::Ready { .. });
+        let seen = settings::snapshot(cx).last_seen_version.clone();
+        let whats_new = ready && !test_run() && updates::whats_new_due(APP_VERSION, seen.as_deref());
+        let focus = ready && std::mem::take(&mut self.chrome.focus_search);
+        if !whats_new && !focus {
+            return;
+        }
+        let (window, bench) = (self.chrome.window, cx.entity());
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| {
+                    bench.update(cx, |b, cx| {
+                        if focus {
+                            let input = b.explorer.read(cx).input.clone();
+                            input.update(cx, |i, cx| i.focus(window, cx));
+                        }
+                        if whats_new && !titanium::overlay::is_dialog_open(window, cx) {
+                            b.show_whats_new(window, cx);
+                        }
+                    });
+                })
+                .ok();
+        });
+    }
+
+    // ── What's new (AP-SHELL-37, AP-UPD-20) ──────────────────────────────────────────────────────────────────────
+
+    fn show_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chrome.whats_new_open {
+            return;
+        }
+        self.chrome.whats_new_open = true;
+        let updates = self.chrome.updates.clone();
+        updates.update(cx, |u, cx| u.load_notes(cx));
+        self.open_whats_new_dialog(window, cx);
+    }
+
+    fn open_whats_new_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (updates, me) = (self.chrome.updates.clone(), cx.entity());
+        updates_view::open_whats_new(&updates, window, cx, move |_, cx| {
+            me.update(cx, |b, _| b.chrome.whats_new_open = false);
+        });
+    }
+
+    /// The notes arrived: the dialog is redrawn with them, and the version is marked seen (only now that notes were
+    /// shown, so a failed read tries again next start).
+    fn whats_new_arrived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.chrome.whats_new_open {
+            return;
+        }
+        if matches!(self.chrome.updates.read(cx).notes, Notes::Shown { .. })
+            && let Some(s) = settings::get(cx)
+        {
+            s.update(cx, |s, _| s.save_now(|u| u.last_seen_version = Some(APP_VERSION.to_owned())));
+        }
+        titanium::overlay::close_dialog(window, cx);
+        self.chrome.whats_new_open = true;
+        self.open_whats_new_dialog(window, cx);
+    }
+
+    /// "Look around with sample data" (AP-BOOT-07).
+    pub(crate) fn look_around(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.use_sample_data(cx);
+    }
+
+    /// Opens the generated sample assets in place of an install: no root, so nothing can be saved to disk.
+    pub(crate) fn use_sample_data(&mut self, cx: &mut Context<Self>) {
+        let store = sample::store(self.enc);
+        self.install = Install::Ready { gdts: store.gdts().count(), assets: store.records().count(), types: sample::schemas().len(), millis: 0 };
+        self.chrome.sample = true;
+        let document = cx.new(|_| crate::document::Document::new(store));
+        let explorer = self.explorer.clone();
+        cx.observe(&document, move |_, _, cx| {
+            explorer.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach(); // detach: lives as long as the document, which lives as long as the window
+        self.explorer.update(cx, |e, cx| e.set_document(document.clone(), cx));
+        self.persist.update(cx, |p, cx| p.attach(document.clone(), cx));
+        self.document = Some(document);
+        self.links_ready(cx);
+        self.chrome_loaded(cx);
+        cx.notify();
+    }
+
+    /// The status bar: its message, and "Mock data" at the right in a sample-data run (AP-SHELL-09).
+    pub(crate) fn chrome_status_bar(&self, message: String) -> StatusBar {
+        let bar = StatusBar::new().message(message);
+        if self.chrome.sample { bar.right("Mock data") } else { bar }
+    }
+
+    // ── Locate… (AP-SHELL-21, AP-SHELL-22) ───────────────────────────────────────────────────────────────────────
+
+    /// Asks for the Black Ops III folder, checks it off the UI thread, and either starts loading it or says what is
+    /// wrong with it on the card.
+    pub(crate) fn locate(&mut self, cx: &mut Context<Self>) {
+        if self.chrome.locating {
+            return;
+        }
+        let pick = pick_folder("Choose the Black Ops III folder".into(), cx);
+        self.chrome.locate_task = Some(cx.spawn(async move |this, cx| {
+            let Some(folder) = pick.await else { return };
+            let text = folder.to_string_lossy().into_owned();
+            let Ok(work) = this.update(cx, |this, cx| {
+                this.chrome.locating = true;
+                this.chrome.locate_error = None;
+                cx.notify();
+                crate::guard::GuardedSpawn::guarded_spawn(&**cx, move || {
+                    let inputs = ap_files::DetectInputs::from_system();
+                    let probe: Arc<dyn ap_files::Probe> = Arc::new(ap_files::FsProbe);
+                    ap_files::locate(&text, &inputs, &probe)
+                        .map(|env| env.bo3_root().map(|p| p.to_string_lossy().into_owned()))
+                        .map_err(|e| e.to_string())
+                })
+            }) else {
+                return;
+            };
+            let result = work.await;
+            this.update(cx, |this, cx| this.located(result, cx)).ok();
+        }));
+    }
+
+    fn located(&mut self, result: Option<Result<Option<String>, String>>, cx: &mut Context<Self>) {
+        self.chrome.locating = false;
+        match result {
+            Some(Ok(Some(root))) => {
+                if let Some(s) = settings::get(cx) {
+                    s.update(cx, |s, _| s.save_now(|u| u.bo3_root = Some(root)));
+                }
+                self.chrome.locate_error = None;
+                self.chrome.focus_search = true;
+                self.install = Install::Loading;
+                self.load(cx);
+            }
+            Some(Ok(None)) | None => {
+                self.chrome.locate_error = Some("Apex couldn't read that folder. Choose the Black Ops III folder the mod tools are installed in.".into());
+            }
+            Some(Err(message)) => self.chrome.locate_error = Some(message.into()),
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_shell_02_the_window_title_names_the_open_asset() {
+        assert_eq!(window_title(None, false), "Apex");
+        assert_eq!(window_title(None, true), "Apex");
+        assert_eq!(window_title(Some("wpn_ar_havoc"), false), "wpn_ar_havoc — Apex");
+        assert_eq!(window_title(Some("wpn_ar_havoc"), true), "● wpn_ar_havoc — Apex");
+    }
+}

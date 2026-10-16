@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 titanium.workspace = true
 winx.workspace = true
+# The app's self-update and What's new (updates.rs); chrono is the dates it takes and the crash log's local time.
+updates.workspace = true
+chrono.workspace = true
 ap-gdt.workspace = true
 ap-gdf.workspace = true
 ap-files.workspace = true
