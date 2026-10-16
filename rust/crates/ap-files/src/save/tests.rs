@@ -890,3 +890,50 @@ fn a_sidecar_edit_changes_only_its_value_and_a_conflict_lists_the_key() {
     assert_eq!(r.status, SaveStatus::Saved);
     assert!(untouched(&s, &WEAPON_GDTX.replace("\"wtKick1\" \"0.5\"", "\"wtKick1\" \"0.7\"")));
 }
+
+// ── Fixed from C#: ReplaceFileW moved the original away (1176) ─────────────
+
+#[test]
+fn ap_save_fix_1176_a_replace_that_moved_the_original_away_still_saves() {
+    let env = Env::new();
+    let (p, stamp) = env.file("r.gdt", SMALL_GDT);
+    let aside = env.root.join("moved-away.gdt");
+    let mut svc = env.service();
+    let to = aside.clone();
+    svc.hooks.replace_file = Some(Box::new(move |target, _staged| {
+        fs::rename(target, &to)?;
+        Err(std::io::Error::from_raw_os_error(1176))
+    }));
+    let r = save_one(&svc, request(&p, Some(stamp), vec![set(SMALL_GDT, "alpha", "type", "animated")]));
+    assert_eq!(r.status, SaveStatus::Saved, "{}", r.message);
+    assert!(text(&p).contains("\"animated\"") && !temp_path(&p).exists());
+    assert!(r.backup_path.as_ref().is_some_and(|b| b.exists()));
+}
+
+#[test]
+fn ap_save_fix_1176_never_deletes_the_staged_file_while_the_target_is_missing() {
+    let env = Env::new();
+    let (p, stamp) = env.file("r.gdt", SMALL_GDT);
+    let clock = FakeClock::new();
+    let mut svc = env.service().with_waiter(clock.clone());
+    let held: Arc<Mutex<Option<File>>> = Arc::new(Mutex::new(None));
+    let hold = held.clone();
+    svc.hooks.replace_file = Some(Box::new(move |target, staged| {
+        if target.exists() {
+            fs::remove_file(target)?;
+        }
+        // Another program holds the staged file with no sharing, so it can't be moved into place either.
+        let mut slot = hold.lock().unwrap();
+        if slot.is_none() {
+            *slot = Some(OpenOptions::new().read(true).share_mode(0).open(staged)?);
+        }
+        Err(std::io::Error::from_raw_os_error(1176))
+    }));
+    let r = save_one(&svc, request(&p, Some(stamp), vec![set(SMALL_GDT, "alpha", "type", "animated")]));
+    assert_eq!(r.status, SaveStatus::Failed, "{}", r.message);
+    assert!(r.message.contains("moved the old version away"), "{}", r.message);
+    drop(held.lock().unwrap().take());
+    let staged = temp_path(&p);
+    assert!(staged.exists() && fs::read_to_string(&staged).unwrap().contains("\"animated\""));
+    assert!(r.backup_path.as_ref().is_some_and(|b| fs::read_to_string(b).unwrap() == SMALL_GDT));
+}

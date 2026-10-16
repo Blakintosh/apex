@@ -26,6 +26,16 @@ behaviour is inventoried here; the interop isn't.
 - **Menu bar (16 Oct 2026):** the port adds a Titanium menu bar (File, Edit, View, Asset, Tools, Help) as Blackbird
   has, which brings Alt+letter and F10 access (AP-WIN-02, AP-WIN-03). Apex 0.4.4's logo-mark menu and button flyouts
   map into it; their commands keep their keys.
+- **Bugs found while porting are fixed, not copied (16 Oct 2026).** Each fix is listed here with the test that pins
+  it (named `ap_<area>_fix_…`); the row it changes keeps describing what 0.4.4 did, so the difference stays visible.
+
+### Fixed from 0.4.4
+
+- **Save: a replace that moved the original away (AP-SAVE, AP-DATA save rows).** When `ReplaceFileW` fails with
+  1176/1177 it has already moved the original out of the way. 0.4.4 then deleted the staged file and said "The file is
+  unchanged", so the GDT survived only in the backup. The port moves the staged file into place; if it can't, the save
+  is Failed, names the staged file and the backup, and never deletes the staged file while the target is missing.
+  Tests: `ap_save_fix_1176_*` in `crates/ap-files/src/save/tests.rs`.
 
 
 # 1. Shell

@@ -23,6 +23,13 @@
 //! the first byte is written; a refusal is [`SaveError::Guard`] and nothing is touched. Thread-agnostic and UI-free:
 //! the app calls it off the UI thread.
 //!
+//! Fixed from C# (docs/rust/parity.md, decisions):
+//!
+//! - a `ReplaceFileW` failure that moved the original away (1176, 1177) leaves nothing at the target. C# deleted the
+//!   staged file and reported "The file is unchanged", so the user's GDT survived only in the backup. Here the staged
+//!   file is moved into place; if that keeps failing the save is Failed, names the staged file and the backup, and
+//!   the staged file is never deleted while the target is missing.
+//!
 //! Kept from C# as they are, oddities included:
 //!
 //! - when any file fails before the swaps, every other file is relabelled [`SaveStatus::NotWritten`], including one
@@ -32,9 +39,6 @@
 //!   read …"), not Locked; only a writer that lets readers in reaches the lock step and reads as Locked;
 //! - a restore ([`SaveRequest::replacement`]) that matches the file is Unchanged with no stamp, where an unchanged
 //!   splice carries the stamp read in the preflight;
-//! - a swap that keeps failing deletes the staged file and reports Locked ("The file is unchanged"), even after a
-//!   `ReplaceFileW` failure that Windows documents as having moved the original away (1176); the original is then in
-//!   the backup;
 //! - once swapping has stopped, a file after the one that failed is NotWritten, but an Unchanged file keeps its status;
 //! - backups taken while staging stay when a later file fails to stage or swap (nothing else is undone either);
 //! - a removal whose moved-aside file changed, put back but then unreadable for its stamp, reports that it couldn't be
@@ -245,7 +249,12 @@ pub struct SaveHooks {
     pub before_swap: Option<SaveHook>,
     /// Right after a file's swap, before its verification.
     pub after_swap: Option<SaveHook>,
+    /// Stands in for `ReplaceFileW` (target, staged file), to reproduce failures a temp folder can't, such as 1176.
+    pub replace_file: Option<ReplaceSeam>,
 }
+
+/// A stand-in for `winx::files::replace_file(target, replacement)`.
+pub type ReplaceSeam = Box<dyn Fn(&Path, &Path) -> std::io::Result<()> + Send + Sync>;
 
 /// The save service: where backups go, the code page edits are written in, and how swaps wait.
 pub struct GdtSaveService {

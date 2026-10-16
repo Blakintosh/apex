@@ -218,7 +218,10 @@ impl GdtSaveService {
             } else if f.request.is_new_file() {
                 winx::files::move_file(&f.temp, path)
             } else {
-                winx::files::replace_file(path, &f.temp)
+                match &self.hooks.replace_file {
+                    Some(seam) => seam(path, &f.temp),
+                    None => winx::files::replace_file(path, &f.temp),
+                }
             };
             let err = match attempt {
                 Ok(()) => {
@@ -228,6 +231,29 @@ impl GdtSaveService {
                 Err(err) => err,
             };
             let name = f.request.display_name();
+            // ReplaceFileW 1176/1177 (with no backup name, as here): Windows moved the original away but couldn't move
+            // the staged file into its place, so nothing is at `path` now. Put the staged file there; it is the
+            // version being saved. C# deleted the staged file and reported "unchanged", leaving the user's GDT only in
+            // the backup (fixed: see AP-SAVE decisions in docs/rust/parity.md).
+            if !f.remove && !f.request.is_new_file() && moved_original_away(&err) && !path.exists() {
+                if winx::files::move_file(&f.temp, path).is_ok() {
+                    f.result.replaced = true;
+                    return Ok(true);
+                }
+                if self.waiter.now() >= deadline {
+                    let r = &mut f.result;
+                    r.status = SaveStatus::Failed;
+                    r.message = format!(
+                        "Apex couldn't finish replacing {name}: Windows moved the old version away but couldn't put the new one in its place. Your saved version is {}, and the previous version is kept as a backup.",
+                        f.temp.display()
+                    );
+                    r.detail = r.backup_path.as_ref().map(|p| p.to_string_lossy().into_owned());
+                    return Ok(false);
+                }
+                self.waiter.wait(wait);
+                wait = (wait * 2).min(super::SWAP_MAX_WAIT);
+                continue;
+            }
             if f.remove && !path.is_file() {
                 let r = &mut f.result;
                 r.status = SaveStatus::Conflict;
@@ -244,6 +270,17 @@ impl GdtSaveService {
                 return Ok(false);
             }
             if self.waiter.now() >= deadline {
+                // Never delete the staged file while nothing is at the target: it may be the only current copy.
+                if !f.request.is_new_file() && !f.remove && !path.exists() {
+                    let r = &mut f.result;
+                    r.status = SaveStatus::Failed;
+                    r.message = format!(
+                        "Apex couldn't replace {name}, and it is no longer on disk. Your saved version is {}, and the previous version is kept as a backup.",
+                        f.temp.display()
+                    );
+                    r.detail = detail(&err);
+                    return Ok(false);
+                }
                 self.delete_temp(f)?;
                 let r = &mut f.result;
                 r.status = SaveStatus::Locked;
@@ -437,4 +474,9 @@ impl From<io::Error> for StageError {
     fn from(e: io::Error) -> Self {
         Self::Io(e)
     }
+}
+
+/// `ReplaceFileW` failed after moving the original out of the way (ERROR_UNABLE_TO_MOVE_REPLACEMENT and _2).
+fn moved_original_away(err: &std::io::Error) -> bool {
+    matches!(err.raw_os_error(), Some(1176 | 1177))
 }
