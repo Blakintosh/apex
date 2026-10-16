@@ -111,6 +111,43 @@ impl AssetEditor {
         }
     }
 
+    /// Go to reference applies: the focused (else the selected) row is a reference whose value names an asset that is
+    /// loaded (AP-CMD-27).
+    pub fn can_follow_reference(&self, window: Option<&Window>, cx: &App) -> bool {
+        let focused = window.and_then(|w| self.focused_prop(w, cx));
+        let Some(i) = focused.or(self.selected) else { return false };
+        let (Some(prop), Some(state)) = (self.form.props.get(i), self.states.get(i)) else { return false };
+        prop.def.kind == ap_gdf::PropertyKind::AssetRef
+            && state.problem.is_none()
+            && !state.value.is_empty()
+            && self.document.read(cx).store.find_typed(&prop.def.ref_type, &state.value).is_some()
+    }
+
+    /// The palette's `>` list of the asset's deffile buttons that can run now: (group, button, "Medal 4 → Add Item")
+    /// (AP-CMD-50).
+    pub fn palette_buttons(&self) -> Vec<(usize, usize, String)> {
+        let mut out = Vec::new();
+        for (g, row) in self.groups.iter().enumerate() {
+            if !row.group.enabled {
+                continue;
+            }
+            for (k, button) in row.group.buttons.iter().enumerate() {
+                out.push((g, k, super::buttons::button_title(&row.group, &button.label)));
+            }
+        }
+        out
+    }
+
+    /// Runs button `k` of group `g` as its click would (the palette's deffile button rows).
+    pub fn press_button(&mut self, g: usize, k: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_button(g, k, window, cx);
+    }
+
+    /// After the palette opened this asset: the keyboard goes to the first field shown (AP-PAL-11).
+    pub fn focus_first_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_first_row(window, cx);
+    }
+
     /// A new derived asset opens on what it overrides (empty until something changes).
     pub fn show_overrides(&mut self, cx: &mut Context<Self>) {
         if self.header.parent.is_some() {

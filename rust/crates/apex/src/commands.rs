@@ -281,8 +281,16 @@ impl Command {
 
 /// A menu item for `command`, showing its key, calling `run` when chosen.
 pub fn item(command: Command, run: impl Fn(Command, &mut Window, &mut App) + 'static) -> MenuEntry {
-    let info = command.info();
-    MenuEntry::item(info.name, move |window, cx| run(command, window, cx)).keys(Some(command.action()))
+    item_named(command, command.info().name, run)
+}
+
+/// [`item`] under another label: Back and Forward name where they go ("Back to ar_base", AP-EDT-07).
+pub fn item_named(
+    command: Command,
+    label: impl Into<SharedString>,
+    run: impl Fn(Command, &mut Window, &mut App) + 'static,
+) -> MenuEntry {
+    MenuEntry::item(label, move |window, cx| run(command, window, cx)).keys(Some(command.action()))
 }
 
 #[cfg(test)]

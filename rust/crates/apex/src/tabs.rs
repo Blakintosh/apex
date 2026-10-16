@@ -38,6 +38,15 @@ impl Tabs {
         !self.back.is_empty()
     }
 
+    /// Where Back would go, and Forward (the asset a tooltip names, AP-EDT-07).
+    pub fn back_target(&self) -> Option<RecordId> {
+        self.back.last().copied()
+    }
+
+    pub fn forward_target(&self) -> Option<RecordId> {
+        self.forward.last().copied()
+    }
+
     pub fn can_go_forward(&self) -> bool {
         !self.forward.is_empty()
     }
@@ -52,6 +61,10 @@ impl Tabs {
             }
             self.activate(i);
         } else if let Some(i) = self.open.iter().position(|t| t.preview).filter(|_| preview) {
+            // The replaced tab is gone from the strip, so from the recency order too (a stale entry would make
+            // Ctrl+Tab land on nothing and log a Back to a tab that isn't there). Back keeps it: it was visited.
+            let replaced = self.open[i].id;
+            self.mru.retain(|m| *m != replaced);
             self.open[i] = Tab { id, preview: true };
             self.activate(i);
         } else {
@@ -87,11 +100,14 @@ impl Tabs {
         }
     }
 
+    /// Closes every tab but `keep`, which becomes the active one. Not a visit: nothing goes on Back, whichever tab was
+    /// active (the tabs that closed are not places the user went by this).
     pub fn close_others(&mut self, keep: usize) {
         if let Some(tab) = self.open.get(keep).copied() {
             self.open = vec![tab];
-            self.mru.retain(|m| *m == tab.id);
+            self.mru = vec![tab.id];
             self.active = Some(0);
+            self.walk = None;
         }
     }
 
@@ -119,7 +135,9 @@ impl Tabs {
         if self.open.len() < 2 {
             return;
         }
-        let (order, at) = self.walk.get_or_insert_with(|| (self.mru.clone(), 0));
+        // Only tabs that are open: the order is frozen for the walk, so it must not hold one that isn't.
+        let frozen: Vec<RecordId> = self.mru.iter().copied().filter(|id| self.open.iter().any(|t| t.id == *id)).collect();
+        let (order, at) = self.walk.get_or_insert_with(|| (frozen, 0));
         let n = order.len();
         if n == 0 {
             return;
@@ -288,6 +306,68 @@ mod tests {
             t.open(r(i), true);
         }
         assert_eq!(t.back.len(), HISTORY_CAP);
+    }
+
+    #[test]
+    fn ap_cmd_34_a_replaced_preview_leaves_the_recency_order_so_ctrl_tab_still_walks() {
+        let mut t = Tabs::default();
+        t.open(r(1), false);
+        t.open(r(2), true);
+        t.open(r(3), true); // replaces 2
+        assert!(!t.mru().contains(&r(2)), "{:?}", t.mru());
+        t.cycle(true);
+        assert_eq!(t.active_id(), Some(r(1)));
+        t.end_cycle();
+        // One Back: to 3, the tab it left. Not to the replaced 2 by a stale step.
+        assert_eq!(t.back(|_| true), Some(r(3)));
+    }
+
+    #[test]
+    fn ap_cmd_34_a_walk_never_lands_on_a_tab_that_is_not_open() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        // A stale entry that got in some other way.
+        t.mru.insert(1, r(9));
+        t.cycle(true);
+        assert_ne!(t.active_id(), Some(r(9)));
+        assert!(t.open.iter().any(|x| Some(x.id) == t.active_id()));
+        assert_eq!(t.active_id(), Some(r(2)));
+    }
+
+    #[test]
+    fn ap_edt_04_close_other_tabs_is_not_a_visit() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        let back = t.back.clone();
+        // From the tab menu of a tab that isn't the active one.
+        t.close_others(0);
+        assert_eq!(t.active_id(), Some(r(1)));
+        assert_eq!(t.back, back);
+        assert_eq!(t.mru(), &[r(1)]);
+        assert!(!t.can_go_forward());
+    }
+
+    #[test]
+    fn ap_cmd_34_next_tab_from_the_palette_is_one_step_that_ends_at_once() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        // The palette runs Next tab then ends the walk, as no Ctrl is held to let go of.
+        t.cycle(true);
+        t.end_cycle();
+        assert_eq!(t.active_id(), Some(r(2)));
+        assert_eq!(t.mru()[0], r(2));
+        // The next press starts a new walk from where this one landed, not from the old frozen order.
+        t.cycle(true);
+        t.end_cycle();
+        assert_eq!(t.active_id(), Some(r(3)));
+        // Each step was a visit: Back goes 3 -> 2 -> 3's predecessors in turn.
+        assert_eq!(t.back(|_| true), Some(r(2)));
     }
 
     #[test]

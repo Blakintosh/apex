@@ -339,13 +339,12 @@ impl Palette {
 
     /// The row's title: "Go: Back", or "Go: Back to ar_base" when there is somewhere to go (AP-EDT-07).
     fn command_title(&self, info: &commands::Info) -> String {
-        let base = palette_title(info);
         let target = match info.command {
-            Command::Back => self.snap.back.as_ref(),
-            Command::Forward => self.snap.forward.as_ref(),
+            Command::Back => self.snap.back.as_deref(),
+            Command::Forward => self.snap.forward.as_deref(),
             _ => None,
         };
-        target.map_or(base.clone(), |name| format!("{base} to {name}"))
+        history_title(info, target)
     }
 
     // ── The slow search (AP-PAL-10) ──────────────────────────────────────────────────────────────────────────────
@@ -602,6 +601,16 @@ pub fn palette_title(info: &commands::Info) -> String {
     }
 }
 
+/// A command's title with the asset Back or Forward would go to ("Go: Back to ar_base"); other commands, and a history
+/// with nowhere to go, keep [`palette_title`].
+fn history_title(info: &commands::Info, target: Option<&str>) -> String {
+    let base = palette_title(info);
+    match (info.command, target) {
+        (Command::Back | Command::Forward, Some(name)) => format!("{base} to {name}"),
+        _ => base,
+    }
+}
+
 /// A row's detail: "On" or "Off" for a toggle, else where a scoped key works.
 fn command_detail(info: &commands::Info, checked: Option<bool>) -> &'static str {
     if info.toggle {
@@ -712,6 +721,39 @@ mod tests {
         let info = Command::ShowCommands.info();
         assert!(text_score(&palette_title(info), "palette").is_none());
         assert!(text_score(info.keywords, "palette").is_some());
+    }
+
+    #[test]
+    fn ap_pal_12_every_command_with_a_handler_is_listed() {
+        // These had handlers while the list still hid them: the tab list, the preview's window and layout, the anim
+        // transport, Frame and the recoil commands.
+        for command in [
+            Command::ShowAllTabs,
+            Command::MaximizePreview,
+            Command::PreviewWindow,
+            Command::PlayPause,
+            Command::PreviousFrame,
+            Command::NextFrame,
+            Command::FirstFrame,
+            Command::LastFrame,
+            Command::FramePreview,
+            Command::Fire,
+            Command::AimDownSights,
+            Command::ResetRecoil,
+        ] {
+            assert!(wired(command), "{command:?} runs but the palette hides it");
+        }
+    }
+
+    #[test]
+    fn ap_pal_12_a_ranked_title_names_where_back_and_forward_go() {
+        let back = Command::Back.info();
+        assert_eq!(palette_title(back), "Go: Back");
+        assert_eq!(history_title(back, Some("ar_base")), "Go: Back to ar_base");
+        assert_eq!(history_title(back, None), "Go: Back");
+        assert_eq!(history_title(Command::Forward.info(), Some("smg")), "Go: Forward to smg");
+        // Other commands never take a target.
+        assert_eq!(history_title(Command::Rename.info(), Some("x")), "Asset: Rename…");
     }
 
     #[test]

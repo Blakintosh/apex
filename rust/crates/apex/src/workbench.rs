@@ -364,22 +364,16 @@ impl Workbench {
     /// Runs a command from its key if it applies now; false when it doesn't, so the key goes on to whatever has the
     /// keyboard. Ctrl+Tab and Ctrl+Shift+Tab are swallowed either way: Ctrl+Tab never moves focus instead (AP-CMD-04).
     pub(crate) fn run_key(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // The menus' own keys work whatever the install: they open menus, not commands.
-        let always = matches!(
-            command,
-            Command::OpenFileMenu
-                | Command::OpenEditMenu
-                | Command::OpenViewMenu
-                | Command::OpenAssetMenu
-                | Command::OpenToolsMenu
-                | Command::OpenHelpMenu
-                | Command::Exit
-        );
-        if always || crate::dialogs::available(self, command, cx) {
-            self.run(command, window, cx);
-            return true;
+        use crate::dialogs::{KeyAction, always_runs, key_action};
+        let available = always_runs(command) || crate::dialogs::available(self, command, cx);
+        match key_action(command, available) {
+            KeyAction::Run => {
+                self.run(command, window, cx);
+                true
+            }
+            KeyAction::Swallow => true,
+            KeyAction::PassThrough => false,
         }
-        matches!(command, Command::NextTab | Command::PreviousTab)
     }
 
     /// After the palette opened `id`: the keyboard goes to its editor's first field (AP-PAL-11). Deferred twice, so the

@@ -14,6 +14,7 @@ mod links;
 mod nav;
 mod overlays;
 mod palette;
+mod palette_scan;
 mod persist;
 mod preview;
 mod start;
@@ -62,7 +63,7 @@ fn main() {
         // ── Preview: the render thread every 3D preview draws through, and a main window that shows it through
         // holes in the UI (preview/) ──
         // `APEX_PREVIEW_RENDERER=warp` draws with WARP, as a machine without a D3D11 adapter does (AP-PREV-45).
-        let host = viewport::ViewportHost::start(viewport::HostOptions { thread_name: "apex-preview".into(), force_warp: preview::force_warp(), ..Default::default() });
+        let host = viewport::ViewportHost::start(viewport::HostOptions { thread_name: "apex-preview".into(), force_warp: preview::force_warp(), max_fps: preview::MAX_FPS, ..Default::default() });
         host.set_global(cx);
         let options = titanium::holes::hole_window_options(persist::settings::placement(&saved), cx);
         let opened = titanium::holes::open_hole_window(options, cx, |window, cx| cx.new(|cx| workbench::Workbench::new(window, cx)));

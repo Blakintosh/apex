@@ -6,6 +6,7 @@
 //! A command acts on assets chosen by where it came from: the Explorer's selection when the Explorer has the keyboard
 //! (or the command is Explorer-scoped, or came from its menu), else the asset open in the editor.
 
+mod avail;
 mod class;
 mod new;
 mod place;
@@ -21,6 +22,7 @@ use crate::document::Document;
 use crate::palette::{self, Kind};
 use crate::workbench::Workbench;
 
+pub use avail::{KeyAction, always_runs, key_action};
 pub use refs::ReferenceCheck;
 
 /// What the asset commands keep between steps: deletes waiting on their reference scan.
@@ -113,16 +115,11 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
             let live = doc.nav.clip.as_ref().is_some_and(|c| c.ids.iter().any(|&i| store.record(i).is_live()));
             (!live).then_some("Nothing to paste: copy or cut assets first")
         }
-        // The active asset's GDT is a file Apex read, and no save is running. (Whether it has a backup is looked for when
-        // the command runs, as the C# does: a menu is built every frame and must not list a folder.)
         Command::RestorePrevious => match rec.map(|r| store.gdt(r.gdt())) {
             None => Some("Open an asset first"),
-            Some(g) if g.path().is_none() || g.stamp().is_none() => Some("This GDT is not a file Apex read"),
-            Some(_) if bench.persist.read(cx).is_save_running() => Some("A save is running"),
-            Some(_) => None,
+            Some(g) => avail::restore_previous(g.path().is_some(), g.stamp().is_some(), bench.persist.read(cx).is_save_running()),
         },
-        Command::DiscardAll => (store.session_change_count() == 0 && !bench.persist.read(cx).has_unapplied())
-            .then_some("Nothing has changed this session"),
+        Command::DiscardAll => avail::discard_all(store.session_change_count(), bench.persist.read(cx).has_unapplied()),
         Command::GoToReference => match bench.active_editor() {
             None => Some("Open an asset first"),
             Some(e) if e.read(cx).can_follow_reference(None, cx) => None,
@@ -313,7 +310,16 @@ impl Workbench {
                 self.explorer.update(cx, |e, cx| e.set_grouping(crate::explorer::Grouping::Type, cx))
             }
             Command::CollapseAll => self.explorer.update(cx, |e, cx| e.collapse_all(cx)),
-            Command::Compare => self.open_compare(&aim.ids, window, cx),
+            Command::Compare => {
+                // The Explorer's selection compares when it holds two or more (AP-DOCK-02); one asset is the open tab
+                // (AP-DOCK-01), as in the C#, where Ctrl+D always takes the tab.
+                if from_menu || aim.ids.len() > 1 {
+                    self.open_compare(&aim.ids, true, window, cx);
+                } else {
+                    let tab: Vec<RecordId> = self.tabs.active_id().into_iter().collect();
+                    self.open_compare(&tab, false, window, cx);
+                }
+            }
             Command::OpenAsTable => {
                 let selection = (from_menu && aim.ids.len() > 1).then(|| aim.ids.clone());
                 self.open_table(selection, window, cx);
