@@ -344,7 +344,7 @@ impl Workbench {
     /// Change weapon class… for the family `id` belongs to.
     pub(crate) fn open_change_class(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.document.clone() else { return };
-        if titanium::overlay::is_dialog_open(window, cx) {
+        if titanium::overlay::is_dialog_open(window, cx) || self.placement_blocked(cx) {
             return;
         }
         let (root, targets, problem) = {
@@ -440,6 +440,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let now = clock::now();
         match self.edit(cx, |s| s.change_class(root, &to, &picks, keep, now)) {
             Some(Ok(text)) => {

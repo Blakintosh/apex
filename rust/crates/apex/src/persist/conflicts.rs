@@ -117,10 +117,12 @@ impl Persist {
         // Re-read, then take the file's versions, then save: in that order, once the files are read.
         let reload = self.reload_task(changed, cx);
         self.save.busy = true;
+        self.sync_save_flag(cx);
         self.save.running = Some(cx.spawn_in(window, async move |this, cx| {
             let reindexed = reload.await;
             this.update_in(cx, |p, window, cx| {
                 p.save.busy = false;
+                p.sync_save_flag(cx);
                 p.apply_reindexed(reindexed, cx);
                 if let Some(document) = p.document.clone() {
                     document.update(cx, |d, cx| {

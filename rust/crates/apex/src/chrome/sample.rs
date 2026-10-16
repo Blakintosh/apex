@@ -10,12 +10,9 @@ use ap_gdt::index::index;
 use ap_gdt::stamp::Stamp;
 use ap_model::store::{AssetStore, GdtLoad, MemorySource};
 
-/// Set to `1`, Apex starts on sample data (`--mock` does the same).
-pub const VARIABLE: &str = "APEX_FORCE_MOCK";
-
 /// Whether this start was asked to use sample data: `APEX_FORCE_MOCK=1` or `--mock` (any case).
 pub fn requested() -> bool {
-    std::env::var(VARIABLE).is_ok_and(|v| v == "1") || std::env::args().skip(1).any(|a| a.eq_ignore_ascii_case("--mock"))
+    ap_files::settings::mock_forced() || ap_files::settings::args_ask_for_mock(std::env::args().skip(1))
 }
 
 fn block(head: &str, props: &[(&str, String)]) -> String {

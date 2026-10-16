@@ -43,6 +43,27 @@ fn reread_into(out: &mut Reread, path: &Path, enc: GdtEncoding) {
     }
 }
 
+/// Every GDT read in `out` is read with its `.gdtx` when it has one and the burst didn't bring it: a GDT that
+/// arrives after its `.gdtx` (the extension file was dropped in first, with no GDT to belong to) finds it then
+/// (AP-SAVE-26). The store skips a sidecar it already holds at that stamp.
+fn with_sidecars(out: &mut Reread, enc: GdtEncoding) {
+    let wanted: Vec<PathBuf> = out
+        .changed
+        .iter()
+        .map(|r| r.path.clone())
+        .filter(|p| !is_sidecar(p))
+        .map(|p| ap_model::sidecar::path_for(&p))
+        .filter(|x| !out.changed.iter().any(|r| same_path(&r.path, x)))
+        .collect();
+    for x in wanted {
+        match reindex(&x, enc) {
+            Ok(r) => out.changed.push(r),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(_) => out.unreadable.push(x),
+        }
+    }
+}
+
 fn is_sidecar(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gdtx"))
 }
@@ -106,6 +127,7 @@ impl Persist {
                 for c in &batch.changed {
                     reread_into(&mut out, &c.path, enc);
                 }
+                with_sidecars(&mut out, enc);
                 out.deleted.extend(batch.deleted);
                 tx.unbounded_send(out).ok();
             });
@@ -118,7 +140,7 @@ impl Persist {
                 return;
             }
             while let Some(batch) = rx.next().await {
-                if this.update(cx, |p, cx| p.on_disk_batch(batch, cx)).is_err() {
+                if this.update(cx, |p, cx| p.guard(cx, |p, cx| p.on_disk_batch(batch, cx))).is_err() {
                     return;
                 }
             }
@@ -229,6 +251,66 @@ mod tests {
     fn ap_data_31_relative_names_use_forward_slashes() {
         assert_eq!(relative(Path::new(r"C:\bo3"), Path::new(r"C:\bo3\source_data\a.gdt")), "source_data/a.gdt");
         assert_eq!(relative(Path::new(r"C:\bo3"), Path::new(r"D:\x\a.gdt")), r"D:\x\a.gdt");
+    }
+
+    const NEW_GDT: &[u8] = b"{
+	\"fresh\" ( \"bulletweapon.gdf\" )
+	{
+		\"damage\" \"9\"
+	}
+}
+";
+    const NEW_GDTX: &[u8] = b"{
+	\"fresh\" ( \"weapon-tech.gdf\" )
+	{
+		\"k\" \"1\"
+	}
+}
+";
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("apex-watch-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "the test writes files into its own scratch folder")]
+    fn ap_save_26_a_gdt_read_by_the_watcher_brings_the_gdtx_that_was_already_there() {
+        let enc = GdtEncoding::for_code_page(1252);
+        let dir = scratch("sidecar");
+        let (gdt, gdtx) = (dir.join("new.gdt"), dir.join("new.gdtx"));
+        std::fs::write(&gdt, NEW_GDT).unwrap();
+        // Only the GDT changed: no .gdtx on disk, none read.
+        let mut out = Reread::default();
+        reread_into(&mut out, &gdt, enc);
+        with_sidecars(&mut out, enc);
+        assert_eq!(out.changed.len(), 1);
+        // The .gdtx was dropped in first (nothing owned it); the GDT arriving now reads it too, once.
+        std::fs::write(&gdtx, NEW_GDTX).unwrap();
+        let mut out = Reread::default();
+        reread_into(&mut out, &gdt, enc);
+        with_sidecars(&mut out, enc);
+        assert_eq!(out.changed.iter().map(|r| r.path.clone()).collect::<Vec<_>>(), vec![gdt.clone(), gdtx.clone()]);
+        // A burst that brought both reads each once.
+        let mut both = Reread::default();
+        reread_into(&mut both, &gdt, enc);
+        reread_into(&mut both, &gdtx, enc);
+        with_sidecars(&mut both, enc);
+        assert_eq!(both.changed.len(), 2);
+
+        // Applied to a session that has never heard of the GDT: it arrives with its extension data.
+        let mut store = crate::persist::test_store::store();
+        let root = dir.clone();
+        let (changes, deleted) = to_disk_batch(&store, &root, &out, &std::collections::HashMap::new());
+        assert!(deleted.is_empty());
+        store.apply_disk_batch(changes, &deleted);
+        let id = store.find_gdt("new.gdt").expect("the new GDT");
+        let sidecar = store.gdt(id).sidecar().expect("its .gdtx was read");
+        assert_eq!(sidecar.blocks().len(), 1);
+        assert_eq!(sidecar.blocks()[0].asset(), "fresh");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

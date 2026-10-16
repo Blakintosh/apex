@@ -34,9 +34,21 @@ impl Workbench {
         ids.iter().copied().filter(|&i| store.record(i).is_live()).collect()
     }
 
+    /// While a save runs, a placement or class change waits for it: the status line says so (AP-BRW-43).
+    pub(crate) fn placement_blocked(&mut self, cx: &mut Context<Self>) -> bool {
+        let running = self.persist.read(cx).is_save_running();
+        if running {
+            self.set_note(ap_model::placement::WAIT_FOR_SAVE.into(), cx);
+        }
+        running
+    }
+
     // ── Duplicate, Duplicate to…, Move to… ──────────────────────────────────
 
     pub(crate) fn duplicate_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let from = self.document.as_ref().map(|d| d.read(cx).store.record(id).name().to_owned()).unwrap_or_default();
         match self.edit(cx, |s| s.duplicate(id)) {
             Some(Ok(copy)) => {
@@ -83,6 +95,9 @@ impl Workbench {
 
     /// Copies of `ids` in `gdt` (one undo step); the first opens as the preview tab.
     pub(crate) fn copy_into(&mut self, ids: Vec<RecordId>, gdt: GdtId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let now = clock::now();
         let Some((copies, text)) = self.edit(cx, |s| s.copy_into(&ids, gdt, now)) else { return };
         let Some(&first) = copies.first() else { return };
@@ -94,6 +109,9 @@ impl Workbench {
 
     /// Moves `ids` into `gdt` under the same names (one undo step). Clears the clipboard when it was a Cut.
     pub(crate) fn move_into(&mut self, ids: Vec<RecordId>, gdt: GdtId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let now = clock::now();
         match self.edit(cx, |s| s.move_into(&ids, gdt, now)) {
             Some(Ok(text)) => {
@@ -144,6 +162,9 @@ impl Workbench {
     /// Ctrl+V: cut assets move into `gdt`, copied ones are copied into it. Only while the system clipboard still holds
     /// what Apex put there. From the palette there is no row to paste onto, so it asks where.
     pub(crate) fn paste_assets(&mut self, gdt: Option<GdtId>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let Some(doc) = self.document.clone() else { return };
         let Some(clip) = doc.read(cx).nav.clip.clone() else { return };
         // No text read: held open by another program when Windows says text is on it (AP-WIN-19), else none at all.
@@ -196,6 +217,9 @@ impl Workbench {
     // ── Derive, Underive, Delete ────────────────────────────────────────────
 
     pub(crate) fn derive_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let now = clock::now();
         match self.edit(cx, |s| s.derive(id, now)) {
             Some(Ok((derived, text))) => {
@@ -212,6 +236,9 @@ impl Workbench {
     }
 
     pub(crate) fn underive_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let now = clock::now();
         match self.edit(cx, |s| s.underive(id, now)) {
             Some(Ok(text)) => {
@@ -228,6 +255,9 @@ impl Workbench {
     pub(crate) fn delete_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.document.clone() else { return };
         if !doc.read(cx).store.record(id).is_live() || self.ops.deletes.contains_key(&id) {
+            return;
+        }
+        if self.placement_blocked(cx) {
             return;
         }
         let (name, known, job) = {
@@ -259,6 +289,9 @@ impl Workbench {
     }
 
     fn delete_now(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.placement_blocked(cx) {
+            return;
+        }
         let now = clock::now();
         match self.edit(cx, |s| s.delete(id, now)) {
             Some(Ok(text)) => {

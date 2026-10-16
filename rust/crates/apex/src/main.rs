@@ -28,10 +28,15 @@ mod workbench;
 use titanium::prelude::*;
 
 fn main() {
-    // ── Chrome (chrome/): first thing, before any other thread exists: the update that started this one is finished
-    // (AP-BOOT-06) and every panic from here on is written to a crash log (AP-BOOT-08) ──
-    chrome::boot_updates();
+    // ── Chrome (chrome/): first thing, before any other thread exists. `--mock` counts as APEX_FORCE_MOCK=1 for
+    // everything that reads the environment (AP-BOOT-07); every panic from here on is written to a crash log
+    // (AP-BOOT-08), so that comes before anything that can fail; then the update that started this one is finished
+    // (AP-BOOT-06) ──
+    if ap_files::settings::args_ask_for_mock(std::env::args().skip(1)) {
+        ap_files::settings::request_mock();
+    }
     chrome::crash::install(chrome::log_dir(), crate::updates::APP_VERSION);
+    chrome::boot_updates();
     // ── end Chrome ──
     // Before anything loads a DLL: never resolve native DLLs from the current folder or the BO3 install.
     winx::dll_dirs::harden_dll_search().ok();
@@ -65,7 +70,7 @@ fn main() {
         // ── Links (links.rs): this start's own links, and the pipe later starts send theirs down ──
         if let Ok((_, bench)) = &opened {
             for link in &links {
-                bench.update(cx, |b, cx| b.receive_link(link.clone(), cx));
+                bench.update(cx, |b, cx| b.guard(cx, |b, cx| b.receive_link(link.clone(), cx)));
             }
             listen_for_links(bench.clone(), cx);
         }
@@ -117,7 +122,7 @@ fn listen_for_links(bench: Entity<workbench::Workbench>, cx: &mut App) {
     let bench = bench.downgrade();
     cx.spawn(async move |cx| {
         while let Some(link) = rx.next().await {
-            if bench.update(cx, |b, cx| b.receive_link(link, cx)).is_err() {
+            if bench.update(cx, |b, cx| b.guard(cx, |b, cx| b.receive_link(link, cx))).is_err() {
                 break;
             }
         }

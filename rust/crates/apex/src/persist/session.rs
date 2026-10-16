@@ -71,7 +71,7 @@ impl Persist {
         });
         self.session.opening = Some(cx.spawn(async move |this, cx| {
             let opened = work.await;
-            this.update(cx, |p, cx| p.session_opened(opened, cx)).ok();
+            this.update(cx, |p, cx| p.guard(cx, |p, cx| p.session_opened(opened, cx))).ok();
         }));
     }
 
@@ -159,7 +159,7 @@ impl Persist {
         self.session.scheduled = true;
         self.session.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(WRITE_DELAY).await;
-            this.update(cx, |p, cx| p.flush_journal(cx)).ok();
+            this.update(cx, |p, cx| p.guard(cx, |p, cx| p.flush_journal(cx))).ok();
         }));
     }
 

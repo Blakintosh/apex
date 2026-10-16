@@ -77,6 +77,11 @@ impl Persist {
         self.save.busy || self.save.committing
     }
 
+    /// Entries of the last session that found nothing to apply to; Discard all is offered for them too (AP-CMD-28).
+    pub fn has_unapplied(&self) -> bool {
+        !self.session.unapplied.is_empty()
+    }
+
     /// Save all (Ctrl+S): commits the typing in the focused field (by taking focus from it for a frame, which is when
     /// a field commits), then plans and saves. A no-op while a save runs.
     pub fn save_all(&mut self, skip: Vec<EditTag>, window: &mut Window, cx: &mut Context<Self>) {
@@ -84,6 +89,7 @@ impl Persist {
             return;
         }
         self.save.committing = true;
+        self.sync_save_flag(cx);
         let focused = window.focused(cx);
         window.blur(cx);
         window.refresh();
@@ -96,6 +102,7 @@ impl Persist {
                 }
                 this.update(cx, |p, cx| {
                     p.save.committing = false;
+                    p.sync_save_flag(cx);
                     p.save_planned(skip, window, cx);
                 })
                 .ok();
@@ -144,9 +151,10 @@ impl Persist {
         }));
         let work = cx.guarded_spawn(move || service.save(&requests));
         self.save.busy = true;
+        self.sync_save_flag(cx);
         self.save.running = Some(cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
-            this.update_in(cx, |p, window, cx| p.apply_result(&plan, result, window, cx)).ok();
+            this.update_in(cx, |p, window, cx| p.guard(cx, |p, cx| p.apply_result(&plan, result, window, cx))).ok();
         }));
         cx.notify();
     }
@@ -161,6 +169,7 @@ impl Persist {
         cx: &mut Context<Self>,
     ) {
         self.save.busy = false;
+        self.sync_save_flag(cx);
         self.save.slow = None;
         let result = match result {
             Some(Ok(result)) => result,
@@ -245,6 +254,7 @@ impl Persist {
             Ok(Some((backup.written_hh_mm(), result)))
         });
         self.save.busy = true;
+        self.sync_save_flag(cx);
         self.save.running = Some(cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update(cx, |p, cx| p.restored(&name, gdt_id, result, cx)).ok();
@@ -259,6 +269,7 @@ impl Persist {
         cx: &mut Context<Self>,
     ) {
         self.save.busy = false;
+        self.sync_save_flag(cx);
         let (when, result) = match result {
             Some(Ok(Some(done))) => done,
             Some(Ok(None)) => {

@@ -168,8 +168,11 @@ impl Replay {
                 self.out.tabs = Some(e.clone());
                 true
             }
-            // `cls` (Change weapon class) has no replay in the port's store yet: kept for a launch that can.
-            OP_CLS => false,
+            // The class and the keys it dropped: the family's other values come back with their sets (AP-SAVE-29).
+            OP_CLS => match (gdt, name, e.type_.as_deref()) {
+                (Some(g), Some(n), Some(t)) => store.replay_retype(g, n, t, e.keep == Some(true)).is_some(),
+                _ => true,
+            },
             _ => true,
         };
         if !applied {

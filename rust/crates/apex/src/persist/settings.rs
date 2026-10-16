@@ -16,6 +16,7 @@ use titanium::actions::gpui::Global;
 use titanium::prelude::*;
 
 use crate::commands::Command;
+use crate::explorer::Grouping;
 
 pub struct Settings {
     /// `None` when the writer couldn't start: defaults, and nothing is written.
@@ -104,6 +105,31 @@ pub fn theme_name(command: Command) -> Option<&'static str> {
     })
 }
 
+/// The Explorer's grouping `ui.json` names: `Type`, else (a bad or missing value too, AP-SET-08) `Gdt`.
+pub fn grouping_for(name: &str) -> Grouping {
+    if name == "Type" { Grouping::Type } else { Grouping::Gdt }
+}
+
+/// What `ui.json` calls a grouping.
+pub fn grouping_name(grouping: Grouping) -> &'static str {
+    match grouping {
+        Grouping::Gdt => "Gdt",
+        Grouping::Type => "Type",
+    }
+}
+
+/// The grouping the Explorer starts with (AP-SET-08).
+pub fn saved_grouping(cx: &App) -> Grouping {
+    grouping_for(&snapshot(cx).grouping)
+}
+
+/// The Explorer's grouping changed: kept for the next start (a no-op while it is what is saved).
+pub fn keep_grouping(grouping: Grouping, cx: &mut App) {
+    if let Some(s) = get(cx) {
+        s.update(cx, |s, _| s.update(|u| u.grouping = grouping_name(grouping).to_owned()));
+    }
+}
+
 /// Where the main window reopens (AP-WIN-12), as Titanium restores it.
 pub fn placement(s: &UiSettings) -> Option<WindowPlacement> {
     s.main_window.as_ref().map(|p| WindowPlacement {
@@ -164,6 +190,24 @@ pub fn keep_nav(s: &mut UiSettings, nav: &crate::nav::Nav, now: std::time::Syste
 mod tests {
     use super::*;
     use ap_files::settings::RecentEntry;
+
+    #[test]
+    fn ap_set_08_grouping_round_trips_and_a_bad_value_is_gdt() {
+        assert_eq!(grouping_for("Type"), Grouping::Type);
+        for bad in ["", "gdt", "type", "Folder", "1", "Gdt"] {
+            assert_eq!(grouping_for(bad), Grouping::Gdt, "{bad:?}");
+        }
+        for g in [Grouping::Gdt, Grouping::Type] {
+            assert_eq!(grouping_for(grouping_name(g)), g);
+        }
+        // Through the file: what is written reads back, and a hand-edited value falls back.
+        let s = UiSettings { grouping: grouping_name(Grouping::Type).to_owned(), ..UiSettings::default() };
+        let json = serde_json::to_string(&s).unwrap();
+        let back: UiSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(grouping_for(&back.grouping), Grouping::Type);
+        let hand: UiSettings = serde_json::from_str(r#"{"Grouping":"Sideways"}"#).unwrap();
+        assert_eq!(grouping_for(&hand.grouping), Grouping::Gdt);
+    }
 
     #[test]
     fn ap_set_08_unknown_theme_follows_windows() {

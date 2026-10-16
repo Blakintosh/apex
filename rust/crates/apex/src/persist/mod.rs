@@ -9,6 +9,7 @@
 
 mod alerts;
 mod conflicts;
+mod extensions;
 mod journal_map;
 mod radiant;
 mod restore;
@@ -61,6 +62,16 @@ impl BenchState {
     fn active_id(&self) -> Option<RecordId> {
         self.active.and_then(|i| self.tabs.get(i)).map(|t| t.0)
     }
+}
+
+/// An asset made active goes first in Recent (AP-SET-13); a shipped one never does (AP-LIB-12). True when it did.
+fn record_recent(d: &mut Document, id: RecordId) -> bool {
+    if d.store.is_stock(id) {
+        return false;
+    }
+    let name = d.store.record(id).name().to_owned();
+    d.nav.add_recent(&name);
+    true
 }
 
 pub struct Persist {
@@ -127,6 +138,8 @@ impl Persist {
         self._subscriptions.push(cx.observe(&document, |p, _, cx| p.document_changed(cx)));
         self.document = Some(document);
         self.save.service = save::service(enc);
+        // The extensions' startup banners (AP-EXT-03, AP-EXT-17, AP-SAVE-17).
+        self.report_extensions(cx);
         let Some(root) = root else { return };
         // The stamps a save expects carry each file's last-write time, as the load saw it.
         let times = crate::guard::GuardedSpawn::guarded_spawn(&**cx, move || ap_files::sources::last_writes(&paths));
@@ -196,14 +209,37 @@ impl Persist {
         self.schedule_flush(cx);
         if let (Some(id), Some(document)) = (opened, self.document.clone()) {
             document.update(cx, |d, cx| {
-                let name = d.store.record(id).name().to_owned();
-                d.nav.add_recent(&name);
-                cx.notify();
+                if record_recent(d, id) {
+                    cx.notify();
+                }
             });
         }
         if let (Some(shown), Some(s)) = (inspector, settings::get(cx)) {
             s.update(cx, |s, _| s.update(|u| u.inspector_visible = shown));
         }
+    }
+
+    /// Tells the document whether a save is running, so the editors' undo and redo wait for it too (AP-BRW-43).
+    fn sync_save_flag(&self, cx: &mut Context<Self>) {
+        let running = self.is_save_running();
+        if let Some(document) = &self.document {
+            document.update(cx, |d, _| d.save_running = running);
+        }
+    }
+
+    /// Runs `work`; a panic Apex can recover from is logged, reported in a banner, and the app goes on (AP-BOOT-09).
+    pub(crate) fn guard(&mut self, cx: &mut Context<Self>, work: impl FnOnce(&mut Self, &mut Context<Self>)) {
+        if let Err(failure) = crate::chrome::crash::guarded(|| work(self, cx)) {
+            self.recovered(&failure, cx);
+        }
+    }
+
+    /// A recovered failure's banner (AP-BOOT-13): the command that ran in the last two seconds, else the area the
+    /// stack came from, else a plain line; its tooltip has the panic and the log; the button shows the log.
+    pub(crate) fn recovered(&mut self, failure: &crate::chrome::crash::Failure, cx: &mut Context<Self>) {
+        let recent = crate::chrome::crash::recent_command_name();
+        let (text, detail) = crate::chrome::crash::recovered_banner(failure, recent.as_deref(), self.is_session_kept());
+        self.alert(text, detail, true, failure.log.is_some().then_some(AlertAction::ShowLog), cx);
     }
 
     fn active_record(&self) -> Option<RecordId> {
@@ -367,5 +403,24 @@ impl Persist {
         if let Some(s) = settings::get(cx) {
             s.read(cx).flush();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_set_13_a_shipped_asset_is_never_a_recent() {
+        let mut d = Document::new(test_store::store());
+        let gun = d.store.find("gun").unwrap();
+        let stock = d.store.stock_record("WEAPON", "ar_stock", "bulletweapon");
+        assert!(d.store.is_stock(stock));
+        assert!(record_recent(&mut d, gun));
+        assert!(!record_recent(&mut d, stock), "the tab opened a shipped asset");
+        assert_eq!(d.nav.recent, vec!["gun".to_owned()]);
+        let nade = d.store.find("nade").unwrap();
+        assert!(record_recent(&mut d, nade));
+        assert_eq!(d.nav.recent, vec!["nade".to_owned(), "gun".to_owned()]);
     }
 }

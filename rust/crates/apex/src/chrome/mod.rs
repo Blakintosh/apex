@@ -47,6 +47,9 @@ pub struct Chrome {
     /// Locate… found an install: the Explorer's search takes the keyboard once it has loaded (AP-SHELL-22).
     focus_search: bool,
     locate_task: Option<Task<()>>,
+    /// The panic's message when the last frame failed to draw: told once, not again for every frame that fails the
+    /// same way (AP-BOOT-13).
+    pub(crate) render_failed: Option<String>,
     window: AnyWindowHandle,
     _subs: Vec<Subscription>,
 }
@@ -112,6 +115,7 @@ impl Chrome {
             pane: None,
             focus_search: false,
             locate_task: None,
+            render_failed: None,
             window: window.window_handle(),
             _subs: subs,
         }
@@ -203,18 +207,38 @@ impl Workbench {
 
     /// After a recovered failure: the status line says so, and a banner names the command, with the log a click
     /// away (AP-BOOT-13).
-    pub(crate) fn command_failed(&mut self, command: Command, failure: &crash::Failure, cx: &mut Context<Self>) {
-        let kept = self.persist.read(cx).is_session_kept();
-        let mut text = format!("“{}” stopped: something went wrong inside Apex.", command.info().name.trim_end_matches('…'));
-        if kept {
-            text.push_str(" Your changes are kept.");
-        }
-        let mut detail = failure.message.clone();
-        if let Some(log) = &failure.log {
-            detail.push_str(&format!("\nDetails: {}", log.display()));
-        }
+    pub(crate) fn command_failed(&mut self, _command: Command, failure: &crash::Failure, cx: &mut Context<Self>) {
+        self.report_recovered(failure, cx);
+    }
+
+    /// A recovered failure anywhere on the UI thread: the status line says so and a banner names what stopped (the
+    /// command that ran in the last two seconds, else the part of the window the stack came from), with the log a
+    /// click away (AP-BOOT-13).
+    pub(crate) fn report_recovered(&mut self, failure: &crash::Failure, cx: &mut Context<Self>) {
         self.set_note("That didn't work".into(), cx);
-        self.persist.update(cx, |p, cx| p.banner(text, detail, true, Some(AlertAction::ShowLog), cx));
+        self.persist.update(cx, |p, cx| p.recovered(failure, cx));
+    }
+
+    /// Runs UI-thread work (a posted continuation, a deferred callback, a link, a load arriving): a panic Apex can
+    /// recover from is reported and Apex keeps running (AP-BOOT-09).
+    pub(crate) fn guard(&mut self, cx: &mut Context<Self>, work: impl FnOnce(&mut Self, &mut Context<Self>)) {
+        if let Err(failure) = crash::guarded(|| work(self, cx)) {
+            self.report_recovered(&failure, cx);
+        }
+    }
+
+    /// A frame that failed to draw: a plain line in its place, and one banner (not one for every frame that fails the
+    /// same way, which would draw again for ever).
+    pub(crate) fn render_failed(&mut self, failure: crash::Failure, cx: &mut Context<Self>) -> AnyElement {
+        if self.chrome.render_failed.as_deref() != Some(failure.message.as_str()) {
+            self.chrome.render_failed = Some(failure.message.clone());
+            let bench = cx.entity();
+            cx.defer(move |cx| bench.update(cx, |b, cx| b.report_recovered(&failure, cx)));
+        }
+        vstack()
+            .pad(Space::S4)
+            .child(text(Text::Body, "Something went wrong drawing this window. Apex is still running: try the action again, or restart if it keeps happening."))
+            .into_any_element()
     }
 
     // ── Panes (AP-SHELL-23, AP-SHELL-24, AP-WIN-17) ──────────────────────────────────────────────────────────────
@@ -381,7 +405,13 @@ impl Workbench {
     /// After the first frame: the daily update check and the decimal-comma warning.
     pub(crate) fn chrome_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crash::mark_started();
-        cx.on_next_frame(window, |this, _, cx| {
+        cx.on_next_frame(window, |this, _, cx| this.guard(cx, Self::first_frame));
+    }
+
+    /// The daily update check and the decimal-comma warning, once the first frame is up.
+    fn first_frame(&mut self, cx: &mut Context<Self>) {
+        let this = self;
+        {
             let last = settings::snapshot(cx).last_update_check_utc.as_ref().map(|t| t.as_str().to_owned());
             let updates = this.chrome.updates.clone();
             updates.update(cx, |u, cx| u.boot_check(test_run(), last.as_deref(), cx));
@@ -390,7 +420,7 @@ impl Workbench {
                     p.banner(regional::BANNER.into(), String::new(), true, Some(AlertAction::OpenRegionSettings), cx);
                 });
             }
-        });
+        }
     }
 
     /// The install loaded or wasn't found: What's new opens by itself when this version's hasn't been shown
@@ -408,13 +438,15 @@ impl Workbench {
             window
                 .update(cx, |_, window, cx| {
                     bench.update(cx, |b, cx| {
-                        if focus {
-                            let input = b.explorer.read(cx).input.clone();
-                            input.update(cx, |i, cx| i.focus(window, cx));
-                        }
-                        if whats_new && !titanium::overlay::is_dialog_open(window, cx) {
-                            b.show_whats_new(window, cx);
-                        }
+                        b.guard(cx, |b, cx| {
+                            if focus {
+                                let input = b.explorer.read(cx).input.clone();
+                                input.update(cx, |i, cx| i.focus(window, cx));
+                            }
+                            if whats_new && !titanium::overlay::is_dialog_open(window, cx) {
+                                b.show_whats_new(window, cx);
+                            }
+                        });
                     });
                 })
                 .ok();
