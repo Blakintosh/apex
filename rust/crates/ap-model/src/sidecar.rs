@@ -542,6 +542,35 @@ mod tests {
     }
 
     #[test]
+    fn ap_data_28_parent_blocks_are_kept_but_never_read_as_data_and_match_ignoring_case() {
+        use ap_gdt::encoding::GdtEncoding;
+        use ap_gdt::index::index;
+        let text = b"{\r\n\"w\" ( \"weapon-tech\" ) {\r\n\"wtKick1\" \"1,2\"\r\n}\r\n\"W\" ( \"Weapon-Tech\" ) {\r\n\"wtKick2\" \"3\"\r\n}\r\n\"w\" [ \"base\" ] {\r\n\"k\" \"9\"\r\n}\r\n}\r\n";
+        let entries = index(text, GdtEncoding::western());
+        // The bodies are read from the file's bytes, as the store reads them.
+        let load = |b: BodyRef| -> Values {
+            ap_gdt::parse::parse_body(&text[b.start..b.start + b.len], GdtEncoding::western())
+                .iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect()
+        };
+        let mut x = Sidecar::default();
+        x.apply_file(PathBuf::from("w.gdtx"), Some(Stamp::of(text)), &entries, &load);
+        assert_eq!(x.blocks().len(), 3, "the parent block is kept");
+        assert!(x.blocks().iter().any(|b| b.parent.as_deref() == Some("base")));
+        // Read as data it is nothing: no value of its appears under any extension, and it is never an extension.
+        assert!(x.find("w", "").is_none());
+        assert!(x.values_of("w", &load).is_some_and(|v| v.get("").is_none() && v.get("k").is_none()));
+        // Asset and extension id match ignoring case, and the key too.
+        assert_eq!(x.get("W", "WEAPON-TECH", "wtkick1", &load).as_deref(), Some("1,2"));
+        assert!(x.find("W", "Weapon-Tech").is_some());
+        // Reloading the same file matches its blocks one for one, the parent block included.
+        x.apply_file(PathBuf::from("w.gdtx"), Some(Stamp::of(text)), &entries, &load);
+        assert_eq!(x.blocks().len(), 3);
+        assert!(x.blocks().iter().all(|b| b.disk.is_some()));
+    }
+
+    #[test]
     fn path_for_appends_x() {
         assert_eq!(path_for(Path::new(r"C:\bo3\source_data\a.gdt")), PathBuf::from(r"C:\bo3\source_data\a.gdtx"));
     }
