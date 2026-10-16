@@ -87,6 +87,7 @@ pub struct Dock {
     looping: bool,
     label: SharedString,
     has_clip: bool,
+    /// The preview's markers when last synced: a change there syncs again.
     markers: Vec<NotetrackMarker>,
     // ── The lanes ──
     lanes: Vec<Lane>,
@@ -192,14 +193,14 @@ impl Dock {
     pub(super) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_pane(cx);
         let Some(editor) = self.editor.upgrade() else { return };
-        let (view, clip_markers) = match &self.pane {
+        let (view, clip) = match &self.pane {
             Some(p) => {
                 let p = p.read(cx);
-                (p.anim_view(), p.note_markers().map(<[_]>::to_vec))
+                (p.anim_view(), p.note_markers().map(|m| (m.to_vec(), p.export_notes().to_vec())))
             }
             None => (None, None),
         };
-        self.has_clip = clip_markers.is_some();
+        self.has_clip = clip.is_some();
         if let Some(v) = &view {
             self.frame = v.frame;
             self.playing = v.playing;
@@ -207,18 +208,18 @@ impl Dock {
             self.label = v.label.clone();
         }
         self.last_frame = if self.has_clip { view.as_ref().map_or(0, |v| v.last_frame) } else { 0 };
-        let markers = match clip_markers {
-            Some(m) => m,
-            None => {
-                // With no clip loaded, the rows are read from the entry.
-                let e = editor.read(cx);
-                let values = e.document.read(cx).store.effective_values(e.id);
-                let fields: HashMap<String, String> = values.iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
-                ap_audio::notes::read_gdt_notes(&fields, &[], 10_000)
-            }
+        // The entry's notes from its values now, not from the preview's markers, which follow the store later.
+        let fields: HashMap<String, String> = {
+            let e = editor.read(cx);
+            e.document.read(cx).store.effective_values(e.id).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect()
         };
+        let last_frame = self.last_frame;
+        let markers = model::current_markers(
+            &fields,
+            clip.as_ref().map(|(m, e)| model::Clip { markers: m, export_notes: e, last_frame }),
+        );
+        self.markers = clip.map(|(m, _)| m).unwrap_or_default();
         let changed = self.rows.sync(&markers);
-        self.markers = markers;
         // Each row's fields and problem, from the editor's rows.
         let mut fields = HashMap::new();
         let mut problems = HashMap::new();

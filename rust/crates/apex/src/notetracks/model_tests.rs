@@ -184,3 +184,51 @@ fn ap_note_29_the_tip_adds_the_problem() {
     assert!(row.tip().ends_with("\n⚠ Bad"));
     assert!(row.tip().starts_with("Sound · x  ·  frame 3"));
 }
+
+/// Three adds, as + Add note, a double-click or Insert make them: each its own slot and undo step, and each listed at
+/// once, even while the preview's markers still show the entry as it was before them (they once listed one row).
+#[test]
+fn ap_note_15_fix_three_adds_give_three_rows_three_steps_and_three_slots() {
+    use ap_model::record::Timestamp;
+
+    use crate::test_assets::{id, root, store};
+
+    let mut s = store(&[root("vm_idle", "xanim", &[])], &[]);
+    let anim = id(&s, "vm_idle");
+    let stale = vec![export("clip_out", 20)];
+    let exported = [("clip_out".to_owned(), 20)];
+    let mut rows = Rows::default();
+    let mut slots = Vec::new();
+    for (n, frame) in [1, 12, 30].into_iter().enumerate() {
+        let slot = free_id(Lane::Notes, &|k| s.value(anim, k).unwrap_or_default().to_owned()).unwrap();
+        let w = add(&slot, Lane::Notes, frame);
+        let values: Vec<(String, Option<String>)> = w.values.into_iter().map(|(k, v)| (k, Some(v))).collect();
+        s.apply_step(anim, &values, None, Timestamp(n as u64));
+        slots.push(slot);
+        let fields: HashMap<String, String> = s.effective_values(anim).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
+        let clip = Clip { markers: &stale, export_notes: &exported, last_frame: 40 };
+        rows.sync(&current_markers(&fields, Some(clip)));
+        assert_eq!(rows.count().0, (n + 2).to_string(), "the header counts the new note with the export");
+    }
+    assert_eq!(slots, ["customnote0", "customnote1", "customnote2"]);
+    assert_eq!(rows.iter().filter(|r| !r.is_read_only()).map(|r| r.key.as_str()).collect::<Vec<_>>(), slots);
+    assert_eq!(s.record(anim).history().undo_len(), 3);
+    // With no clip the entry alone is read.
+    let fields: HashMap<String, String> = s.effective_values(anim).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
+    assert_eq!(current_markers(&fields, None).len(), 3);
+}
+
+#[test]
+fn ap_note_05_a_shown_marker_is_kept_only_while_it_matches_the_entry() {
+    let mut shown = gdt("customnote0", 5, "Sound", Some("a"));
+    shown.label = "resolved".into();
+    let fields: HashMap<String, String> =
+        [("customnote0action", "Sound"), ("customnote0actionparam1", "a"), ("customnote0frame", "5")].into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+    let markers = [shown.clone()];
+    let clip = Clip { markers: &markers, export_notes: &[], last_frame: 40 };
+    assert_eq!(current_markers(&fields, Some(clip))[0].label, "resolved");
+    let mut moved = fields.clone();
+    moved.insert("customnote0frame".into(), "9".into());
+    let fresh = current_markers(&moved, Some(clip));
+    assert_eq!((fresh[0].frame, fresh[0].label.as_str()), (9, "Note 1"));
+}

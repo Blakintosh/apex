@@ -43,6 +43,11 @@ impl Pane {
         self.anim.as_ref().filter(|a| a.last_frame > 0).map(|a| a.timeline.markers())
     }
 
+    /// The xanim's own notetracks (name, frame), once a clip is loaded.
+    pub fn export_notes(&self) -> &[(String, i32)] {
+        self.anim.as_ref().map_or(&[], |a| a.export_notes.as_slice())
+    }
+
     /// A marker clicked on the lanes, or a note reached from the keyboard: the playhead on its frame, paused.
     pub fn seek_paused(&mut self, frame: i32, cx: &mut Context<Self>) {
         let Some(a) = &self.anim else { return };

@@ -121,6 +121,30 @@ impl NoteRow {
     }
 }
 
+/// The anim's loaded clip as its preview shows it: the timeline's markers, the xanim's own notes and its last frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Clip<'a> {
+    pub markers: &'a [NotetrackMarker],
+    pub export_notes: &'a [(String, i32)],
+    pub last_frame: i32,
+}
+
+/// The notes the dock lists (AP-NOTE-05): the entry's read from its values as they are now, and the xanim's own from
+/// the clip. The preview rebuilds its markers only when it next hears of the store, which can be after the dock has
+/// synced, so its entry notes may be a step behind (three adds once listed one row); one of them is taken only where
+/// it still matches the entry, for the sound it looked up. With no clip, the entry's notes on an open-ended timeline.
+pub fn current_markers(fields: &HashMap<String, String>, clip: Option<Clip<'_>>) -> Vec<NotetrackMarker> {
+    let Some(clip) = clip else { return notes::read_gdt_notes(fields, &[], 10_000) };
+    let mut out: Vec<NotetrackMarker> = clip.markers.iter().filter(|m| m.source == NotetrackSource::Export).cloned().collect();
+    for m in notes::read_gdt_notes(fields, clip.export_notes, clip.last_frame) {
+        let shown = clip.markers.iter().find(|p| {
+            p.source == NotetrackSource::Gdt && p.id == m.id && p.frame == m.frame && p.action == m.action && p.param == m.param
+        });
+        out.push(shown.cloned().unwrap_or(m));
+    }
+    out
+}
+
 /// Every note, by key, and the table's order.
 #[derive(Clone, Debug, Default)]
 pub struct Rows {

@@ -768,6 +768,8 @@ impl Pane {
         let has_aliases = root.is_some();
         let generation = a.timeline.load(markers, a.last_frame, has_aliases, a.frame);
         let pending = a.timeline.pending_aliases();
+        // Whoever follows the markers (the notetracks dock) hears of the new ones.
+        cx.notify();
         let (Some(root), false) = (root, pending.is_empty()) else { return };
         let index = self.hub.upgrade().map(|h| h.update(cx, |h, _| h.aliases(&root)));
         let Some(index) = index else { return };
