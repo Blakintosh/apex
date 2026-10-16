@@ -456,13 +456,10 @@ impl Workbench {
     fn menus(&self, cx: &mut Context<Self>) -> MenuBar {
         let bench = cx.entity();
         let item = |c: Command| self.menu_item(c, &bench, cx);
-        let themes = vec![
-            item(Command::ThemeSystem),
-            item(Command::ThemeGraphite),
-            item(Command::ThemeSlate),
-            item(Command::ThemeMidnight),
-            item(Command::ThemeLight),
-        ];
+        // The themes are a radio group: the saved choice shows a dot (AP-WIN-03).
+        let themes = [Command::ThemeSystem, Command::ThemeGraphite, Command::ThemeSlate, Command::ThemeMidnight, Command::ThemeLight]
+            .map(|c| item(c).radio(crate::chrome::theme_checked(c, cx).unwrap_or(false)))
+            .to_vec();
         MenuBar::new("menu-bar")
             .state(&self.menu_bar)
             .menu("File", vec![
@@ -621,13 +618,16 @@ impl Workbench {
         if self.tabs.open.is_empty() {
             return None;
         }
+        let bench = cx.entity();
         let tabs = self
             .tabs
             .open
             .iter()
-            .map(|t| {
+            .enumerate()
+            .map(|(i, t)| {
                 let rec = document.store.record(t.id);
                 let mut tab = Tab::new(rec.name().to_string())
+                    .menu(crate::chrome::tab_menu(i, &bench))
                     .preview(t.preview && !rec.is_stock())
                     .stock(rec.is_stock())
                     .changed(document.store.change_count(t.id) > 0);
@@ -681,6 +681,11 @@ impl Render for Workbench {
             if !event.modifiers.control {
                 walker.update(cx, |b, cx| b.end_tab_walk(cx));
             }
+        });
+        // The mouse's back and forward buttons walk the history (AP-WIN-18).
+        let nav = cx.entity();
+        let scope = scope.on_navigate(move |forward, window, cx| {
+            nav.update(cx, |b, cx| b.run(if forward { Command::Forward } else { Command::Back }, window, cx));
         });
         let tabs = self.render_tabs(cx);
         self.sync_window_title(window, cx);

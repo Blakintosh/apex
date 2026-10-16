@@ -769,17 +769,15 @@ fn find_ci(haystack: &str, needle: &str) -> Option<Range<usize>> {
 
 /// The asset kind's colour dot: weapons, surfaces, effects and animation, sound.
 pub fn kind_of(type_name: &str) -> Option<Kind> {
-    let t = type_name.to_ascii_lowercase();
-    if t.contains("weapon") || t.starts_with("attachment") || t == "camo" || t.contains("weaponcamo") {
-        Some(Kind::A)
-    } else if t == "material" || t == "image" || t.contains("xmodel") {
-        Some(Kind::B)
-    } else if t == "fx" || t.contains("xanim") || t.contains("anim") {
-        Some(Kind::C)
-    } else if t.contains("sound") || t.contains("alias") {
-        Some(Kind::D)
-    } else {
-        None
+    // 0.4.4's TypeStyles families (AP-THEME-03): weapons (D, lime), models (A, sky), surfaces (B, violet), motion
+    // (C); any other type has no family.
+    match type_name.to_ascii_lowercase().as_str() {
+        "weapon" | "bulletweapon" | "projectileweapon" | "grenadeweapon" | "gasweapon" | "riotshieldweapon" | "meleeweapon"
+        | "attachment" | "attachmentunique" | "attachment_unique" | "weaponcamo" => Some(Kind::D),
+        "xmodel" | "xmodelalias" | "character" | "vehicle" | "zbarrier" => Some(Kind::A),
+        "material" | "image" => Some(Kind::B),
+        "xanim" | "fx" | "sound" => Some(Kind::C),
+        _ => None,
     }
 }
 

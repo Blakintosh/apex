@@ -67,8 +67,11 @@ fn recent_page(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
         .enumerate()
         .map(|(i, (name, id))| {
             let (open, id) = (me.clone(), *id);
-            let gdt = ap_model::query::short_gdt(store.gdt(store.record(id).gdt()).name());
+            let rec = store.record(id);
+            let gdt = ap_model::query::short_gdt(store.gdt(rec.gdt()).name());
+            // The type's family dot, as the tabs and the Explorer show it; a kindless type keeps the column (AP-SHELL-20).
             ListRow::new(("recent", i), name.clone())
+                .kind(crate::explorer::kind_of(rec.type_name()))
                 .mono()
                 .detail(gdt)
                 .compact()

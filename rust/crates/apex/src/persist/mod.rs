@@ -318,7 +318,7 @@ impl Persist {
 
     /// Whether the window may close now: always while the session is kept on disk (or there's nothing to lose);
     /// otherwise it asks first.
-    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.flush_journal(cx);
         // A Stock Library copy that hasn't finished asks first (AP-SHELL-32): the helper finishes it in the background.
         if !self.allow_close && crate::stock::Stock::get(cx).is_some_and(|s| s.read(cx).library.is_writing()) {

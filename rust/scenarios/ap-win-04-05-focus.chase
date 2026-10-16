@@ -1,0 +1,26 @@
+# AP-WIN-04, AP-WIN-05: Tab and Shift+Tab walk the window in reading order with a visible ring (the Explorer's search,
+# its tree, the open tabs, then the editor), and every control is named.
+
+expect role:status | value ~ Loaded
+expect named role:button
+expect named role:checkbox
+expect named role:tab
+
+click role:textinput "Search assets"
+key tab
+expect role:tree "Explorer" | focused
+key shift-tab
+expect role:textinput "Search assets" | focused
+
+# With an asset open, the tab strip comes after the tree, then the editor.
+click role:rowheader "wpn_t7_camo"
+key right
+key enter
+expect role:tab "camo_t7_base" | selected
+click role:textinput "Search assets"
+key tab tab
+expect role:tablist "Open assets" | focused
+key tab
+expect role:tablist "Open assets" | not focused
+key shift-tab
+expect role:tablist "Open assets" | focused

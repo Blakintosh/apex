@@ -1,0 +1,52 @@
+# AP-WIN-02 (new: Apex 0.4.4 had no menu bar): Alt plus a menu's letter opens it, F10 opens the first, and Left/Right
+# move along the bar, wrapping, while one is open. AP-WIN-03: the themes are one radio group in View > Theme.
+
+expect role:status | value ~ Loaded
+key alt-f
+expect role:menuitem "Save all"
+expect role:menu | focused
+key right
+expect role:menuitem "Undo"
+key right
+expect role:menuitem "Show Explorer"
+key right
+expect no role:menuitem "Show Explorer"
+expect role:menu | focused
+key right
+expect role:menuitem "Components"
+key right
+expect role:menuitem "About Apex"
+key right
+expect role:menuitem "Save all"
+key left
+expect role:menuitem "About Apex"
+key escape
+expect no role:menuitem "About Apex"
+
+key alt-e
+expect role:menuitem "Undo"
+key escape
+key alt-v
+expect role:menuitem "Show Explorer"
+key escape
+key alt-a
+expect role:menu | focused
+key escape
+key alt-t
+expect role:menuitem "Components"
+key escape
+key alt-h
+expect role:menuitem "About Apex"
+key escape
+key f10
+expect role:menuitem "Save all"
+key escape
+expect no role:menuitem "Save all"
+
+# The themes: Match Windows and the four, in View > Theme; picking one applies it and closes the menu.
+key alt-v
+hover role:menuitem "Theme"
+expect role:menuitem "Match Windows theme"
+expect role:menuitem "Midnight theme"
+click role:menuitem "Slate theme"
+expect no role:menuitem "Slate theme"

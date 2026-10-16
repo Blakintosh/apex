@@ -44,7 +44,7 @@ fn main() {
         // ui.json first: the theme and where the window was come from it (AP-SET-08, AP-WIN-12).
         persist::settings::load(cx);
         let saved = persist::settings::snapshot(cx);
-        let theme = persist::settings::theme_for(&saved.theme, titanium::theme::system_is_dark(cx));
+        let theme = chrome::theme::choose(&saved.theme, titanium::theme::system_is_dark(cx), chrome::theme::high_contrast());
         titanium::init(theme, cx);
         commands::bind(cx);
         // Table and compare: Esc closes them (overlays.rs).

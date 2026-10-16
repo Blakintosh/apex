@@ -1,0 +1,21 @@
+# AP-WIN-14: text fields edit as any Windows field does. (Copy, cut and paste aren't scripted: they would replace
+# whatever is on the clipboard.) Escape clears a search box, then goes on as usual.
+
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type sig55
+expect role:textinput "Search assets" | value = sig55
+key ctrl-a
+type ads
+expect role:textinput "Search assets" | value = ads
+key home
+type x
+expect role:textinput "Search assets" | value = xads
+key end
+key shift-left shift-left
+key backspace
+expect role:textinput "Search assets" | value = xa
+key ctrl-z
+expect role:textinput "Search assets" | not value = xa
+key escape
+expect role:textinput "Search assets" | value =

@@ -1,0 +1,28 @@
+# AP-WIN-08: Escape closes the top layer only, Enter runs a dialog's default action, and the window's keys work again
+# once the last layer is gone.
+
+expect role:status | value ~ Loaded
+key ctrl-p
+expect role:dialog
+key escape
+expect no role:dialog
+
+# Enter runs About's one action (Close).
+key alt-h
+click role:menuitem "About Apex"
+expect role:dialog
+key enter
+expect no role:dialog
+
+# A dialog opened from the palette: Escape closes the dialog, not something under it.
+key ctrl-shift-p
+expect role:dialog
+type About Apex
+key enter
+expect role:dialog
+key escape
+expect no role:dialog
+key ctrl-p
+expect role:dialog
+key escape
+expect no role:dialog

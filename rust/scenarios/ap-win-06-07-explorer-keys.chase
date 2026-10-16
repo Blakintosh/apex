@@ -1,0 +1,50 @@
+# AP-WIN-06, AP-WIN-07: the Explorer is one tab stop whose arrows, Home, End and page keys move the selection (→ opens
+# a group and steps into it), and Shift+F10 or the Menu key opens the selected row's menu as a right-click would; so
+# does a tab's.
+
+expect role:status | value ~ Loaded
+click role:rowheader "wpn_t7_camo"
+expect role:tree "Explorer" | focused
+key right
+expect role:rowheader "wpn_t7_camo" | expanded
+expect role:treeitem "camo_t7_base" | selected
+key down
+expect role:treeitem "camo_t7_attachment" | selected
+key up
+expect role:treeitem "camo_t7_base" | selected
+
+# The palette's list (new: 0.4.4 had only ↑↓): Page Down and Page Up move a page of rows, and the selection stays on
+# screen.
+key ctrl-shift-p
+expect role:listitem "Go to asset…" | selected
+key pagedown
+expect no role:listitem "Go to asset…"
+key pagedown
+key pageup
+key pageup
+expect role:listitem "Go to asset…" | selected
+key escape
+expect no role:dialog
+
+click role:treeitem "camo_t7_weapon"
+expect role:tree "Explorer" | focused
+key shift-f10
+expect role:menuitem "Rename…"
+key escape
+expect no role:menuitem "Rename…"
+key menu
+expect role:menuitem "Rename…"
+key escape
+expect no role:menuitem "Rename…"
+
+# A tab's own menu: Close tab, Close other tabs, Reveal in Explorer, aimed at that tab.
+key enter
+expect role:tab "camo_t7_weapon" | selected
+click role:tab "camo_t7_weapon"
+key shift-f10
+expect role:menuitem "Close other tabs"
+expect role:menuitem "Reveal in Explorer"
+key escape
+right role:tab "camo_t7_weapon"
+click role:menuitem "Close tab"
+expect no role:tab "camo_t7_weapon"

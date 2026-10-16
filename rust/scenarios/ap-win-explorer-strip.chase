@@ -1,0 +1,12 @@
+# AP-SHELL-23 and the collapsed sidebar: Ctrl+B folds the Explorer to a 44 px strip that brings it back (a click, or
+# Enter or Space on the focused strip), as 0.4.4's collapsed sidebar did.
+
+expect role:status | value ~ Loaded
+key ctrl-b
+expect no role:tree "Explorer"
+expect role:button "Show Explorer"
+click role:button "Show Explorer"
+expect role:tree "Explorer"
+expect no role:button "Show Explorer"
+key ctrl-b
+expect role:button "Show Explorer"

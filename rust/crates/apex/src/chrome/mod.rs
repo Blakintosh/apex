@@ -9,6 +9,7 @@ pub mod crash;
 pub mod panes;
 pub mod regional;
 pub mod sample;
+pub mod theme;
 mod updates_view;
 
 use std::sync::Arc;
@@ -130,9 +131,17 @@ pub fn window_title(asset: Option<&str>, changed: bool) -> String {
 pub fn theme_checked(command: Command, cx: &App) -> Option<bool> {
     let name = settings::theme_name(command)?;
     let saved = settings::snapshot(cx);
-    let known = ["Graphite", "Slate", "Midnight", "Light"].contains(&saved.theme.as_str());
-    let choice = if known { saved.theme.as_str() } else { "System" };
+    let choice = if theme::is_named(&saved.theme) { saved.theme.as_str() } else { "System" };
     Some(choice == name)
+}
+
+/// A tab's right-click, Menu-key and Shift+F10 items. They act on that tab, not the active one (AP-WIN-07).
+pub fn tab_menu(index: usize, bench: &Entity<Workbench>) -> Vec<MenuEntry> {
+    let on = |command: Command| {
+        let bench = bench.clone();
+        crate::commands::item(command, move |c, window, cx| bench.update(cx, |b, cx| b.run_on_tab(index, c, window, cx)))
+    };
+    vec![on(Command::CloseTab), on(Command::CloseOtherTabs), MenuEntry::Separator, on(Command::Reveal)]
 }
 
 /// What a banner's button does outside the persistence code.
@@ -166,10 +175,30 @@ impl Workbench {
             Command::About => updates_view::open_about(window, cx),
             // Saved as System by the persistence code; applied here from the window's own appearance.
             Command::ThemeSystem => self.follow_system_theme(window, cx),
+            // Alt+F4 and File > Exit close the way the caption's ✕ does: the journal flushed, the confirms asked (AP-WIN-16).
+            Command::Exit => {
+                if self.persist.update(cx, |p, cx| p.may_close(window, cx)) {
+                    window.remove_window();
+                }
+            }
             _ => return false,
         }
         cx.notify();
         true
+    }
+
+    /// A command from a tab's own menu, aimed at that tab.
+    fn run_on_tab(&mut self, index: usize, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::CloseTab => self.tabs.close(index),
+            Command::CloseOtherTabs => self.tabs.close_others(index),
+            _ => {
+                self.tabs.select(index);
+                self.run(command, window, cx);
+            }
+        }
+        self.forget_closed();
+        cx.notify();
     }
 
     /// After a recovered failure: the status line says so, and a banner names the command, with the log a click
@@ -220,10 +249,20 @@ impl Workbench {
         panes::explorer_width(self.chrome.explorer_width, window_width, right)
     }
 
-    /// The Explorer's pane and the handle that sizes it, or nothing while it is hidden or tucked away.
+    /// The Explorer's pane and the handle that sizes it; folded to its 44 px strip while hidden; nothing while the
+    /// preview layout tucks it away.
     pub(crate) fn chrome_explorer(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.chrome.explorer_visible || crate::preview::maximized(cx) {
+        if crate::preview::maximized(cx) {
             return None;
+        }
+        if !self.chrome.explorer_visible {
+            let show = cx.entity();
+            let tip = format!("{} ({})", Command::ToggleExplorer.info().name, Command::ToggleExplorer.gesture_text());
+            return Some(
+                CollapsedPane::new("explorer-strip", Command::ToggleExplorer.info().name, tip)
+                    .on_expand(move |window, cx| show.update(cx, |b, cx| b.run(Command::ToggleExplorer, window, cx)))
+                    .into_any_element(),
+            );
         }
         let window_width = f32::from(window.bounds().size.width);
         let right = if self.inspector { Width::Sidebar.px() } else { 0.0 };
@@ -285,10 +324,10 @@ impl Workbench {
     /// Windows switched between light and dark: Match Windows follows it at once.
     pub(crate) fn follow_system_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let saved = settings::snapshot(cx);
-        if ["Graphite", "Slate", "Midnight", "Light"].contains(&saved.theme.as_str()) {
+        if theme::is_named(&saved.theme) {
             return;
         }
-        let id = settings::theme_for("System", titanium::theme::window_is_dark(window));
+        let id = theme::system_theme(titanium::theme::window_is_dark(window), theme::high_contrast());
         if Theme::get(cx).id != id {
             Theme::set(id, cx);
         }

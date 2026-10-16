@@ -384,8 +384,11 @@ impl PaletteSource for Palette {
     }
 
     fn closed(&mut self, window: &mut Window, cx: &mut App) {
-        // The palette ran its pick before it closed; the keys the window owns go back to it.
-        self.bench.update(cx, |b, cx| b.refocus(window, cx)).ok();
+        // The palette ran its pick before it closed; the keys the window owns go back to it, unless the pick opened a
+        // dialog, which keeps the keyboard so Escape and Enter reach it (AP-WIN-08).
+        if !titanium::overlay::is_dialog_open(window, cx) {
+            self.bench.update(cx, |b, cx| b.refocus(window, cx)).ok();
+        }
     }
 
     fn placeholder(&self) -> SharedString {

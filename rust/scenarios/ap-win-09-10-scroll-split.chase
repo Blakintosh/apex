@@ -1,0 +1,35 @@
+# AP-WIN-09, AP-WIN-10: a list shows its scrollbar once it overflows and the wheel scrolls the list under the pointer;
+# the Explorer's splitter is caught a few pixels either side of its line and follows the pointer from the press.
+
+expect role:status | value ~ Loaded
+expect #explorer/scrollbar | value = fits
+click role:rowheader "hud_misc"
+key right
+click role:rowheader "rus_tank_t34"
+key right
+click role:rowheader "t7_generic_filter_sta_sentinel"
+key right
+click role:rowheader "t7_pstfx_stalingrad_sentinel"
+key right
+click role:rowheader "wpn_t7_camo"
+key right
+click role:rowheader "image"
+key right
+click role:rowheader "material"
+key right
+click role:rowheader "ww2_building_hud"
+key right
+click role:rowheader "ww2_gib_model_files"
+key right
+click role:rowheader "zm_karelia_objectives"
+key right
+expect #explorer/scrollbar | not value = fits
+scroll 300 role:tree "Explorer"
+expect #explorer/scrollbar | not value ^= 0 of
+scroll -300 role:tree "Explorer"
+expect #explorer/scrollbar | value ^= 0 of
+
+drag 60 0 #explorer-split
+expect #explorer-split | value = 308 px
+drag -60 0 #explorer-split
+expect #explorer-split | value = 248 px
