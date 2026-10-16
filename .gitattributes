@@ -1,0 +1,8 @@
+# The Rust port, its docs and shell scripts are LF in the working tree too, so tools that write LF (agents, scripts)
+# never trip autocrlf warnings or diffs. GDT fixtures are bytes: their line endings are what the tests are about.
+rust/** text=auto eol=lf
+docs/rust/** text=auto eol=lf
+*.sh text eol=lf
+*.gdt binary
+*.gdtx binary
+*.gdf binary
