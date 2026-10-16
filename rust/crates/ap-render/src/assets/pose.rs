@@ -62,6 +62,9 @@ pub trait PreviewPose {
     fn tick(&mut self, _now: std::time::Duration) -> bool {
         false
     }
+
+    /// Evaluate again at the same time: the clip changed underneath (a blend's weight, AP-PREV-61).
+    fn refresh(&mut self) {}
 }
 
 /// `member` of a pose as [`LodBones`] for the model's selection.
@@ -368,6 +371,13 @@ impl PreviewPose for RigPose {
 
     fn time(&self) -> f32 {
         self.time
+    }
+
+    fn refresh(&mut self) {
+        self.evaluated = false;
+        for m in &mut self.members {
+            m.cache.iter_mut().for_each(|c| *c = None);
+        }
     }
 
     fn set_time(&mut self, t: f32) {

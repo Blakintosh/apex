@@ -24,6 +24,7 @@ pub struct AnimRigMember {
     pub parent_tag: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct AnimRig {
     skeleton: Arc<AnimSkeleton>,
     index: HashMap<String, usize>,
