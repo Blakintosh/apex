@@ -64,6 +64,12 @@ impl BackupStore {
         self.keep
     }
 
+    /// The write guard every write to the store passes (and the save path, which takes it from here).
+    #[must_use]
+    pub fn guard(&self) -> &WriteGuard {
+        &self.guard
+    }
+
     /// The default backup root: `backup_dir` (`APEX_BACKUP_DIR`) when set and not empty, else
     /// `<local_app_data>\Apex\backups`. The caller reads both from the environment; `None` without either.
     #[must_use]

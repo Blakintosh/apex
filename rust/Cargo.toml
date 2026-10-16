@@ -21,9 +21,9 @@ xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 # The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
 # them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "24203f7f1c2d295f1fdb9b90201b3ff73b02d11a" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "24203f7f1c2d295f1fdb9b90201b3ff73b02d11a" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "24203f7f1c2d295f1fdb9b90201b3ff73b02d11a" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c490d1352ca8af482ec4663a6dbecedef33f819c" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c490d1352ca8af482ec4663a6dbecedef33f819c" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c490d1352ca8af482ec4663a6dbecedef33f819c" }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
 ap-files = { path = "crates/ap-files" }
