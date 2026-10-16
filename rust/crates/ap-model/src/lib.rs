@@ -15,3 +15,8 @@ pub mod lines;
 pub mod query;
 pub mod validate;
 pub mod view;
+
+// App services that need no disk: asset links, the weapon class change, and the Matrix view's grid detection.
+pub mod key_grid;
+pub mod link;
+pub mod weapon_class;

@@ -7,8 +7,11 @@
 
 mod backup;
 mod catalog;
+pub mod components;
 mod guard;
 mod install;
+#[cfg(windows)]
+pub mod links;
 #[cfg(windows)]
 pub mod load;
 #[cfg(windows)]
@@ -17,6 +20,8 @@ mod probe;
 #[cfg(windows)]
 mod save;
 pub mod session;
+pub mod settings;
+pub mod shipped;
 #[cfg(windows)]
 mod stamp;
 mod steam;

@@ -24,6 +24,11 @@ impl RecordId {
     pub fn index(self) -> usize {
         self.0 as usize
     }
+
+    /// The id at `index`, for views and tests that keep plain indices. Only meaningful for the store it came from.
+    pub fn from_index(index: usize) -> Self {
+        RecordId(u32::try_from(index).unwrap_or(u32::MAX))
+    }
 }
 
 /// A GDT in the store. Stable for the session: a GDT removed on disk keeps its id.

@@ -1,0 +1,109 @@
+//! Where Apex keeps its per-user files, and whether it keeps any. The environment is read once, in
+//! [`DataEnv::from_system`]; everything after takes the value as a parameter, so tests and the app decide the folders
+//! without touching `%APPDATA%\Apex`.
+
+use std::path::{Path, PathBuf};
+
+/// Keeps the per-user files in this folder instead (new in the port): `ui.json` directly in it, the machine-local
+/// files in its `local` subfolder, and the Mod Tools registry in its `BO3ModTools`. It is kept even in mock or
+/// no-persist runs, so development and tests never read or write the real `%APPDATA%\Apex`.
+pub const DATA_DIR_VARIABLE: &str = "APEX_DATA_DIR";
+/// 0.4.4's harness override, which keeps `ui.json` and the machine-local files in the one folder it names.
+pub const SETTINGS_DIR_VARIABLE: &str = "APEX_SETTINGS_DIR";
+/// Mock data (`--mock`) is not persisted: nothing read, nothing written.
+pub const FORCE_MOCK_VARIABLE: &str = "APEX_FORCE_MOCK";
+/// Set to `1`, the real-install perf gates neither read nor overwrite the user's file.
+pub const NO_PERSIST_VARIABLE: &str = "APEX_NO_PERSIST";
+
+/// The settings file's name.
+pub const FILE_NAME: &str = "ui.json";
+
+/// What decides where Apex's per-user files live, read from the machine once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DataEnv {
+    /// `APEX_DATA_DIR`, when set and not empty.
+    pub data_dir: Option<PathBuf>,
+    /// `APEX_SETTINGS_DIR`, when set and not empty.
+    pub settings_dir: Option<PathBuf>,
+    /// `APEX_FORCE_MOCK` is `1`.
+    pub force_mock: bool,
+    /// `APEX_NO_PERSIST` is `1`.
+    pub no_persist: bool,
+    /// The roaming application data folder (`%APPDATA%`).
+    pub app_data: Option<PathBuf>,
+    /// The local application data folder (`%LOCALAPPDATA%`).
+    pub local_app_data: Option<PathBuf>,
+}
+
+/// The two folders Apex's per-user files go in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataFolders {
+    /// Roams with the user: `ui.json`, extensions. `%APPDATA%\Apex`.
+    pub roaming: PathBuf,
+    /// Stays on this machine and must not be supplied by anything unpacked into the roaming folder (module consent).
+    /// `%LOCALAPPDATA%\Apex`.
+    pub local: PathBuf,
+}
+
+impl DataFolders {
+    /// `ui.json`.
+    #[must_use]
+    pub fn settings_file(&self) -> PathBuf {
+        self.roaming.join(FILE_NAME)
+    }
+}
+
+impl DataEnv {
+    /// Reads the process environment. The only place in the settings code that does.
+    #[must_use]
+    pub fn from_system() -> Self {
+        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+        let flag = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
+        Self {
+            data_dir: var(DATA_DIR_VARIABLE).map(PathBuf::from),
+            settings_dir: var(SETTINGS_DIR_VARIABLE).map(PathBuf::from),
+            force_mock: flag(FORCE_MOCK_VARIABLE),
+            no_persist: flag(NO_PERSIST_VARIABLE),
+            app_data: var("APPDATA").map(PathBuf::from),
+            local_app_data: var("LOCALAPPDATA").map(PathBuf::from),
+        }
+    }
+
+    /// The folders to keep files in, or `None` for a run that keeps none (mock data, or `APEX_NO_PERSIST=1`, with no
+    /// override naming a folder; or no application data folder at all). `APEX_SETTINGS_DIR` wins over
+    /// `APEX_DATA_DIR`, as 0.4.4's harness variable did.
+    #[must_use]
+    pub fn folders(&self) -> Option<DataFolders> {
+        if let Some(dir) = &self.settings_dir {
+            return Some(DataFolders { roaming: dir.clone(), local: dir.clone() });
+        }
+        if let Some(dir) = &self.data_dir {
+            return Some(DataFolders { roaming: dir.clone(), local: dir.join("local") });
+        }
+        if self.force_mock || self.no_persist {
+            return None;
+        }
+        Some(DataFolders {
+            roaming: self.app_data.as_deref()?.join("Apex"),
+            local: self.local_app_data.as_deref()?.join("Apex"),
+        })
+    }
+
+    /// The folder the Mod Tools registry and stock index live in (`BO3ModTools`): `APEX_DATA_DIR` keeps it inside
+    /// itself, so a development run never reads or writes the real one; otherwise `%LOCALAPPDATA%\BO3ModTools`.
+    #[must_use]
+    pub fn mod_tools_data(&self) -> Option<PathBuf> {
+        match (&self.data_dir, &self.local_app_data) {
+            (Some(dir), _) => Some(dir.join("BO3ModTools")),
+            (None, Some(local)) => Some(local.join("BO3ModTools")),
+            (None, None) => None,
+        }
+    }
+}
+
+/// `<path><suffix>`, e.g. `ui.json.bak`.
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
