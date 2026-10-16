@@ -195,6 +195,47 @@ impl AssetStore {
         Ok(EditOutcome::Written { before, stored, recorded: true })
     }
 
+    /// Writes several keys of one extension as one edit (a record table's rows, a bulk on/off): `None` removes a key.
+    /// One change is recorded as a single-key edit, which a `continuous` run in one cell coalesces into; several are one
+    /// step that never merges. A `batch` ties the step to an operation over many records (AP-UNDO-08). Returns the
+    /// changes recorded. `Err` when a key belongs to the GDT (nothing is written then).
+    pub fn apply_extension_step(
+        &mut self,
+        id: RecordId,
+        extension: &str,
+        writes: &[(String, Option<String>)],
+        continuous: bool,
+        batch: Option<BatchId>,
+        now: Timestamp,
+    ) -> Result<Vec<PropertyChange>, String> {
+        if let Some((key, t)) = writes.iter().find_map(|(k, _)| self.core_type(id, k).map(|t| (k, t))) {
+            return Err(format!("{key} is a {t} key: it belongs in the GDT, not in {extension}'s data."));
+        }
+        let mut changes = Vec::new();
+        for (key, value) in writes {
+            let before = self.extension_value(id, extension, key);
+            if before.as_deref() == value.as_deref() {
+                continue;
+            }
+            self.write_extension(id, extension, key, value.as_deref());
+            let mut change = PropertyChange::new(key.clone(), before, value.clone());
+            change.extension = Some(extension.to_owned());
+            changes.push(change);
+        }
+        if changes.is_empty() {
+            return Ok(changes);
+        }
+        let history = &mut self.records[id.index()].history;
+        match (changes.as_slice(), batch) {
+            ([one], None) => history.record_edit(one.clone(), continuous, now),
+            _ => history.record_step(changes.clone(), batch, now),
+        }
+        self.placement.clear_redo();
+        self.recount([id]);
+        self.touch();
+        Ok(changes)
+    }
+
     /// Writes an extension value in `id`'s current GDT's sidecar, no default and no history (undo, redo, Undo all).
     pub(crate) fn write_extension(
         &mut self,
