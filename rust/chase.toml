@@ -21,6 +21,9 @@ APEX_DATA_DIR = '{data}\data'
 APEX_SETTINGS_DIR = '{data}\settings'
 APEX_SESSION_DIR = '{data}\session'
 APEX_BACKUP_DIR = '{data}\backups'
-APEX_TOOLSGFX_CACHE_DIR = '{data}\toolsgfx'
+# Apex's own ToolsGfx conversions and compiles go to a scratch folder, never the user's %LOCALAPPDATA%\Apex.
+APEX_TOOLSGFX_CACHE_DIR = 'C:\Users\black\AppData\Local\Temp\claude\C--Users-black--claude-spares-spare-IjDFJ9\b043f081-d8eb-4fbc-8cc8-57adaf2b72ab\scratchpad\tgfx-cache'
+# A harness run listens for links on its own pipe: it never meets the Apex the user is running.
+APEX_LINK_PIPE = 'Apex.Links.chase'
 # The weapon-tech test manifest (extension fields, the wtKick# record table), copied in by the fixture.
 APEX_EXTENSIONS_DIR = '{data}\extensions'

@@ -17,6 +17,8 @@ pub(super) struct Link {
     /// Why it's listed: the property naming it, "Parent", "Derived".
     via: String,
     id: Option<RecordId>,
+    /// A shipped asset's Uses row: where it leads (stock/panel.rs).
+    stock: Option<crate::stock::panel::UseTarget>,
 }
 
 /// The Inspector as a view of its own, drawn from the last frame until what it shows changes, so the form scrolls
@@ -59,6 +61,15 @@ impl AssetEditor {
     /// those Apex has read (Used by), and its parent chain and the assets derived from it (Family).
     fn links(&self, cx: &App) -> (Vec<Link>, Vec<Link>, Vec<Link>) {
         let store = &self.document.read(cx).store;
+        // ── Stock (stock/): a shipped asset's Uses are what the helper's walk found it referencing ──
+        if let Some(panel) = &self.stock {
+            let uses = panel
+                .uses
+                .iter()
+                .map(|u| Link { name: u.name.clone(), via: format!("{} · {}", u.kind, u.zone), id: None, stock: Some(u.target.clone()) })
+                .collect();
+            return (uses, Vec::new(), Vec::new());
+        }
         let mut uses = Vec::new();
         for (p, st) in self.form.props.iter().zip(&self.states) {
             if st.hidden || st.value.is_empty() {
@@ -81,7 +92,7 @@ impl AssetEditor {
                     continue;
                 }
                 let id = store.find_typed(ref_type, &name);
-                uses.push(Link { name, via: p.def.label.clone(), id });
+                uses.push(Link { name, via: p.def.label.clone(), id, stock: None });
             }
         }
         let rec = store.record(self.id);
@@ -96,7 +107,7 @@ impl AssetEditor {
                 let refers = schema.find(k).is_some_and(|d| d.kind == PropertyKind::AssetRef)
                     && ap_gdt::edits::eq_ignore_case(v, name);
                 if refers {
-                    used_by.push(Link { name: other.name().to_owned(), via: k.to_owned(), id: Some(id) });
+                    used_by.push(Link { name: other.name().to_owned(), via: k.to_owned(), id: Some(id), stock: None });
                     break;
                 }
             }
@@ -104,15 +115,16 @@ impl AssetEditor {
         let mut family: Vec<Link> = store
             .ancestors(self.id)
             .into_iter()
-            .map(|a| Link { name: store.record(a).name().to_owned(), via: "Parent".into(), id: Some(a) })
+            .map(|a| Link { name: store.record(a).name().to_owned(), via: "Parent".into(), id: Some(a), stock: None })
             .collect();
         if let Some(missing) = rec.parent().filter(|_| self.header.parent_missing) {
-            family.push(Link { name: missing.to_owned(), via: "Parent".into(), id: None });
+            family.push(Link { name: missing.to_owned(), via: "Parent".into(), id: None, stock: None });
         }
         family.extend(store.derivers_of(name).iter().map(|&d| Link {
             name: store.record(d).name().to_owned(),
             via: "Derived".into(),
             id: Some(d),
+            stock: None,
         }));
         (uses, used_by, family)
     }
@@ -133,14 +145,23 @@ impl AssetEditor {
                 .mono()
                 .detail(link.via.clone())
                 .compact();
-            match link.id {
-                Some(id) => {
+            match (link.id, &link.stock) {
+                (None, Some(target)) => {
+                    let (this, target) = (cx.entity(), target.clone());
+                    row = row.on_click(move |_, cx| {
+                        this.update(cx, |_, cx| cx.emit(EditorEvent::OpenStock(target.clone())));
+                    });
+                }
+                (Some(id), _) => {
                     let this = cx.entity();
                     row = row.on_click(move |_, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Open(id))));
                 }
-                None => row = row.trailing(Badge::new("Missing").intent(Intent::Danger)),
+                (None, None) => row = row.trailing(Badge::new("Missing").intent(Intent::Danger)),
             }
             list = list.child(row);
+        }
+        if let Some(panel) = self.stock.as_ref().filter(|p| title == "Uses" && links.is_empty() && !p.uses_note.is_empty()) {
+            list = list.child(text(Text::Caption, panel.uses_note.clone()).fg(Fg::Subtle));
         }
         list
     }

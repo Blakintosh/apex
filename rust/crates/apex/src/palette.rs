@@ -439,8 +439,6 @@ const NOT_WIRED: &[Command] = &[
     Command::CheckForUpdates,
     Command::SyncWithRadiant,
     Command::WhatsNew,
-    Command::Components,
-    Command::StockSounds,
     Command::ShowChangedAssets,
     Command::ShowProblemAssets,
     Command::ClearFilters,

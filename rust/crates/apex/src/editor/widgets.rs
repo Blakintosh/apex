@@ -314,7 +314,7 @@ impl AssetEditor {
     pub(super) fn sync_widget(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(st), Some(prop)) = (self.states.get(i).cloned(), self.form.props.get(i)) else { return };
         let def = prop.def.clone();
-        let disabled = st.disabled.then(|| SharedString::from(DISABLED));
+        let disabled = st.disabled.then(|| SharedString::from(self.disabled_text()));
         let inherited = st.inherited() && !st.own;
         match self.widgets.get(&i) {
             Some(Widget::Number(f)) => f.update(cx, |f, cx| {
@@ -413,7 +413,7 @@ impl AssetEditor {
         hstack()
             .gap(Space::S1)
             .align(Align::Center)
-            .child(vstack().grow().child(TextField::new(input).mono()))
+            .child(vstack().grow().child(TextField::new(input).mono().locked(self.stock.is_some())))
             .child(browse)
             .into_any_element()
     }

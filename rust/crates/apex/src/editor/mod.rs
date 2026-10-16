@@ -50,6 +50,8 @@ pub enum EditorEvent {
     Run(Command),
     /// An undo or redo put assets back or took them away (a copy, a move, a delete): tabs and the Explorer follow.
     Restructured,
+    // ── Stock (stock/): a Uses row of a stock asset was picked ──
+    OpenStock(crate::stock::panel::UseTarget),
 }
 
 impl EventEmitter<EditorEvent> for AssetEditor {}
@@ -93,6 +95,8 @@ pub struct AssetEditor {
     label_column: Option<LabelColumn>,
     widgets: HashMap<usize, Widget>,
     inspector: bool,
+    /// A shipped asset's tab: read-only, with the stock header, banner and Uses list (stock/panel.rs).
+    pub(crate) stock: Option<crate::stock::panel::StockPanel>,
     focus: titanium::actions::FocusHandle,
     /// The store revision the states were computed at.
     synced: u64,
@@ -132,6 +136,7 @@ impl AssetEditor {
             }),
         ];
         let header = Self::header_of(&document.read(cx).store, id);
+        let stock = document.read(cx).store.is_stock(id).then(crate::stock::panel::StockPanel::default);
         let editor = cx.entity().downgrade();
         let inspector_view = cx.new(|_| inspector::InspectorView { editor });
         let mut editor = AssetEditor {
@@ -158,6 +163,7 @@ impl AssetEditor {
             label_column: None,
             widgets: HashMap::new(),
             inspector,
+            stock,
             focus: cx.focus_handle(),
             synced: u64::MAX,
             browse: None,
@@ -201,6 +207,34 @@ impl AssetEditor {
         }
     }
 
+    /// What a stock tab shows besides its fields has changed (the header words, the banner, the Uses list).
+    pub fn set_stock(&mut self, panel: crate::stock::panel::StockPanel, cx: &mut Context<Self>) {
+        if self.stock.as_ref() != Some(&panel) {
+            self.stock = Some(panel);
+            self.links = None;
+            self.inspector_key = None;
+            cx.notify();
+        }
+    }
+
+    /// The record's fields and type changed under the tab (a stock asset was read): lays the form out again.
+    pub fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.widgets.clear();
+        self.revealed.clear();
+        self.sticky.clear();
+        self.selected = None;
+        self.label_column = None;
+        self.links = None;
+        self.build(cx);
+        self.list.reset(self.lines.len());
+        cx.notify();
+    }
+
+    /// What a disabled row's tooltip says: the stock reason for a shipped asset, else the deffile's.
+    pub(crate) fn disabled_text(&self) -> &'static str {
+        if self.stock.is_some() { crate::stock::panel::READ_ONLY_REASON } else { widgets::DISABLED }
+    }
+
     pub fn set_inspector(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.inspector = shown;
         cx.notify();
@@ -229,8 +263,10 @@ impl AssetEditor {
         let changes: HashMap<String, KeyChange> =
             store.changes(id).into_iter().map(|c| (fold_key(&c.key).into_owned(), c)).collect();
         let lookup = RefLookup { store, shipped: &doc.shipped };
+        let read_only = self.stock.is_some();
         let check = |def: &ap_gdf::PropertyDef, value: &str, options: Option<&[String]>| {
-            validate::check(def, value, &lookup, false, options)
+            // A shipped asset is shown whole and nothing about it is checked (AP-LIB-08).
+            if read_only { None } else { validate::check(def, value, &lookup, false, options) }
         };
         let overlay = self.overlay.clone();
         let mut states = Vec::with_capacity(self.form.props.len());
@@ -256,7 +292,11 @@ impl AssetEditor {
                 unowned: &unowned,
                 rule: overlay.as_ref().and_then(|o| o.rules.get(key)),
             };
-            states.push(form::state_of(prop, &inputs, &check));
+            let mut state = form::state_of(prop, &inputs, &check);
+            if read_only {
+                state.disabled = true;
+            }
+            states.push(state);
             own.push(own_value.map(str::to_owned));
         }
         self.synced = store.revision();
@@ -399,6 +439,9 @@ impl AssetEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.stock.is_some() {
+            return;
+        }
         let Some(prop) = self.form.props.get(i) else { return };
         if prop.ext.is_some() {
             self.write_extension(i, value, continuous, window, cx);
@@ -549,6 +592,10 @@ impl AssetEditor {
 
     /// Runs an editor command routed from the workbench.
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        // A shipped asset has nothing to undo, add or revert.
+        if self.stock.is_some() && matches!(command, Command::Undo | Command::Redo | Command::AddProperty | Command::UndoAllChanges) {
+            return;
+        }
         match command {
             Command::Undo => self.history(true, window, cx),
             Command::Redo => self.history(false, window, cx),
@@ -591,7 +638,7 @@ fn evaluate(doc: &Document, id: RecordId, schema: &Arc<AssetSchema>) -> Option<A
 /// What validation asks the install: loaded assets, and the ones the game ships.
 pub(crate) struct RefLookup<'a> {
     pub(crate) store: &'a ap_model::store::AssetStore,
-    pub(crate) shipped: &'a ap_files::shipped::ShippedSet,
+    pub(crate) shipped: &'a ap_files::shipped::ShippedAssets,
 }
 
 impl validate::Lookup for RefLookup<'_> {

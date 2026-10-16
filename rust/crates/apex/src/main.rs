@@ -9,10 +9,13 @@ mod document;
 mod editor;
 mod explorer;
 mod guard;
+mod links;
 mod nav;
 mod overlays;
 mod palette;
 mod persist;
+mod preview;
+mod stock;
 mod table;
 mod tabs;
 #[cfg(test)]
@@ -24,7 +27,12 @@ use titanium::prelude::*;
 fn main() {
     // Before anything loads a DLL: never resolve native DLLs from the current folder or the BO3 install.
     winx::dll_dirs::harden_dll_search().ok();
-    titanium::app::application().run(|cx: &mut App| {
+    // ── Links (links.rs): a start with asset:// links hands them to the Apex that is running and exits (AP-LIB-15) ──
+    let links = links::links_in(std::env::args().skip(1));
+    if links::forward(&links) {
+        return;
+    }
+    titanium::app::application().run(move |cx: &mut App| {
         // ui.json first: the theme and where the window was come from it (AP-SET-08, AP-WIN-12).
         persist::settings::load(cx);
         let saved = persist::settings::snapshot(cx);
@@ -38,16 +46,31 @@ fn main() {
             include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),
             cx,
         );
-        let opened = titanium::app::open_window(window_options(false, persist::settings::placement(&saved), cx), cx, |window, cx| {
-            cx.new(|cx| workbench::Workbench::new(window, cx))
-        });
-        // Closing the last window ends the app.
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
+        // ── Preview: the render thread every 3D preview draws through, and a main window that shows it through
+        // holes in the UI (preview/) ──
+        let host = viewport::ViewportHost::start(viewport::HostOptions { thread_name: "apex-preview".into(), ..Default::default() });
+        host.set_global(cx);
+        let options = titanium::holes::hole_window_options(persist::settings::placement(&saved), cx);
+        let opened = titanium::holes::open_hole_window(options, cx, |window, cx| cx.new(|cx| workbench::Workbench::new(window, cx)));
+        let main_window = opened.as_ref().ok().map(|(w, _)| w.window_id());
+        // ── Links (links.rs): this start's own links, and the pipe later starts send theirs down ──
+        if let Ok((_, bench)) = &opened {
+            for link in &links {
+                bench.update(cx, |b, cx| b.receive_link(link.clone(), cx));
+            }
+            listen_for_links(bench.clone(), cx);
+        }
+        // Closing the main window ends the app (the preview's own window goes with it).
+        cx.on_window_closed(move |cx, _| {
+            if cx.windows().is_empty() || main_window.is_some_and(|id| !cx.windows().iter().any(|w| w.window_id() == id)) {
+                if let Some(host) = viewport::ViewportHost::global(cx) {
+                    host.shutdown();
+                }
                 cx.quit();
             }
         })
         .detach();
+        // ── end Preview ──
         #[cfg(feature = "chase")]
         if let Ok((window, _bench)) = opened {
             let host = chase::probe::Host {
@@ -65,4 +88,30 @@ fn main() {
         #[cfg(not(feature = "chase"))]
         let _ = opened;
     });
+}
+
+// ── Links (links.rs) ──
+
+/// Keeps the app's end of the link pipe: the first Apex of a user and session owns it, later ones just don't listen.
+/// What arrives goes to the workbench on the UI thread.
+fn listen_for_links(bench: Entity<workbench::Workbench>, cx: &mut App) {
+    use futures::StreamExt as _;
+    struct Hold(#[allow(dead_code, reason = "held so the pipe stays up for the app's lifetime")] ap_files::links::LinkListener);
+    impl titanium::actions::gpui::Global for Hold {}
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+    let Ok(listener) = ap_files::links::listen(&links::pipe_name(), move |link| {
+        tx.unbounded_send(link).ok();
+    }) else {
+        return;
+    };
+    cx.set_global(Hold(listener));
+    let bench = bench.downgrade();
+    cx.spawn(async move |cx| {
+        while let Some(link) = rx.next().await {
+            if bench.update(cx, |b, cx| b.receive_link(link, cx)).is_err() {
+                break;
+            }
+        }
+    })
+    .detach(); // detach: ends with the window
 }

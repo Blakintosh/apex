@@ -136,6 +136,8 @@ catalog! {
     Pin = "asset.pin", "Pin to Explorer", "Asset", "⇱", Window, [], "unpin favorite", true, None;
     Reveal = "asset.reveal", "Reveal in Explorer", "Asset", "◎", Window, ["alt-f1"], "locate show tree", false, None;
     CopyName = "asset.copyName", "Copy name", "Asset", "⧉", Window, [], "clipboard", false, None;
+    UseInMap = "asset.useInMap", "Use in map…", "Asset", "→", Window, [], "stock shipped game name dragon carry", false, None;
+    CreateLocalCopy = "asset.createLocalCopy", "Create local copy…", "Asset", "⎘", Window, [], "stock shipped game clone extract copy into map", false, None;
     GoToParent = "asset.goToParent", "Open parent", "Asset", "↑", Window, [], "template derived based on", false, None;
     GoToReference = "asset.goToReference", "Go to reference", "Asset", "→", Window, ["f12"], "follow open referenced", false, None;
     UndoAllChanges = "asset.undoAll", "Undo all changes", "Asset", "↶", Window, [], "revert discard", false, None;

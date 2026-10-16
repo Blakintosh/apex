@@ -233,6 +233,11 @@ impl Persist {
         cx.emit(PersistEvent::Note(text.into()));
     }
 
+    /// A notice banner (neutral, goes after a few seconds) for what the app has to say that isn't an error.
+    pub fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+        self.alert(text, String::new(), false, None, cx);
+    }
+
     fn alert(&mut self, text: String, detail: String, error: bool, action: Option<AlertAction>, cx: &mut Context<Self>) {
         let id = self.alerts.push(text, detail, error, action);
         if !error {

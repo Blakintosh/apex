@@ -17,9 +17,17 @@ ap-gdt.workspace = true
 ap-gdf.workspace = true
 ap-files.workspace = true
 ap-model.workspace = true
+# The stock library (stock/): the helper, its index, the sound copier.
+ap-stock.workspace = true
+serde_json.workspace = true
 # Schema extensions: extension sections and record tables in the editor, table and compare.
 ap-ext.workspace = true
 anyhow.workspace = true
+# The 3D preview (preview/): the renderer and its data, the viewport host it draws through, the notetrack sounds.
+ap-render.workspace = true
+ap-render-data.workspace = true
+ap-audio.workspace = true
+viewport.workspace = true
 # Channels from the watcher's and the journal's threads to the UI thread.
 futures = { version = "0.3", default-features = false, features = ["std"] }
 chase = { workspace = true, optional = true, features = ["inspect"] }

@@ -18,16 +18,19 @@ impl Workbench {
         // Every workbench change: the tabs and the Inspector the session keeps. Cheap: a few ids compared.
         let target = persist.clone();
         let follow = cx.observe_self(move |this: &mut Self, cx| {
-            let state = this.bench_state();
+            let state = this.bench_state(cx);
             target.update(cx, |p, cx| p.bench_changed(state, cx));
         });
         (persist, vec![events, follow])
     }
 
-    fn bench_state(&self) -> BenchState {
+    fn bench_state(&self, cx: &App) -> BenchState {
         BenchState {
-            tabs: self.tabs.open.iter().map(|t| (t.id, t.preview)).collect(),
-            active: self.tabs.active,
+            // A shipped asset's tab is not part of the session: the journal knows only GDT assets.
+            tabs: self.tabs.open.iter().filter(|t| !self.is_stock_id(t.id, cx)).map(|t| (t.id, t.preview)).collect(),
+            active: self.tabs.active_id().filter(|&id| !self.is_stock_id(id, cx)).and_then(|id| {
+                self.tabs.open.iter().filter(|t| !self.is_stock_id(t.id, cx)).position(|t| t.id == id)
+            }),
             inspector: self.inspector,
         }
     }
@@ -59,6 +62,11 @@ impl Workbench {
             }
         }
         cx.notify();
+    }
+
+    /// A message that isn't an error, as a banner (an `asset://` link that found nothing, a stock refusal).
+    pub(crate) fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+        self.persist.update(cx, |p, cx| p.notice(text, cx));
     }
 
     fn close_records(&mut self, ids: &[RecordId]) {

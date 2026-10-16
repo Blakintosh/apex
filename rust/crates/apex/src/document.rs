@@ -19,13 +19,15 @@ pub struct Document {
     /// The Black Ops III folder file fields are relative to; `None` without an install.
     pub root: Option<PathBuf>,
     /// What the game ships: a reference to one is no missing asset (AP-PROP-67).
-    pub shipped: Arc<ap_files::shipped::ShippedSet>,
+    pub shipped: Arc<ap_files::shipped::ShippedAssets>,
     /// Recents, pins, the last GDT used and what Copy set aside (AP-BRW-13, AP-BRW-47).
     pub nav: crate::nav::Nav,
     /// The store's body reader over the install's files: told when Apex writes or the watcher sees a file change.
     pub bodies: Option<Arc<ap_files::sources::DiskBodies>>,
     /// The installed schema extensions (AP-EXT): empty until the install has loaded, or when none are installed.
     pub extensions: Arc<ap_ext::Registry>,
+    // ── Stock (stock/): what each opened shipped asset has read about itself, by its record ──
+    pub stock_origins: std::collections::HashMap<RecordId, ap_stock::StockOrigin>,
 }
 
 /// Where extensions are installed (AP-EXT-01): `APEX_EXTENSIONS_DIR`, else `extensions` in Apex's roaming data
@@ -48,6 +50,7 @@ impl Document {
             nav: crate::nav::Nav::default(),
             bodies: None,
             extensions: Arc::default(),
+            stock_origins: std::collections::HashMap::new(),
         }
     }
 

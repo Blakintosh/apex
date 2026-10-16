@@ -43,6 +43,8 @@ enum Row {
         suffix: Option<SharedString>,
         matched: Option<Range<usize>>,
     },
+    /// A shipped asset the stock index found (stock/): after the local rows of a name search.
+    Stock { hit: ap_stock::StockHit, matched: Option<Range<usize>> },
 }
 
 pub struct Explorer {
@@ -66,6 +68,8 @@ pub struct Explorer {
     pub count_line: SharedString,
     pub note: SharedString,
     me: WeakEntity<Explorer>,
+    /// The stock library's side of the search: the source filter, the cards, the stock rows (stock/explorer.rs).
+    pub(crate) stock: crate::stock::explorer::ExplorerStock,
     _input_events: Subscription,
 }
 
@@ -100,8 +104,14 @@ impl Explorer {
             count_line: SharedString::default(),
             note: SharedString::default(),
             me: cx.weak_entity(),
+            stock: Default::default(),
             _input_events: events,
         }
+    }
+
+    /// Whether the search has a name word (the stock cards and the source filter show then).
+    pub(crate) fn has_name_word(&self) -> bool {
+        !query::first_name_word(&self.tokens()).is_empty()
     }
 
     pub fn set_document(&mut self, document: Entity<Document>, cx: &mut Context<Self>) {
@@ -264,6 +274,7 @@ impl Explorer {
             self.input.update(cx, |input, cx| input.set_value(words, window, cx));
         }
         self.auto.clear();
+        crate::stock::explorer::reset_pages(self);
         self.rebuild(cx);
     }
 
@@ -283,6 +294,7 @@ impl Explorer {
         };
         if changed {
             self.auto.clear();
+            crate::stock::explorer::reset_pages(self);
             self.rebuild(cx);
         }
     }
@@ -291,7 +303,7 @@ impl Explorer {
     fn first_asset(&self) -> Option<RecordId> {
         self.rows.iter().find_map(|r| match r {
             Row::Asset { id, .. } => Some(*id),
-            Row::Group { .. } => None,
+            Row::Group { .. } | Row::Stock { .. } => None,
         })
     }
 
@@ -306,11 +318,14 @@ impl Explorer {
         let doc = document.read(cx);
         let tokens = self.tokens();
         let total = doc.store.records().count();
+        let mut need = None;
+        self.stock.flat = false;
         if tokens.is_empty() {
             self.count_line = format!("{} assets", query::group_thousands(total)).into();
             self.build_tree(doc, None);
         } else if !query::first_name_word(&tokens).is_empty() {
-            self.build_flat(doc, &tokens, total);
+            let stock_query = self.stock.query_for(&tokens, cx);
+            need = self.build_flat(doc, &tokens, total, stock_query);
         } else {
             let mut matcher = Matcher::new(&tokens);
             let hits: HashSet<RecordId> =
@@ -320,6 +335,9 @@ impl Explorer {
             self.build_tree(doc, Some(&hits));
         }
         cx.notify();
+        if let Some(need) = need {
+            crate::stock::explorer::request(self, need, cx);
+        }
     }
 
     fn is_open(&self, key: &str) -> bool {
@@ -434,17 +452,27 @@ impl Explorer {
     }
 
     /// A name search: every hit in search rank, the GDT's short name as a suffix, the first name word highlighted.
-    fn build_flat(&mut self, doc: &Document, tokens: &[QueryToken], total: usize) {
+    fn build_flat(
+        &mut self,
+        doc: &Document,
+        tokens: &[QueryToken],
+        total: usize,
+        stock_query: Option<ap_stock::StockQuery>,
+    ) -> Option<crate::stock::explorer::StockNeed> {
+        use crate::stock::explorer::{StockNeed, locals_of};
+        use crate::stock::search;
         let word = query::first_name_word(tokens).to_string();
         let mut matcher = Matcher::new(tokens);
         let views: Vec<_> = doc.store.records().map(|(id, _)| doc.view(id)).filter(|v| matcher.matches(v)).collect();
-        let hits = views.len();
-        let groups = vec![views.iter().collect::<Vec<_>>()];
+        let source = self.stock.source;
+        let use_local = source.uses_local() || stock_query.is_none();
+        let use_stock = stock_query.is_some() && source.uses_stock();
+        let local_hits = views.len();
+        self.stock.local_hits = local_hits;
+        let shown_views: Vec<_> = if use_local { views.iter().collect() } else { Vec::new() };
+        let groups = vec![shown_views];
         let ranked = query::rank_results(&groups, None, &word);
-        self.count_line =
-            format!("{} of {} assets", query::group_thousands(hits), query::group_thousands(total)).into();
-        self.note = ranked.note.into();
-        self.rows = ranked
+        let mut rows: Vec<Row> = ranked
             .rows
             .iter()
             .map(|v| {
@@ -454,7 +482,50 @@ impl Explorer {
                 Row::Asset { id: v.id, depth: 0, suffix: Some(gdt.into()), matched }
             })
             .collect();
+        let mut note = ranked.note;
+        let mut shown = if use_local { local_hits } else { 0 };
+        let mut need = None;
+        let mut asset_count = None;
+        self.stock.more = false;
+        if let Some(q) = stock_query {
+            let locals = locals_of(
+                ranked.rows.iter().map(|v| (doc.store.record(v.id).type_name(), doc.store.record(v.id).name())),
+            );
+            let type_kinds = search::type_kinds(tokens);
+            let answered = self.stock.answer(&q).cloned();
+            match answered.as_ref() {
+                Some(state) => {
+                    asset_count = Some(state.asset_count);
+                    if use_stock {
+                        shown += state.result.kind_counts.values().sum::<usize>();
+                        let has_local = |hit: &ap_stock::StockHit| {
+                            let bare = ap_stock::types::bare_name(&hit.engine_type, &hit.name);
+                            let kind = hit.kind();
+                            doc.store
+                                .all_named(bare)
+                                .iter()
+                                .any(|&id| ap_stock::types::kind_of_apex(doc.store.record(id).type_name()) == kind)
+                        };
+                        let merged = search::merge(state, has_local);
+                        rows.extend(merged.rows.iter().map(|hit| Row::Stock {
+                            hit: (*hit).clone(),
+                            matched: find_ci(&hit.name, &word),
+                        }));
+                        self.stock.more = merged.more;
+                        if merged.more {
+                            note = merged.note;
+                        }
+                    }
+                }
+                None => need = Some(StockNeed { query: q, locals, type_kinds }),
+            }
+        }
+        self.stock.flat = true;
+        self.count_line = search::count_line(shown, total, asset_count).into();
+        self.note = note.into();
+        self.rows = rows;
         let _ = TokenKind::Name;
+        need
     }
 
     fn toggle_key(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -521,7 +592,7 @@ impl Explorer {
                         .iter()
                         .filter_map(|r| match r {
                             Row::Asset { id, .. } => Some(*id),
-                            Row::Group { .. } => None,
+                            Row::Group { .. } | Row::Stock { .. } => None,
                         })
                         .collect();
                     self.selected = Some(id);
@@ -530,6 +601,17 @@ impl Explorer {
                 }
                 self.select_only(id, cx);
                 Some((id, preview))
+            }
+            Some(Row::Stock { hit, .. }) => {
+                self.selected_group = None;
+                let doc = self.document.clone()?;
+                let id = doc.update(cx, |d, _| d.stock_record(&hit.engine_type, &hit.name, &hit.zones));
+                // A right-click on a row outside the selection selects it alone; the menu then acts on it.
+                if context && self.selection.contains(&id) {
+                    return None;
+                }
+                self.select_only(id, cx);
+                (!context).then_some((id, preview))
             }
             None => None,
         }
@@ -612,6 +694,24 @@ impl Explorer {
             }
             menu.push(self.act_item(format!("Open {} as table", ids.len()), Command::OpenAsTable, &ids, None));
         }
+        menu
+    }
+
+    /// The menu of a stock row: Open, Use in map… (when Dragon carries stock assets here), Create local copy…, Copy
+    /// name (AP-BRW-33).
+    fn stock_menu(&self, hit: &ap_stock::StockHit, cx: &App) -> Vec<MenuEntry> {
+        let Some(doc) = self.document.as_ref().map(|d| d.read(cx)) else { return Vec::new() };
+        let Some(id) = doc.store.find_stock(&hit.engine_type, &hit.name) else { return Vec::new() };
+        let ids = [id];
+        let me = self.me.clone();
+        let mut menu = vec![MenuEntry::item("Open", move |_, cx| {
+            me.update(cx, |_, cx| cx.emit(Open { id, preview: false })).ok();
+        })];
+        if self.stock.stock.as_ref().is_some_and(|s| s.read(cx).use_ok()) {
+            menu.push(self.act_item(Command::UseInMap.info().name, Command::UseInMap, &ids, None));
+        }
+        menu.push(self.act_item(Command::CreateLocalCopy.info().name, Command::CreateLocalCopy, &ids, None));
+        menu.push(self.act_item(Command::CopyName.info().name, Command::CopyName, &ids, None));
         menu
     }
 
@@ -710,6 +810,9 @@ impl TreeSource for Explorer {
                     .depth(*depth)
                     .selected(self.selection.contains(id))
                     .favourite(doc.nav.is_pinned(rec.name()));
+                if self.stock.local_overrides_stock(rec.type_name(), rec.name()) {
+                    node = node.tag("overrides stock");
+                }
                 if let Some(kind) = kind_of(rec.type_name()) {
                     node = node.kind(kind);
                 }
@@ -721,11 +824,30 @@ impl TreeSource for Explorer {
                 }
                 Some(TreeRow::Node(node))
             }
+            Row::Stock { hit, matched } => {
+                let doc = self.document.as_ref()?.read(cx);
+                let selected = doc
+                    .store
+                    .find_stock(&hit.engine_type, &hit.name)
+                    .is_some_and(|id| self.selection.contains(&id));
+                let mut node = TreeNode::new(crate::stock::explorer::row_key(hit), hit.name.clone())
+                    .selected(selected)
+                    .italic(true)
+                    .suffix(crate::stock::search::source_line(hit));
+                if let Some(kind) = kind_of(&ap_stock::types::display_type(&hit.engine_type)) {
+                    node = node.kind(kind);
+                }
+                if let Some(m) = matched {
+                    node = node.matched(m.clone());
+                }
+                Some(TreeRow::Node(node))
+            }
         }
     }
 
     fn context_menu(&self, index: usize, cx: &App) -> Vec<MenuEntry> {
         match self.rows.get(index) {
+            Some(Row::Stock { hit, .. }) => self.stock_menu(hit, cx),
             Some(Row::Asset { id, .. }) => self.asset_menu(*id, cx),
             Some(Row::Group { .. }) => self.group_menu(index, cx),
             None => Vec::new(),

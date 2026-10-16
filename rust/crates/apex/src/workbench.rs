@@ -33,7 +33,9 @@ struct Loaded {
     // ── Asset editor: each type's deffile for per-asset runs, and the install root file fields resolve under ──
     runtime: Arc<ap_gdf::GdfRuntime>,
     root: std::path::PathBuf,
-    shipped: Arc<ap_files::shipped::ShippedSet>,
+    shipped: Arc<ap_files::shipped::ShippedAssets>,
+    // ── Stock (stock/): the install's stock library, opened with the install ──
+    stock: ap_stock::StockLibrary,
     // ── Extensions: the installed schema extensions, read with the deffiles ──
     extensions: Arc<ap_ext::Registry>,
     millis: u128,
@@ -56,8 +58,8 @@ pub struct Workbench {
     /// The Inspector column (Ctrl+Shift+B).
     pub(crate) inspector: bool,
     /// The status line's news, cleared after a few seconds; the install summary shows otherwise.
-    note: Option<SharedString>,
-    _note_clear: Option<Task<()>>,
+    pub(crate) note: Option<SharedString>,
+    pub(crate) _note_clear: Option<Task<()>>,
     _editor_events: HashMap<RecordId, Subscription>,
     _explorer_opens: Subscription,
     _explorer_acts: Subscription,
@@ -65,6 +67,10 @@ pub struct Workbench {
     _load: Option<Task<()>>,
     /// The asset commands' work in flight (dialogs/).
     pub(crate) ops: crate::dialogs::Ops,
+    // ── Stock (stock/): the stock library's entity, the reads of open stock tabs ──
+    pub(crate) stock_ui: crate::stock::open::StockUi,
+    // ── Links (links.rs): asset:// links waiting for the GDTs ──
+    pub(crate) links: crate::links::Links,
     // ── Persistence (persist/): saving, the session journal, the watcher, settings ──
     persist: Entity<crate::persist::Persist>,
     _persist: Vec<Subscription>,
@@ -80,7 +86,10 @@ impl Workbench {
         });
         let explorer_acts = cx.subscribe_in(&explorer, window, |this: &mut Self, _, act: &crate::explorer::Act, window, cx| {
             let aim = crate::dialogs::Aim { ids: act.ids.clone(), gdt: act.gdt };
-            this.run_asset_command(act.command, Some(aim), window, cx);
+            // ── Stock (stock/): Use in map and Create local copy from a stock row's menu; a shipped asset refuses edits ──
+            if !this.run_stock_aimed(act.command, &act.ids, window, cx) {
+                this.run_asset_command(act.command, Some(aim), window, cx);
+            }
         });
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
         let (persist, persist_links) = Self::make_persist(window, cx);
@@ -104,9 +113,14 @@ impl Workbench {
             focus: cx.focus_handle(),
             _load: None,
             ops: Default::default(),
+            stock_ui: Default::default(),
+            links: Default::default(),
             overlays: Default::default(),
         };
+        bench.links.window = Some(window.window_handle());
         bench.load(cx);
+        // ── Preview: the dock follows the active tab (preview/) ──
+        crate::preview::Hub::install(&cx.entity(), window, cx);
         bench
     }
 
@@ -114,6 +128,7 @@ impl Workbench {
     fn load(&mut self, cx: &mut Context<Self>) {
         let enc = self.enc;
         let remembered = crate::persist::settings::snapshot(cx).bo3_root.clone();
+        let stocklib = crate::persist::settings::snapshot(cx).stocklib_path.clone();
         let task = cx.guarded_spawn(move || -> Option<Loaded> {
             let started = crate::clock::now();
             let inputs = ap_files::DetectInputs::from_system();
@@ -128,10 +143,13 @@ impl Workbench {
             let schemas: Vec<Arc<AssetSchema>> = loaded.schemas.iter().map(|(_, s)| s.clone()).collect();
             let runtime = Arc::new(ap_gdf::GdfRuntime::new(None));
             loaded.register_all(&runtime);
-            let shipped = Arc::new(ap_files::shipped::ShippedSet::from_lists(&root));
+            let stock = ap_stock::StockLibrary::open(Some(&root), stocklib.as_deref(), None, &ap_stock::StockEnv::from_system());
+            // What the game ships: the stock index answers when there is one, else the asset lists (AP-DATA-41).
+            let shipped = Arc::new(ap_files::shipped::ShippedAssets::new());
+            shipped.use_install(Some(&root), crate::stock::ships_from(&stock));
             let extensions = Arc::new(crate::document::extensions_dir().map_or_else(ap_ext::Registry::default, |d| ap_ext::Registry::load(&d)));
             extensions.check_targets(&schemas);
-            Some(Loaded { gdts, schemas, runtime, root, shipped, extensions, millis: u128::from(crate::clock::now().since(started)) })
+            Some(Loaded { gdts, schemas, runtime, root, shipped, stock, extensions, millis: u128::from(crate::clock::now().since(started)) })
         });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = task.await.flatten();
@@ -142,6 +160,7 @@ impl Workbench {
     fn apply_load(&mut self, loaded: Option<Loaded>, cx: &mut Context<Self>) {
         let Some(loaded) = loaded else {
             self.install = Install::NotFound;
+            self.links_ready(cx);
             cx.notify();
             return;
         };
@@ -156,6 +175,7 @@ impl Workbench {
         let gdts = store.gdts().count();
         let assets = store.records().count();
         self.install = Install::Ready { gdts, assets, types, millis: loaded.millis };
+        let (stock, stock_root) = (loaded.stock, loaded.root.clone());
         let document = cx.new(|_| {
             let mut document = Document::new(store);
             document.runtime = loaded.runtime;
@@ -175,18 +195,25 @@ impl Workbench {
         self.explorer.update(cx, |e, cx| e.set_document(document.clone(), cx));
         self.persist.update(cx, |p, cx| p.attach(document.clone(), cx));
         self.document = Some(document);
+        // ── Stock (stock/) ──
+        self.attach_stock(stock, stock_root, cx);
+        self.links_ready(cx);
         cx.notify();
     }
 
     pub(crate) fn open_asset(&mut self, id: RecordId, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(document) = self.document.clone() {
             document.update(cx, |d, _| {
-                let name = d.store.record(id).name().to_owned();
-                d.nav.add_recent(&name);
+                // A shipped asset is never a recent (AP-LIB-12).
+                if !d.store.is_stock(id) {
+                    let name = d.store.record(id).name().to_owned();
+                    d.nav.add_recent(&name);
+                }
             });
         }
         self.tabs.open(id, preview);
         self.ensure_editor(id, window, cx);
+        self.on_opened_stock(id, cx);
         self.forget_closed();
         cx.notify();
     }
@@ -201,6 +228,7 @@ impl Workbench {
         let open: Vec<RecordId> = self.tabs.open.iter().map(|t| t.id).collect();
         self.editors.retain(|id, _| open.contains(id));
         self._editor_events.retain(|id, _| open.contains(id));
+        self.stock_ui.keep_only(&open);
     }
 
     // ── Asset editor: one per open tab, its events, the status line ──────────────────────────────────────────────
@@ -222,6 +250,7 @@ impl Workbench {
             EditorEvent::Status(text) => this.set_note(text.clone(), cx),
             EditorEvent::Open(id) => this.open_asset(*id, true, window, cx),
             EditorEvent::Run(command) => this.run(*command, window, cx),
+            EditorEvent::OpenStock(target) => this.open_use(target, window, cx),
         });
         self.editors.insert(id, editor);
         self._editor_events.insert(id, events);
@@ -287,6 +316,16 @@ impl Workbench {
         }
         // ── Table and compare take Undo and Redo while open (overlays.rs) ──
         if self.run_in_overlay(command, window, cx) {
+            cx.notify();
+            return;
+        }
+        // ── Preview: pop out, maximize, frame, the anim transport (preview/) ──
+        if crate::preview::run(command, window, cx) {
+            cx.notify();
+            return;
+        }
+        // ── Stock (stock/): Use in map, Create local copy, Components, Stock sounds ──
+        if self.run_stock_command(command, window, cx) {
             cx.notify();
             return;
         }
@@ -360,7 +399,7 @@ impl Workbench {
         if let Some(reason) = crate::dialogs::reason(self, command, cx) {
             entry = entry.disabled(Some(reason));
         }
-        if let Some(on) = crate::dialogs::checked(self, command, cx) {
+        if let Some(on) = crate::dialogs::checked(self, command, cx).or_else(|| crate::preview::checked(command, cx)) {
             entry = entry.checked(on);
         }
         entry
@@ -447,6 +486,8 @@ impl Workbench {
                 item(Command::UndoAllChanges),
                 MenuEntry::Separator,
                 item(Command::GoToParent),
+                item(Command::UseInMap),
+                item(Command::CreateLocalCopy),
                 item(Command::GoToReference),
                 item(Command::Pin),
                 item(Command::Reveal),
@@ -482,6 +523,8 @@ impl Workbench {
             .placeholder(format!("Search {}", e.count_line))
             .on_event(move |event, window, cx| chips_target.update(cx, |e, cx| e.chip_event(event, window, cx)));
         let note = e.note.clone();
+        // ── Stock (stock/): the source filter and the cards under the search ──
+        let stock_extras = crate::stock::explorer::extras(&self.explorer, cx);
         Card::new()
             .width(Width::Sidebar)
             .child(vstack().pad(Space::S2).child(search))
@@ -489,7 +532,8 @@ impl Workbench {
                 vstack()
                     .pad_x(Space::S3)
                     .child(text(Text::Caption, e.count_line.clone()).fg(Fg::Subtle))
-                    .children((!note.is_empty()).then(|| text(Text::Caption, note).fg(Fg::Subtle))),
+                    .children((!note.is_empty()).then(|| text(Text::Caption, note).fg(Fg::Subtle)))
+                    .children(stock_extras),
             )
             .child(
                 TreeTable::new("explorer", "Explorer", &self.explorer, &self.tree_scroll, Columns {
@@ -536,7 +580,10 @@ impl Workbench {
             .iter()
             .map(|t| {
                 let rec = document.store.record(t.id);
-                let mut tab = Tab::new(rec.name().to_string()).preview(t.preview).changed(document.store.change_count(t.id) > 0);
+                let mut tab = Tab::new(rec.name().to_string())
+                    .preview(t.preview && !rec.is_stock())
+                    .stock(rec.is_stock())
+                    .changed(document.store.change_count(t.id) > 0);
                 if let Some(kind) = crate::explorer::kind_of(rec.type_name()) {
                     tab = tab.kind(kind);
                 }
@@ -583,7 +630,8 @@ impl Render for Workbench {
         });
         let tabs = self.render_tabs(cx);
         scope.child(
-            panel(Surface::Base)
+            // A hole window: its backdrop paints the base surface around the 3D preview (preview/).
+            vstack()
                 .fill()
                 .child(TitleBar::new().left(self.menus(cx)).right(crate::persist::Persist::render_title(&self.persist, cx)))
                 .child(
@@ -591,7 +639,8 @@ impl Render for Workbench {
                         .grow()
                         .gap(Space::S2)
                         .pad_x(Space::S2)
-                        .child(self.render_explorer(cx))
+                        // The Preview layout tucks the Explorer away (preview/).
+                        .children((!crate::preview::maximized(cx)).then(|| self.render_explorer(cx)))
                         .child(
                             vstack()
                                 .grow()

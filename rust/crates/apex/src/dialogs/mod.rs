@@ -30,7 +30,7 @@ pub struct Ops {
 }
 
 /// A dialog's `on_close`: the window's keys come back to the workbench, as they were before it opened.
-fn refocus(bench: &Entity<Workbench>) -> impl Fn(&mut Window, &mut App) + 'static {
+pub(crate) fn refocus(bench: &Entity<Workbench>) -> impl Fn(&mut Window, &mut App) + 'static {
     let bench = bench.clone();
     move |window, cx| {
         let bench = bench.clone();
@@ -52,6 +52,12 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
     let explorer_has = !bench.explorer.read(cx).selected_assets(cx).is_empty();
     let asset = |ok: bool| if ok { None } else { Some("Open an asset first") };
     let rec = active.map(|id| store.record(id));
+    // ── Stock (stock/): the stock library's commands, and what a shipped asset refuses ──
+    if (matches!(command, Command::UseInMap | Command::CreateLocalCopy) || active.is_some_and(|id| bench.is_stock_id(id, cx)))
+        && let Some(why) = crate::stock::run::reason(bench, command, cx)
+    {
+        return Some(why);
+    }
     match command {
         Command::GoToProperty | Command::FilterProperties | Command::AddProperty | Command::ShowAllProperties => {
             asset(active.is_some())
@@ -208,6 +214,10 @@ impl Workbench {
         // The Explorer's menu names its selection; a command from elsewhere means the query (table) or the tab.
         let from_menu = aim.is_some();
         let aim = aim.unwrap_or_else(|| self.aim_for(command, window, cx));
+        // ── Stock (stock/): a shipped asset refuses edits ──
+        if self.refuse_stock(command, &aim.ids, cx) {
+            return true;
+        }
         // Single-asset commands act on the row the keyboard is on (the last one picked).
         let one = aim.ids.last().copied();
         match command {

@@ -334,15 +334,21 @@ name = "apex"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ap-audio",
  "ap-ext",
  "ap-files",
  "ap-gdf",
  "ap-gdt",
  "ap-model",
+ "ap-render",
+ "ap-render-data",
+ "ap-stock",
  "chase",
  "embed-resource",
  "futures",
+ "serde_json",
  "titanium",
+ "viewport",
  "winx",
 ]
 
@@ -1021,7 +1027,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=79439c3f4fa2b92aaf800f2b1ded01569ec77072#79439c3f4fa2b92aaf800f2b1ded01569ec77072"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=236efa60325dc08eb774b81cd75fc9f2dc7fc29b#236efa60325dc08eb774b81cd75fc9f2dc7fc29b"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7234,7 +7240,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=79439c3f4fa2b92aaf800f2b1ded01569ec77072#79439c3f4fa2b92aaf800f2b1ded01569ec77072"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=236efa60325dc08eb774b81cd75fc9f2dc7fc29b#236efa60325dc08eb774b81cd75fc9f2dc7fc29b"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7687,7 +7693,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "viewport"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=79439c3f4fa2b92aaf800f2b1ded01569ec77072#79439c3f4fa2b92aaf800f2b1ded01569ec77072"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=236efa60325dc08eb774b81cd75fc9f2dc7fc29b#236efa60325dc08eb774b81cd75fc9f2dc7fc29b"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8898,7 +8904,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=79439c3f4fa2b92aaf800f2b1ded01569ec77072#79439c3f4fa2b92aaf800f2b1ded01569ec77072"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=236efa60325dc08eb774b81cd75fc9f2dc7fc29b#236efa60325dc08eb774b81cd75fc9f2dc7fc29b"
 dependencies = [
  "windows 0.62.2",
 ]

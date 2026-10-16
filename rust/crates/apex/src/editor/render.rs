@@ -6,12 +6,78 @@ use titanium::actions::{Focusable as _, InputEscape, InputMoveDown};
 use titanium::prelude::*;
 
 use super::form::{self, Counts, Line, View};
-use super::widgets::{DISABLED, Widget};
+use super::widgets::Widget;
 use super::{AssetEditor, EditorEvent};
 use crate::commands::{self, Command};
 
 impl AssetEditor {
-    fn header_element(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn header_element(&self, cx: &mut Context<Self>) -> AnyElement {
+        match &self.stock {
+            Some(panel) => self.stock_header(panel, cx),
+            None => self.normal_header(cx).into_any_element(),
+        }
+    }
+
+    // ── Stock (stock/): a shipped asset's header. Crumbs say where the game ships it, the info line how widely, the
+    // banner what to do about it, and the one way forward is a button: Use in map when Dragon carries stock assets
+    // here, Create local copy otherwise (AP-LIB-10). ──
+    fn stock_header(&self, panel: &crate::stock::panel::StockPanel, cx: &mut Context<Self>) -> AnyElement {
+        let h = &self.header;
+        let this = cx.entity();
+        let button = |id: &'static str, label: &'static str, kind: ButtonKind, command: Command| {
+            let this = this.clone();
+            Button::new(id, label)
+                .kind(kind)
+                .size(ControlSize::Compact)
+                .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(command))))
+        };
+        let copy_kind = if panel.use_ok { ButtonKind::Secondary } else { ButtonKind::Primary };
+        let mut actions = hstack().gap(Space::S2).align(Align::Center);
+        if panel.use_ok {
+            actions = actions.child(button("use-in-map", "Use in map…", ButtonKind::Primary, Command::UseInMap));
+        }
+        actions = actions.child(button("create-local-copy", "Create local copy…", copy_kind, Command::CreateLocalCopy));
+        let this = cx.entity();
+        let more = vec![commands::item(Command::CopyName, move |c, _, cx| {
+            this.update(cx, |_, cx| cx.emit(EditorEvent::Run(c)));
+        })];
+        let crumb = text(Text::Caption, format!("Stock  /  {}  /  {}", panel.zone_file, panel.kind))
+            .fg(Fg::Muted)
+            .tooltip(format!("{} {} ships in {}", panel.kind, h.name, panel.zone_file));
+        let banner = (!panel.banner.is_empty()).then(|| {
+            hstack()
+                .gap(Space::S3)
+                .align(Align::Center)
+                .pad(Space::S3)
+                .radius(Radius::Md)
+                .border(Border::Default)
+                .child(Glyph::new(Icon::Info, None, ""))
+                .child(vstack().grow().child(text(Text::Body, panel.banner.clone()).fg(Fg::Muted)))
+        });
+        vstack()
+            .gap(Space::S1)
+            .pad_x(Space::S5)
+            .pad_y(Space::S3)
+            .child(crumb)
+            .child(
+                hstack()
+                    .gap(Space::S2)
+                    .align(Align::Center)
+                    .child(text(Text::Title, h.name.clone()).truncate().tooltip(h.name.clone()))
+                    .child(Badge::new("Read-only"))
+                    .child(spacer())
+                    .child(actions)
+                    .child(MenuButton::new("more", "More actions", more).icon(Icon::More)),
+            )
+            .child(text(Text::Body, panel.info.clone()).fg(Fg::Muted).truncate().tooltip(panel.info.clone()))
+            .children(banner)
+            .children((!panel.use_note.is_empty()).then(|| {
+                text(Text::Caption, panel.use_note.clone()).fg(Fg::Subtle).truncate().tooltip(panel.use_note.clone())
+            }))
+            .into_any_element()
+    }
+
+    fn normal_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let h = &self.header;
         let this = cx.entity();
         let run = move |c: Command| {
@@ -102,7 +168,7 @@ impl AssetEditor {
                 this.update(cx, |e, cx| e.set_view(view, cx));
             }
         });
-        let add = (self.view == View::Set).then(|| {
+        let add = (self.view == View::Set && self.stock.is_none()).then(|| {
             let this = cx.entity();
             Button::new("add-property", "Add property")
                 .icon(Icon::Plus)
@@ -243,8 +309,10 @@ impl AssetEditor {
             .inherited(st.inherited() && !st.own)
             .selected(self.selected == Some(p))
             .on_select(move |_, cx| this.update(cx, |e, cx| e.select(p, cx)));
-        if st.disabled {
-            row = row.disabled(DISABLED);
+        if self.stock.is_some() {
+            row = row.read_only(self.disabled_text());
+        } else if st.disabled {
+            row = row.disabled(self.disabled_text());
         }
         if let Some(was) = &st.was {
             let this = cx.entity();
@@ -264,13 +332,13 @@ impl AssetEditor {
             Some(Widget::Ref(f)) => row.editor(f),
             Some(Widget::Color(f)) => row.editor(f).no_strike(),
             Some(Widget::Lines(f, _)) => row.editor(f).no_strike().tall(),
-            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono()),
+            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono().locked(self.stock.is_some())),
             Some(Widget::File(input)) => row.editor_element(self.file_field(p, input, cx)).no_strike(),
             Some(Widget::Toggle) | None => {
                 let this = cx.entity();
                 let mut toggle = Checkbox::new(("toggle", p), if on { "On" } else { "Off" }, on).mono();
                 if disabled {
-                    toggle = toggle.disabled(DISABLED);
+                    toggle = toggle.disabled(self.disabled_text());
                 } else {
                     toggle = toggle.on_toggle(move |checked, window, cx| {
                         this.update(cx, |e, cx| {
@@ -450,7 +518,10 @@ impl AssetEditor {
         FlowList::new("form", "Properties", &self.list, move |i, window, cx| {
             this.update(cx, |e, cx| e.line_element(i, window, cx))
         })
-        .empty(form::empty_text(self.view, &self.query, hidden_matches))
+        .empty(match &self.stock {
+            Some(panel) => panel.empty_text.clone(),
+            None => form::empty_text(self.view, &self.query, hidden_matches),
+        })
         .into_any_element()
     }
 }
@@ -467,7 +538,31 @@ impl Render for AssetEditor {
             self.inspector_key = Some(key);
             self.inspector_view.update(cx, |_, cx| cx.notify());
         }
-        let inspector = self.inspector.then(|| cached_view(&self.inspector_view, Width::Sidebar));
+        // ── Preview (preview/): docked above the Inspector, or compact beside an xanim's form; the Preview layout
+        // tucks the Inspector away and gives the preview the room. ──
+        let maximized = crate::preview::maximized(cx);
+        let docked = crate::preview::docked(self.id, cx);
+        let compact = crate::preview::compact(self.id, cx);
+        // An xanim's editor holds its preview; its form takes the right column instead of the Inspector (AP-PREV-58).
+        let inspector = (self.inspector && !maximized && compact.is_none()).then(|| cached_view(&self.inspector_view, Width::Sidebar));
+        let right = match (docked, inspector) {
+            (None, None) => None,
+            (Some(dock), _) if maximized => Some(vstack().grow().child(dock).into_any_element()),
+            (dock, inspector) => Some(
+                vstack()
+                    .width(Width::Sidebar)
+                    .gap(Space::S2)
+                    .children(dock)
+                    .children(inspector.map(|i| hstack().grow().child(i)))
+                    .into_any_element(),
+            ),
+        };
+        let form_card = match compact {
+            Some(_) if !maximized => Card::new().width(Width::Dialog560),
+            _ => Card::new().grow(),
+        };
+        let compact = compact.map(|c| Card::new().holed().grow().child(c));
+        // ── end Preview ──
         let filter = self.filter.clone();
         let (escape_this, down_this) = (cx.entity(), cx.entity());
         let scope = key_scope("AssetEditor", &self.focus)
@@ -491,14 +586,9 @@ impl Render for AssetEditor {
             hstack()
                 .fill()
                 .gap(Space::S2)
-                .child(
-                    Card::new()
-                        .grow()
-                        .child(header)
-                        .child(toolbar)
-                        .child(hstack().grow().child(rail).child(vstack().grow().child(form))),
-                )
-                .children(inspector),
+                .children(compact)
+                .child(form_card.child(header).child(toolbar).child(hstack().grow().child(rail).child(vstack().grow().child(form))))
+                .children(right),
         )
     }
 }
