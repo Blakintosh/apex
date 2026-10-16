@@ -6,9 +6,10 @@
 //! yyyyMMdd-HHmmss-fffffff.gdt` (UTC; `-2`, `-3`... after the stamp when two backups share a tick), next to a
 //! `source.txt` that names the file. A `.gdtx` sidecar keeps its extension, in the folder name and the backups.
 //!
-//! Pruning and listing order backups by file name, ordinally. Two backups in the same 100 ns tick are named
-//! `<stamp>.gdt` and `<stamp>-2.gdt`, and `-` sorts before `.`, so the later one reads as older: it is pruned first
-//! and listed after. C# does the same and so does this.
+//! Pruning and listing order backups newest first by the stamp in the name, then by the clash number (a name with no
+//! suffix is number 1). Fixed from 0.4.4, which sorted whole file names ordinally: `-` (0x2D) is below `.` (0x2E), so
+//! `<stamp>-2.gdt` read as older than `<stamp>.gdt`, and the wrong backup was pruned or restored. The file names are
+//! unchanged, so folders C# wrote read correctly. A name that is not a stamp sorts by its text, as before.
 
 use std::fs;
 use std::io::Write as _;
@@ -154,7 +155,29 @@ fn extension_of(path: &Path) -> &'static str {
     if is_sidecar(&path.to_string_lossy()) { SIDECAR_EXTENSION } else { ".gdt" }
 }
 
-/// The files of `folder` ending in `ext` (any case), by descending ordinal file name.
+/// The sort key of a backup's file name: its stamp (fixed-width digits, so text order is time order) and clash number.
+/// A name that isn't `<stamp>[-<n>]<ext>` has its whole stem as the stamp and number 1.
+fn backup_key(name: &str, ext: &str) -> (Vec<u16>, u64) {
+    let stem = &name[..name.len() - ext.len()];
+    let shape_ok = |s: &str| {
+        let b = s.as_bytes();
+        b.len() == 23
+            && b.iter().enumerate().all(|(i, c)| if i == 8 || i == 15 { *c == b'-' } else { c.is_ascii_digit() })
+    };
+    if let Some((stamp, rest)) = stem.split_at_checked(23)
+        && shape_ok(stamp)
+    {
+        if rest.is_empty() {
+            return (stamp.encode_utf16().collect(), 1);
+        }
+        if let Some(n) = rest.strip_prefix('-').filter(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit())) {
+            return (stamp.encode_utf16().collect(), n.parse().unwrap_or(u64::MAX));
+        }
+    }
+    (stem.encode_utf16().collect(), 1)
+}
+
+/// The files of `folder` ending in `ext` (any case), newest first (stamp, then clash number).
 fn newest_first(folder: &Path, ext: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
@@ -163,11 +186,11 @@ fn newest_first(folder: &Path, ext: &str) -> Vec<PathBuf> {
         let (name, ext) = (name.as_bytes(), ext.as_bytes());
         name.len() >= ext.len() && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext)
     };
-    let mut files: Vec<(Vec<u16>, PathBuf)> = entries
+    let mut files: Vec<((Vec<u16>, u64), PathBuf)> = entries
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter(|e| ends_with_ext(&e.file_name().to_string_lossy()))
-        .map(|e| (e.file_name().to_string_lossy().encode_utf16().collect(), e.path()))
+        .map(|e| (backup_key(&e.file_name().to_string_lossy(), ext), e.path()))
         .collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));
     files.into_iter().map(|(_, path)| path).collect()
@@ -251,10 +274,7 @@ mod tests {
 
     #[test]
     fn default_root_prefers_the_override() {
-        assert_eq!(
-            BackupStore::default_root(Some(r"E:\bk"), Some(Path::new(r"C:\L"))),
-            Some(PathBuf::from(r"E:\bk"))
-        );
+        assert_eq!(BackupStore::default_root(Some(r"E:\bk"), Some(Path::new(r"C:\L"))), Some(PathBuf::from(r"E:\bk")));
         assert_eq!(
             BackupStore::default_root(Some(""), Some(Path::new(r"C:\L"))),
             Some(PathBuf::from(r"C:\L\Apex\backups"))
@@ -310,17 +330,50 @@ mod tests {
     }
 
     #[test]
-    fn a_same_tick_clash_sorts_as_older_and_is_pruned_first() {
+    fn ap_files_fix_same_tick_backups_sort_newest_first() {
         let (_g, root) = tmp();
         let store = store_in(&root, 2);
         let source = root.join("a.gdt");
-        // Three backups in one tick: `<stamp>.gdt`, then `-2`, then `-3`. '-' < '.', so the order newest first is
-        // `<stamp>.gdt`, `-3`, `-2`: the first one stored is called the newest, and -2 goes when only two are kept.
+        // Three backups in one tick: `<stamp>.gdt`, `-2`, `-3`. The newest is the last stored, and with two kept the
+        // first one stored is the one pruned (0.4.4 pruned `-2`, because '-' sorts below '.').
         for v in ["1", "2", "3"] {
             store.store(&source, v.as_bytes(), at(100, 1)).unwrap();
         }
         let kept: Vec<_> = store.list(&source).iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-        assert_eq!(kept, ["1", "3"]);
+        assert_eq!(kept, ["3", "2"]);
+    }
+
+    #[test]
+    fn ap_files_fix_backup_order_is_stamp_then_numeric_suffix() {
+        let (_g, root) = tmp();
+        let store = store_in(&root, 50);
+        let source = root.join("a.gdt");
+        let folder = store.folder_for(&source);
+        fs::create_dir_all(&folder).unwrap();
+        let names = [
+            "19700101-000140-0000001.gdt",
+            "19700101-000140-0000001-2.gdt",
+            "19700101-000140-0000001-10.gdt",
+            "19700101-000140-0000001-9.gdt",
+            "19700101-000140-0000002.gdt",
+            "19700101-000139-9999999-3.gdt",
+        ];
+        for n in names {
+            fs::write(folder.join(n), n).unwrap();
+        }
+        let listed: Vec<_> =
+            store.list(&source).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            listed,
+            [
+                "19700101-000140-0000002.gdt",
+                "19700101-000140-0000001-10.gdt",
+                "19700101-000140-0000001-9.gdt",
+                "19700101-000140-0000001-2.gdt",
+                "19700101-000140-0000001.gdt",
+                "19700101-000139-9999999-3.gdt",
+            ]
+        );
     }
 
     #[test]

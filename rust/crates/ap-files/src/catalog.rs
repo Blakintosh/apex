@@ -119,7 +119,8 @@ fn resolve_entry(root: &Path, line: &str) -> Option<PathBuf> {
         return None;
     }
     let entry_path = Path::new(entry);
-    let rooted = entry_path.has_root() || matches!(entry_path.components().next(), Some(std::path::Component::Prefix(_)));
+    let rooted =
+        entry_path.has_root() || matches!(entry_path.components().next(), Some(std::path::Component::Prefix(_)));
     let joined = if rooted { entry_path.to_path_buf() } else { root.join(entry_path) };
     full_path(&joined.to_string_lossy()).map(trim_separator)
 }
@@ -251,8 +252,16 @@ mod tests {
         assert_eq!(
             rel(&root, gdt_roots_in(&root)),
             [
-                "source_data", "aitype", "archetypes", "temp_assets", "texture_assets", "xanim_export", "art_assets",
-                "usermaps", "mods", "model_export"
+                "source_data",
+                "aitype",
+                "archetypes",
+                "temp_assets",
+                "texture_assets",
+                "xanim_export",
+                "art_assets",
+                "usermaps",
+                "mods",
+                "model_export"
             ]
         );
     }

@@ -406,7 +406,10 @@ mod tests {
         fs::create_dir_all(&deep).unwrap();
         fs::create_dir_all(tmp.join("bin")).unwrap();
         assert_eq!(check(&text(&tmp.join("bin")), &inputs, &real()), CheckResult::Install(tmp.clone()));
-        assert_eq!(check(&text(&tmp.join("source_data").join("blak")), &inputs, &real()), CheckResult::Install(tmp.clone()));
+        assert_eq!(
+            check(&text(&tmp.join("source_data").join("blak")), &inputs, &real()),
+            CheckResult::Install(tmp.clone())
+        );
         // Three levels in is one too many; the gaps are those of the folder given.
         assert_eq!(check(&text(&deep), &inputs, &real()), CheckResult::Missing(vec!["deffiles", "source_data"]));
     }
@@ -428,7 +431,9 @@ mod tests {
             ..DetectInputs::default()
         };
         let remembered_text = text(&remembered);
-        let root = |i: &DetectInputs, r: Option<&str>| GameEnvironment::detect(i, r, &real()).bo3_root().map(Path::to_path_buf);
+        let root = |i: &DetectInputs, r: Option<&str>| {
+            GameEnvironment::detect(i, r, &real()).bo3_root().map(Path::to_path_buf)
+        };
 
         assert_eq!(root(&inputs, Some(&remembered_text)), Some(env_root.clone()));
         inputs.apex_bo3_root = Some(text(&tmp.join("gone")));
@@ -512,9 +517,15 @@ mod tests {
         assert_eq!(detect(registry), Some(common(&machine)));
         // HKCU exists but has no install, and lists a library in the new format (forward slashes, as Steam writes).
         fs::create_dir_all(user.join("steamapps")).unwrap();
-        let vdf = format!("\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n", text(&other).replace('\\', "\\\\"));
+        let vdf = format!(
+            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n",
+            text(&other).replace('\\', "\\\\")
+        );
         fs::write(user.join("steamapps").join("libraryfolders.vdf"), vdf).unwrap();
-        let registry = SteamRegistry { user_steam_path: Some(text(&user).replace('\\', "/")), machine_install_path: Some(text(&machine)) };
+        let registry = SteamRegistry {
+            user_steam_path: Some(text(&user).replace('\\', "/")),
+            machine_install_path: Some(text(&machine)),
+        };
         assert_eq!(detect(registry), Some(common(&other)));
         // The old format.
         let old = format!("\"LibraryFolders\"\n{{\n\t\"1\"\t\t\"{}\"\n}}\n", text(&other).replace('\\', "\\\\"));
@@ -553,8 +564,7 @@ mod tests {
         let (_guard, tmp) = tmp();
         make_install(&tmp);
         let (hold, release) = mpsc::channel();
-        let hung: Arc<dyn Probe> =
-            Arc::new(Hung { hang_on: PathBuf::from(r"Z:\dead"), release: Mutex::new(release) });
+        let hung: Arc<dyn Probe> = Arc::new(Hung { hang_on: PathBuf::from(r"Z:\dead"), release: Mutex::new(release) });
         let inputs = DetectInputs {
             apex_bo3_root: Some(r"Z:\dead\bo3".to_owned()),
             probe_timeout: Duration::from_millis(100),

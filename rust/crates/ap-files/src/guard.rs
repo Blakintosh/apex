@@ -2,8 +2,15 @@
 //! (separated by `;`), every file the save path writes, renames, replaces or deletes must sit inside one of them, or
 //! the operation is refused before anything is touched. The harness and every test set it to their temp folder, so no
 //! test can write under the BO3 install even by mistake. Unset (the app as users run it), it allows everything.
+//!
+//! Fixed from 0.4.4, which matched a root as a text prefix with a separator appended: a drive root (`D:\`) became
+//! `D:\\` and never matched, the root folder itself was refused, and a value with no usable entry (`;`) refused every
+//! write. Roots are now normalised (trimmed, trailing separators dropped, a drive root kept) and a path is allowed
+//! when it equals a root or lies inside one, compared component by component ignoring case, so `C:\Temp\one2` is not
+//! inside `C:\Temp\one`. A value whose entries are all blank (`;`, a space) counts as unset: it restricts nothing, as
+//! an empty value does.
 
-use std::path::{MAIN_SEPARATOR, Path};
+use std::path::{Component, Path};
 
 use crate::text::{fold_key, full_path, trim_separator};
 
@@ -23,35 +30,39 @@ pub struct WriteOutsideRoot {
 /// The allowed folders, parsed once from the variable's value.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WriteGuard {
-    /// The raw value, when the variable is set and not empty.
+    /// The raw value, when the variable is set and has at least one entry.
     value: Option<String>,
-    /// Each allowed folder as a separator-terminated, case-folded prefix.
-    prefixes: Vec<Vec<u16>>,
+    /// Each allowed folder as its case-folded path components.
+    roots: Vec<Vec<Vec<u16>>>,
+}
+
+/// A full path as case-folded components (`D:`, the root, `Games`, ...).
+fn folded_components(path: &Path) -> Vec<Vec<u16>> {
+    path.components()
+        .map(|c| match c {
+            Component::RootDir => vec![u16::from(b'\\')],
+            other => fold_key(&other.as_os_str().to_string_lossy()),
+        })
+        .collect()
 }
 
 impl WriteGuard {
-    /// A guard for the variable's value (`None` or empty allows everything).
+    /// A guard for the variable's value (`None`, empty, or only blank entries allows everything).
     ///
-    /// Entries are split on `;`, trimmed and made full paths; blank entries are dropped, so a value with nothing
-    /// usable in it (`;`) allows no write at all. Each folder is matched as a text prefix ending in a separator, so the
-    /// folder itself is not writable as a file, and a drive root (`D:\`, which already ends in one) never matches.
+    /// Entries are split on `;`, trimmed and made full paths; blank entries are dropped. A path is allowed when it is
+    /// a folder listed or inside one, so `D:\` allows the whole drive and a root folder itself is writable.
     #[must_use]
     pub fn new(value: Option<&str>) -> Self {
         let Some(value) = value.filter(|v| !v.is_empty()) else {
             return Self::default();
         };
-        let prefixes = value
-            .split(';')
-            .map(str::trim)
-            .filter(|raw| !raw.is_empty())
-            .filter_map(full_path)
-            .map(|root| {
-                let mut prefix = trim_separator(root).to_string_lossy().into_owned();
-                prefix.push(MAIN_SEPARATOR);
-                fold_key(&prefix)
-            })
-            .collect();
-        Self { value: Some(value.to_owned()), prefixes }
+        let entries: Vec<&str> = value.split(';').map(str::trim).filter(|raw| !raw.is_empty()).collect();
+        if entries.is_empty() {
+            return Self::default();
+        }
+        let roots =
+            entries.into_iter().filter_map(full_path).map(|root| folded_components(&trim_separator(root))).collect();
+        Self { value: Some(value.to_owned()), roots }
     }
 
     /// A guard for `APEX_WRITE_ROOT` as this process has it.
@@ -76,8 +87,8 @@ impl WriteGuard {
         };
         let full = full_path(&path.to_string_lossy());
         let text = full.as_deref().unwrap_or(path).to_string_lossy().into_owned();
-        let key = fold_key(&text);
-        if full.is_some() && self.prefixes.iter().any(|prefix| key.starts_with(prefix)) {
+        let parts = folded_components(Path::new(&text));
+        if full.is_some() && self.roots.iter().any(|root| parts.starts_with(root)) {
             return Ok(());
         }
         Err(WriteOutsideRoot { path: text, roots: roots.clone() })
@@ -111,25 +122,40 @@ mod tests {
     }
 
     #[test]
-    fn a_root_is_a_text_prefix_ending_in_a_separator() {
+    fn ap_files_fix_the_root_folder_itself_is_writable_but_not_a_lookalike_sibling() {
         let guard = WriteGuard::new(Some(r"C:\Temp\one"));
-        // The folder itself, and a sibling that merely starts with the same letters, are outside it.
-        assert!(guard.check(Path::new(r"C:\Temp\one")).is_err());
-        assert!(guard.check(Path::new(r"C:\Temp\one2\a.gdt")).is_err());
+        assert!(guard.check(Path::new(r"C:\Temp\one")).is_ok());
+        assert!(guard.check(Path::new(r"c:\TEMP\One\")).is_ok());
         assert!(guard.check(Path::new(r"C:\Temp\one\a.gdt")).is_ok());
+        assert!(guard.check(Path::new(r"C:\Temp\one2\a.gdt")).is_err());
+        assert!(guard.check(Path::new(r"C:\Temp\one2")).is_err());
+        assert!(guard.check(Path::new(r"C:\Temp")).is_err());
     }
 
     #[test]
-    fn a_value_with_no_usable_root_allows_nothing() {
-        let guard = WriteGuard::new(Some(" ; ;"));
-        assert!(guard.is_restricted());
-        assert!(guard.check(Path::new(r"C:\Temp\a.gdt")).is_err());
+    fn ap_files_fix_a_drive_root_allows_its_drive() {
+        for value in [r"D:\", r" D:\ "] {
+            let guard = WriteGuard::new(Some(value));
+            assert!(guard.is_restricted());
+            assert!(guard.check(Path::new(r"D:\a.gdt")).is_ok(), "{value}");
+            assert!(guard.check(Path::new(r"d:\x\y\a.gdt")).is_ok(), "{value}");
+            assert!(guard.check(Path::new(r"E:\a.gdt")).is_err(), "{value}");
+        }
     }
 
     #[test]
-    fn a_drive_root_never_matches() {
-        // C# appends a separator to a root that already ends in one: `D:\\`, which no full path starts with.
-        let guard = WriteGuard::new(Some(r"D:\"));
-        assert!(guard.check(Path::new(r"D:\a.gdt")).is_err());
+    fn ap_files_fix_trailing_separators_on_a_root_are_dropped() {
+        let guard = WriteGuard::new(Some(r"C:\Temp\one\;D:\two/"));
+        assert!(guard.check(Path::new(r"C:\Temp\one\a.gdt")).is_ok());
+        assert!(guard.check(Path::new(r"D:\two\a.gdt")).is_ok());
+    }
+
+    #[test]
+    fn ap_files_fix_a_value_with_no_usable_entry_restricts_nothing() {
+        for value in [";", " ; ;", " "] {
+            let guard = WriteGuard::new(Some(value));
+            assert!(!guard.is_restricted(), "{value:?}");
+            assert!(guard.check(Path::new(r"C:\Temp\a.gdt")).is_ok(), "{value:?}");
+        }
     }
 }

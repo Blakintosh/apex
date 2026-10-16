@@ -2,7 +2,7 @@
 //! `Path.GetFullPath`, and ordinal case-insensitive comparison (`StringComparison.OrdinalIgnoreCase`).
 
 use std::cmp::Ordering;
-use std::path::{MAIN_SEPARATOR, Component, Path, PathBuf};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 /// A full path without its trailing separator, except on a drive or share root (`D:\` stays `D:\`, never the
 /// drive-relative `D:`). `None` when `path` is blank or isn't a path. No disk access: `.` and `..` are resolved
@@ -72,11 +72,8 @@ pub(crate) fn relative_name(root: &Path, path: &Path) -> String {
     let part = |c: Component<'_>| c.as_os_str().to_string_lossy().into_owned();
     let root_parts: Vec<String> = root.components().map(part).collect();
     let path_parts: Vec<String> = path.components().map(part).collect();
-    let common = root_parts
-        .iter()
-        .zip(&path_parts)
-        .take_while(|(a, b)| cmp_ignore_case(a, b) == Ordering::Equal)
-        .count();
+    let common =
+        root_parts.iter().zip(&path_parts).take_while(|(a, b)| cmp_ignore_case(a, b) == Ordering::Equal).count();
     if common == 0 {
         return path.to_string_lossy().replace(MAIN_SEPARATOR, "/");
     }

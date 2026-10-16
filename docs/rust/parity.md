@@ -36,6 +36,26 @@ behaviour is inventoried here; the interop isn't.
   unchanged", so the GDT survived only in the backup. The port moves the staged file into place; if it can't, the save
   is Failed, names the staged file and the backup, and never deletes the staged file while the target is missing.
   Tests: `ap_save_fix_1176_*` in `crates/ap-files/src/save/tests.rs`.
+- **Backups: same-tick backups sort wrongly (AP-SAVE-18, AP-DATA-26).** Two backups in one 100 ns tick are named
+  `<stamp>.gdt` and `<stamp>-2.gdt`; 0.4.4 sorted file names ordinally and `-` (0x2D) is below `.` (0x2E), so the newer
+  one read as older: pruning deleted it and "restore previous version" could pick the wrong backup. The port orders by
+  stamp, then by the numeric clash suffix (none = 1), newest first. File names are unchanged, so C# backup folders still
+  read. Tests: `ap_files_fix_same_tick_backups_sort_newest_first`,
+  `ap_files_fix_backup_order_is_stamp_then_numeric_suffix` in `crates/ap-files/src/backup.rs`.
+- **Write guard: roots matched as a text prefix (AP-SAVE-27, AP-DATA-27).** With `APEX_WRITE_ROOT` set, 0.4.4 appended a
+  separator to each root, so a drive root (`D:\`) became `D:\\` and never matched, the root folder itself was refused,
+  and a value with no usable entry (`;`) refused every write. The port normalises each root (trimmed, trailing
+  separators dropped, a drive root kept) and allows a path that equals a root or is inside one, compared by component
+  and ignoring case (`C:\Temp\one2` is still outside `C:\Temp\one`). A value whose entries are all blank counts as
+  unset, so it restricts nothing. Tests: `ap_files_fix_the_root_folder_itself_is_writable_but_not_a_lookalike_sibling`,
+  `ap_files_fix_a_drive_root_allows_its_drive`, `ap_files_fix_trailing_separators_on_a_root_are_dropped`,
+  `ap_files_fix_a_value_with_no_usable_entry_restricts_nothing` in `crates/ap-files/src/guard.rs`.
+- **Install detection: app entries read as Steam libraries (AP-BOOT-19, AP-BRW-01, AP-DATA-03).** 0.4.4 took any
+  `"<digits>" "<value>"` line of `libraryfolders.vdf` as a library, so the `"311210" "1"` pairs of an `apps` block became
+  folders under the working directory. The port reads the file's structure: a library is a `"path"` value directly
+  inside a numbered block (current format), or a numeric key directly under the top-level block whose value is a rooted
+  path (pre-2021 format); nothing inside `apps` counts. Test: `ap_files_fix_app_entries_are_not_libraries` in
+  `crates/ap-files/src/steam.rs`.
 
 
 # 1. Shell
