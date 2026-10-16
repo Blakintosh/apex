@@ -64,6 +64,61 @@ behaviour is inventoried here; the interop isn't.
   MiB, so such an entry vanished silently; the port refuses to write it and reports the failure, and the records
   around it still land. Tests: `ap_sess_fix_a_failed_rewrite_move_keeps_the_journal_writable`,
   `ap_sess_fix_an_oversize_record_is_refused_not_written_unreadable` in `crates/ap-files/src/session/tests.rs`.
+- **Numbers: `0,5` was a number, and validation and parsing disagreed (AP-PROP-09, AP-PROP-48, AP-BRW-19, AP-PROP-39).**
+  0.4.4 read numbers with `NumberStyles.Any` in the validator, the `prop:` operators and `ValuesEqual`, and `Any` takes
+  `,` as a group separator (and a trailing sign, parentheses, a currency mark): `0,5` read as 5, so it passed
+  validation, matched `prop:damage>=5` and equalled a default of `5`, while the editor parsed another way. The port has
+  one parser, `validate::parse_number`, used by validation, `prop:` and `is:modified`: the invariant culture's decimal
+  point, sign, exponent and surrounding white space, plus `NaN`/`Infinity`; no comma. A value like `1,000` is now "not
+  a number" (the commit strips such commas before storing, AP-PROP-48). Tests:
+  `ap_prop_fix_a_decimal_comma_is_not_a_number` in `crates/ap-model/tests/search_validate.rs`,
+  `ap_prop_fix_a_decimal_comma_is_not_a_number_in_a_query` in `crates/ap-model/tests/search_query.rs`.
+- **Search: a quote that is still open (AP-BRW-17, AP-BRW-25).** Typing `"zm m` or `type:"weap` kept the quote in the
+  value, so the search looked for the text `"zm m` (nothing found while typing) and `type:"weap` was an exact type named
+  `"weap`; and `type:"wea ` (a space inside the open quote) became a chip with a half-typed value the moment the space
+  went in. The port keeps the tokenizer (an open quote carries the rest of the query in its token, so a value with
+  spaces can be typed) but reads the open quote as a value being typed: the quote is dropped, trailing white space is
+  trimmed, a type or GDT is not exact until the quote closes, and a token with an open quote is never a finished chip.
+  Tests: `ap_brw_fix_an_unclosed_quote_is_a_value_still_being_typed` in `crates/ap-model/tests/search_query.rs`,
+  `ap_brw_fix_an_open_quote_is_not_a_finished_chip` in `crates/ap-model/tests/search_chips.rs`.
+- **Filter chips: toggling removed one of several chips meaning the same (AP-BRW-25).** `Toggle` is documented as
+  removing every chip meaning the same, but removed the first; a query that arrived as `t:fx type:fx` (two chips, as
+  `SetQuery` dedupes by text) kept its filter after the toggle meant to clear it. The port removes them all. Test:
+  `ap_brw_fix_toggle_removes_every_alias` in `crates/ap-model/tests/search_chips.rs`.
+- **Change mark and save disagreed (AP-SAVE-32).** 0.4.4 counted changes with `ValuesEqual` (numeric, and a root's
+  missing key equal to its default by number) but saved by ordinal comparison, so `1` → `1.0` showed no change yet was
+  written, and a root key set to its default where the file had none was written while showing nothing. The port has
+  one rule, `record::key_differs`, for the change mark, "Your changes", the journal's `set` and the save plan: values
+  compare exactly, and an absent key means the schema default on a root (exactly) and nothing on a derived asset. So
+  `1.0` both shows and is written; exactly the default where the file had none neither shows nor is written. Extension
+  blocks compare presence exactly too. Test: `ap_save_fix_the_change_mark_and_the_plan_agree` in
+  `crates/ap-model/tests/model_plan.rs`.
+- **Placement undo cleared by an unrelated save (AP-UNDO-09).** 0.4.4 cleared every placement step (paste, move,
+  derive, underive, delete) on any save that committed a file, so saving one GDT lost the undo of a paste into another.
+  The port drops only the steps the save wrote: an undo step whose ops left the session, and any step touching a GDT the
+  save committed. Test: `ap_undo_fix_an_unrelated_save_keeps_placement_undo` in `crates/ap-model/tests/model_placement.rs`.
+- **Placement redo survived some value edits (AP-UNDO-16).** Compare's ◀, table edits, bulk apply, Undo all and deffile
+  buttons didn't clear placement redo, so Ctrl+Y could redo a paste from before them. Every value edit goes through the
+  store now and clears it. Test: `ap_undo_fix_every_value_edit_clears_placement_redo` in
+  `crates/ap-model/tests/model_undo.rs`.
+- **Undo history unbounded (AP-UNDO-03).** Each record now keeps at most 1,000 steps (`history::MAX_STEPS`), the oldest
+  going first. Tests: `ap_undo_fix_history_is_capped_per_record` in `crates/ap-model/src/history.rs`,
+  `ap_undo_fix_history_cap_holds_through_the_store` in `crates/ap-model/tests/model_undo.rs`.
+- **A GDT deleted on disk dropped its unsaved edits (AP-SAVE-25).** 0.4.4 removed the GDT and every record in it. The
+  port keeps the records with unsaved edits and the assets made in it this session (in memory, as new), and the GDT
+  becomes one the next save creates again at the same place with them written whole; a GDT with nothing unsaved still
+  goes. Old copies of assets moved out of it are dropped from the session's deletes (nothing is left to delete there).
+  Test: `ap_save_fix_a_gdt_deleted_on_disk_keeps_unsaved_edits` in `crates/ap-model/tests/model_reload.rs`.
+- **Rename left pins and recents on the old name (AP-BRW-38, AP-BRW-13, AP-BRW-47).** The store emits
+  `StoreEvent::Renamed { record, from, to }` for every rename (and its reversal by Discard all), drained with
+  `take_events`, which pins, recents and Back/Forward follow. Test: `ap_brw_fix_rename_emits_an_event_pins_and_recents_follow`
+  in `crates/ap-model/tests/model_store.rs`.
+- **Delete didn't always carry what Apex read (AP-SAVE-22).** 0.4.4 took a deleted asset's baseline from its editor tab,
+  so deleting an asset never opened skipped the "changed before delete" check. The port reads it at the delete. Test:
+  `ap_save_22_a_delete_carries_what_apex_read` in `crates/ap-model/tests/model_plan.rs`.
+- **Inherited values went stale (AP-CMP-07).** The store computes inherited and effective values on demand from the
+  current values, with no cache. Test: `ap_edt_29_inheritance_is_never_stale_after_an_ancestor_edit` in
+  `crates/ap-model/tests/model_store.rs`.
 
 
 # 1. Shell
