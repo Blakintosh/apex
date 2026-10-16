@@ -2,7 +2,7 @@
 //! (AP-EDT-23), the form's lines (AP-EDT-15..17, AP-PROP-29, -40..42) and the key matrix (AP-MTX).
 
 use ap_gdf::PropertyKind;
-use titanium::actions::{Focusable as _, InputEscape, InputMoveDown};
+use titanium::actions::{Focusable as _, InputEscape, InputMoveDown, InputMoveUp, InputRedo, InputUndo};
 use titanium::prelude::*;
 
 use super::form::{self, Counts, Line, View};
@@ -10,8 +10,13 @@ use super::widgets::Widget;
 use super::{AssetEditor, EditorEvent};
 use crate::commands::{self, Command};
 
+/// The filter box's widest and narrowest, and the gap beside the tabs.
+const FILTER_MAX: f32 = 220.;
+const FILTER_MIN: f32 = 140.;
+const FILTER_GAP: f32 = 8.;
+
 impl AssetEditor {
-    fn header_element(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn header_element(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.stock {
             Some(panel) => self.stock_header(panel, cx),
             None => self.normal_header(cx).into_any_element(),
@@ -129,8 +134,16 @@ impl AssetEditor {
     /// "Based on {parent} · N overrides", "No parent", or the parent with ", which isn't in any loaded GDT".
     fn based_on(&self, cx: &mut Context<Self>) -> AnyElement {
         let h = &self.header;
+        let opened = self.opened_from.clone().map(|from| {
+            text(Text::Body, format!("· opened from {from}")).fg(Fg::Subtle).truncate().tooltip(format!("Opened from {from}"))
+        });
         let Some(parent) = h.parent.clone() else {
-            return text(Text::Body, "No parent").fg(Fg::Subtle).into_any_element();
+            return hstack()
+                .gap(Space::S1)
+                .align(Align::Center)
+                .child(text(Text::Body, "No parent").fg(Fg::Subtle))
+                .children(opened)
+                .into_any_element();
         };
         let mut line = hstack().gap(Space::S1).align(Align::Center).child(text(Text::Body, "Based on").fg(Fg::Muted));
         if h.parent_missing {
@@ -150,10 +163,12 @@ impl AssetEditor {
         let n = self.counts.overrides;
         line.child(text(Text::Body, "·").fg(Fg::Subtle))
             .child(text(Text::Body, format!("{n} {}", if n == 1 { "override" } else { "overrides" })).fg(Fg::Muted))
+            .children(opened)
             .into_any_element()
     }
 
-    /// The view tabs with their counts, the filter, and Add property in the Set view.
+    /// The view tabs with their counts, the filter, and Add property in the Set view. The filter box gives way first:
+    /// from 220 px down to 140, then it folds to a ⌕ button that opens it across the row (AP-EDT-20).
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let views: Vec<View> =
             View::ALL.into_iter().filter(|v| *v != View::Overrides || self.header.parent.is_some()).collect();
@@ -176,15 +191,52 @@ impl AssetEditor {
                 .kind(ButtonKind::Ghost)
                 .on_click(move |_, window, cx| super::picker::open(this.clone(), window, cx))
         });
+        let relayout = {
+            let this = cx.entity();
+            move |_: &mut Window, cx: &mut App| this.update(cx, |_, cx| cx.notify())
+        };
+        let row = self.row_w.get();
+        let room = row - self.tabs_w.get() - FILTER_GAP;
+        let folded = row > 0. && room < FILTER_MIN;
+        let inner = if folded && self.filter_open {
+            // Open across the row, over the tabs, until it is empty and loses the keyboard.
+            hstack().grow().child(SearchField::new(&self.filter).shortcut("Ctrl F").width_px(row)).into_any_element()
+        } else {
+            let tabs = measured(&self.tabs_w, hstack().gap(Space::S2).align(Align::Center).child(tabs).children(add))
+                .on_change(relayout);
+            let filter = if folded {
+                let this = cx.entity();
+                let tip = if self.query.is_empty() {
+                    "Filter properties (Ctrl F)".to_owned()
+                } else {
+                    format!("Filtering by “{}” (Ctrl F to change it)", self.filter.read(cx).value())
+                };
+                let button = IconButton::new("filter-fold", Icon::Search, tip)
+                    .size(ControlSize::Compact)
+                    .on_click(move |_, window, cx| this.update(cx, |e, cx| e.open_filter(window, cx)));
+                hstack()
+                    .gap(Space::S1)
+                    .align(Align::Center)
+                    .child(button)
+                    .children((!self.query.is_empty()).then(|| Dot::new("filtering", Intent::Caution, "A filter applies")))
+                    .into_any_element()
+            } else {
+                SearchField::new(&self.filter)
+                    .shortcut("Ctrl F")
+                    .width_px(if row > 0. { room.clamp(FILTER_MIN, FILTER_MAX) } else { FILTER_MAX })
+                    .into_any_element()
+            };
+            hstack().grow().align(Align::Center).child(tabs).child(spacer()).child(filter).into_any_element()
+        };
         hstack()
             .gap(Space::S2)
             .pad_x(Space::S5)
             .pad_y(Space::S2)
             .align(Align::Center)
-            .child(tabs)
-            .children(add)
-            .child(spacer())
-            .child(SearchField::new(&self.filter).shortcut("Ctrl F").width(Width::FieldMedium))
+            .child(measured(&self.row_w, inner).fill().on_change({
+                let this = cx.entity();
+                move |_, cx| this.update(cx, |_, cx| cx.notify())
+            }))
     }
 
     /// The section rail: every section with rows for the asset now, marked where it has changes or problems; a
@@ -244,6 +296,7 @@ impl AssetEditor {
             Some(Line::Prop(p)) => self.prop_row(p, window, cx),
             Some(Line::Vector(parts)) => self.vector_row(&parts, window, cx),
             Some(Line::Matrix(s)) => self.matrix(s, window, cx),
+            Some(Line::Buttons(g)) => self.buttons_row(g, window, cx),
             None => hstack().into_any_element(),
         }
     }
@@ -312,7 +365,14 @@ impl AssetEditor {
         if self.stock.is_some() {
             row = row.read_only(self.disabled_text());
         } else if st.disabled {
-            row = row.disabled(self.disabled_text());
+            let hint = cx.entity();
+            row = row
+                .disabled(self.disabled_reason(p))
+                .on_hint(move |window, cx| hint.update(cx, |e, cx| e.find_enabler(p, window, cx)));
+        }
+        // The value column is 360 px; compound rows 640 (AP-PROP-02).
+        if matches!(self.widgets.get(&p), Some(Widget::Lines(_, shape)) if *shape != ap_model::lines::LineShape::Plain) {
+            row = row.wide();
         }
         if let Some(was) = &st.was {
             let this = cx.entity();
@@ -333,12 +393,14 @@ impl AssetEditor {
             Some(Widget::Color(f)) => row.editor(f).no_strike(),
             Some(Widget::Lines(f, _)) => row.editor(f).no_strike().tall(),
             Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono().locked(self.stock.is_some())),
-            Some(Widget::File(input)) => row.editor_element(self.file_field(p, input, cx)).no_strike(),
+            Some(Widget::File(f)) => row.editor(f).no_strike(),
+            Some(Widget::Suggest(f)) => row.editor(f),
+            Some(Widget::Slots(f)) => row.editor(f).no_strike().tall().wide(),
             Some(Widget::Toggle) | None => {
                 let this = cx.entity();
                 let mut toggle = Checkbox::new(("toggle", p), if on { "On" } else { "Off" }, on).mono();
                 if disabled {
-                    toggle = toggle.disabled(self.disabled_text());
+                    toggle = toggle.disabled(self.disabled_reason(p));
                 } else {
                     toggle = toggle.on_toggle(move |checked, window, cx| {
                         this.update(cx, |e, cx| {
@@ -350,6 +412,27 @@ impl AssetEditor {
             }
         }
         .into_any_element()
+    }
+
+    /// A deffile button group (AP-EDT-14): its title in the label column and its buttons in the value column.
+    pub(super) fn buttons_row(&mut self, g: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let column = self.label_column(window);
+        let Some(row) = self.groups.get(g) else { return hstack().into_any_element() };
+        let group = &row.group;
+        let mut buttons = hstack().gap(Space::S2).align(Align::Center);
+        for (k, b) in group.buttons.iter().enumerate() {
+            let this = cx.entity();
+            let mut button = Button::new(("deffile-button", g * 64 + k), b.label.clone())
+                .size(ControlSize::Compact)
+                .on_click(move |_, window, cx| this.update(cx, |e, cx| e.run_button(g, k, window, cx)));
+            if !group.enabled {
+                button = button.disabled("The deffile disables this for the asset's current values.");
+            } else if let Some(tip) = &group.tool_tip {
+                button = button.tooltip(tip.clone());
+            }
+            buttons = buttons.child(button);
+        }
+        PropertyRow::new(("buttons", g), group.title.clone(), column).editor_element(buttons).into_any_element()
     }
 
     /// A vector's components on one row (AP-PROP-73): a box per component, labelled X/Y/Z/W or the deffile's names.
@@ -386,6 +469,7 @@ impl AssetEditor {
             .inherited(parts.iter().all(|&p| self.states[p].inherited() && !self.states[p].own))
             .selected(self.selected.is_some_and(|s| parts.contains(&s)))
             .on_select(move |_, cx| this.update(cx, |e, cx| e.select(first, cx)))
+            .wide()
             .editor_element(boxes);
         if !was.is_empty() {
             let (this, parts) = (cx.entity(), parts.to_vec());
@@ -527,7 +611,10 @@ impl AssetEditor {
 }
 
 impl Render for AssetEditor {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // ── The xanim editor (anim_panel/): the preview over the notetracks dock, the panel on the right ──
+        let anim_header = self.header_element(cx);
+        let anim = self.anim_layout(anim_header, window, cx);
         let header = self.header_element(cx);
         let toolbar = self.toolbar(cx);
         let rail = self.rail(cx);
@@ -564,12 +651,28 @@ impl Render for AssetEditor {
         let compact = compact.map(|c| Card::new().holed().grow().child(c));
         // ── end Preview ──
         let filter = self.filter.clone();
-        let (escape_this, down_this) = (cx.entity(), cx.entity());
+        let (escape_this, down_this, up_this, keys_this, undo_this, redo_this) =
+            (cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity());
+        let (undo_filter, redo_filter) = (self.filter.clone(), self.filter.clone());
         let scope = key_scope("AssetEditor", &self.focus)
+            // Ctrl+Z / Ctrl+Y in a field act on the asset, after throwing away what was typed (AP-UNDO-14); the
+            // filter keeps its own text undo.
+            .capture_action(move |_: &InputUndo, window, cx| {
+                if !undo_filter.read(cx).focus_handle(cx).is_focused(window) {
+                    cx.stop_propagation();
+                    undo_this.update(cx, |e, cx| e.history(true, window, cx));
+                }
+            })
+            .capture_action(move |_: &InputRedo, window, cx| {
+                if !redo_filter.read(cx).focus_handle(cx).is_focused(window) {
+                    cx.stop_propagation();
+                    redo_this.update(cx, |e, cx| e.history(false, window, cx));
+                }
+            })
             .on_action(move |_: &InputEscape, window, cx| {
                 if filter.read(cx).focus_handle(cx).is_focused(window) {
                     escape_this.update(cx, |e, cx| e.filter_escape(window, cx));
-                } else {
+                } else if !escape_this.update(cx, |e, cx| e.revert_typing(window, cx)) {
                     cx.propagate();
                 }
             })
@@ -577,11 +680,29 @@ impl Render for AssetEditor {
                 down_this.update(cx, |e, cx| {
                     if e.filter.read(cx).focus_handle(cx).is_focused(window) {
                         e.focus_first_row(window, cx);
-                    } else {
+                    } else if !e.walk_rows(true, window, cx) {
                         cx.propagate();
                     }
                 })
+            })
+            .on_action(move |_: &InputMoveUp, window, cx| {
+                if !up_this.update(cx, |e, cx| e.walk_rows(false, window, cx)) {
+                    cx.propagate();
+                }
+            })
+            // Over a control that doesn't use the arrows (an idle number, a swatch), they walk the rows too.
+            .on_key_down(move |event, window, cx| {
+                let k = &event.keystroke;
+                if (k.key == "up" || k.key == "down")
+                    && !k.modifiers.modified()
+                    && keys_this.update(cx, |e, cx| e.walk_rows(k.key == "down", window, cx))
+                {
+                    cx.stop_propagation();
+                }
             });
+        if let Some(anim) = anim {
+            return scope.child(anim);
+        }
         scope.child(
             hstack()
                 .fill()

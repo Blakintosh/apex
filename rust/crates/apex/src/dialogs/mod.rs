@@ -328,6 +328,12 @@ impl Workbench {
                 StoreEvent::Restored { .. } | StoreEvent::GdtRemoved { .. } => {}
             }
         }
+        // A tab whose asset is gone closes, however it went (a delete, an undo of a copy; AP-EDT-36).
+        let gone: Vec<ap_model::record::RecordId> =
+            self.tabs.open.iter().map(|t| t.id).filter(|&id| !doc.read(cx).store.record(id).is_live()).collect();
+        for id in gone {
+            self.tabs.forget(id);
+        }
         self.forget_closed();
         self.explorer.update(cx, |e, cx| e.refresh(cx));
         cx.notify();

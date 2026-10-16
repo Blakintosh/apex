@@ -11,7 +11,8 @@ use titanium::actions::Focusable as _;
 use titanium::prelude::*;
 
 use super::form::{self, PropState};
-use super::{AssetEditor, EditorEvent, number, values};
+use super::{AssetEditor, EditorEvent, files, number, values};
+use crate::guard::GuardedSpawn as _;
 
 /// Which editor a property gets, by its schema (AP-PROP-01, in the view model's order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +24,10 @@ pub enum FieldKind {
     Lines,
     File,
     Color,
+    /// A file name picked from the files in a folder (AP-PROP-19).
+    FileList,
+    /// A bone of the asset's model (AP-PROP-19).
+    Bone,
     Text,
 }
 
@@ -35,21 +40,27 @@ pub fn kind_of(def: &PropertyDef) -> FieldKind {
         PropertyKind::Text if def.text_editor == PropertyTextEditor::Lines => FieldKind::Lines,
         PropertyKind::Text if def.file_kind != ap_gdf::PropertyFileKind::None => FieldKind::File,
         PropertyKind::Text if def.text_editor == PropertyTextEditor::Color => FieldKind::Color,
-        // File lists and bones are typed for now; their suggestion lists (AP-PROP-19, -59..62) come with the file probe.
+        PropertyKind::Text if def.text_editor == PropertyTextEditor::FileList => FieldKind::FileList,
+        PropertyKind::Text if def.text_editor == PropertyTextEditor::Bone => FieldKind::Bone,
         PropertyKind::Text => FieldKind::Text,
     }
 }
 
 /// A property's editor.
+#[derive(Clone)]
 pub enum Widget {
     Number(Entity<ScrubNumber>),
     /// The options' stored values, in the order the field lists them.
     Choice(Entity<ChoiceField>, Vec<String>),
     Ref(Entity<RefField>),
     Text(Entity<TextInput>),
-    File(Entity<TextInput>),
+    File(Entity<PathField>),
+    /// A file-list or bone field: a text field offering values.
+    Suggest(Entity<SuggestField>),
     Color(Entity<ColorSwatch>),
     Lines(Entity<LineListEditor>, LineShape),
+    /// A skinOverride list laid out by the model's surfaces (AP-PROP-21).
+    Slots(Entity<SlotList>),
     /// A checkbox, drawn fresh each frame.
     Toggle,
 }
@@ -89,8 +100,9 @@ impl AssetEditor {
             FieldKind::Choice => self.make_choice(i, &def, &st, window, cx),
             FieldKind::Ref => self.make_ref(i, &def, &st, window, cx),
             FieldKind::Lines => self.make_lines(i, &def, &st, window, cx),
-            FieldKind::File => Widget::File(self.make_text(i, &def, &st, window, cx)),
+            FieldKind::File => self.make_file(i, &def, &st, window, cx),
             FieldKind::Color => self.make_color(i, &def, &st, window, cx),
+            FieldKind::FileList | FieldKind::Bone => self.make_suggest(i, &def, &st, window, cx),
             FieldKind::Text => Widget::Text(self.make_text(i, &def, &st, window, cx)),
         };
         self.widgets.insert(i, widget);
@@ -237,6 +249,47 @@ impl AssetEditor {
         input
     }
 
+    fn make_file(
+        &mut self,
+        i: usize,
+        def: &PropertyDef,
+        st: &PropState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Widget {
+        let field = cx.new(|cx| PathField::new(def.label.clone(), st.value.clone(), def.default.clone(), window, cx));
+        let sub = cx.subscribe_in(&field, window, move |this: &mut Self, _, event: &PathEvent, window, cx| match event {
+            PathEvent::Commit(text) => {
+                let typed = text.to_string();
+                if typed != this.states[i].value {
+                    this.write(i, Some(typed), false, window, cx);
+                }
+            }
+            PathEvent::Browse => this.browse(i, window, cx),
+        });
+        self._subscriptions.push(sub);
+        Widget::File(field)
+    }
+
+    fn make_suggest(
+        &mut self,
+        i: usize,
+        def: &PropertyDef,
+        st: &PropState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Widget {
+        let field = cx.new(|cx| SuggestField::new(def.label.clone(), st.value.clone(), def.default.clone(), window, cx));
+        let sub = cx.subscribe_in(&field, window, move |this: &mut Self, _, SuggestEvent::Commit(text), window, cx| {
+            let typed = text.to_string();
+            if typed != this.states[i].value {
+                this.write(i, Some(typed), false, window, cx);
+            }
+        });
+        self._subscriptions.push(sub);
+        Widget::Suggest(field)
+    }
+
     fn make_color(
         &mut self,
         i: usize,
@@ -285,6 +338,9 @@ impl AssetEditor {
             LineShape::Bone => LineListEditor::lines(def.label.clone(), "Add a tag", items, window, cx),
             LineShape::Plain => LineListEditor::lines(def.label.clone(), "Add a line", items, window, cx),
         });
+        if shape == LineShape::SkinOverride {
+            self.load_surfaces(i, window, cx);
+        }
         let sub =
             cx.subscribe_in(&editor, window, move |this: &mut Self, _, LineListEvent::Change(items), window, cx| {
                 let lines: Vec<String> = items
@@ -308,13 +364,23 @@ impl AssetEditor {
         for i in keys {
             self.sync_widget(i, window, cx);
         }
+        // A model that changed has other surfaces (AP-LINE-12).
+        let skins: Vec<usize> = self
+            .widgets
+            .iter()
+            .filter(|(_, w)| matches!(w, Widget::Lines(_, LineShape::SkinOverride) | Widget::Slots(_)))
+            .map(|(i, _)| *i)
+            .collect();
+        for i in skins {
+            self.load_surfaces(i, window, cx);
+        }
     }
 
     /// Property `i`'s editor shows its value, whether it's inherited, and whether the deffile disables it.
     pub(super) fn sync_widget(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(st), Some(prop)) = (self.states.get(i).cloned(), self.form.props.get(i)) else { return };
         let def = prop.def.clone();
-        let disabled = st.disabled.then(|| SharedString::from(self.disabled_text()));
+        let disabled = st.disabled.then(|| self.disabled_reason(i));
         let inherited = st.inherited() && !st.own;
         match self.widgets.get(&i) {
             Some(Widget::Number(f)) => f.update(cx, |f, cx| {
@@ -343,11 +409,40 @@ impl AssetEditor {
                 f.set_disabled(disabled, cx);
                 f.set_inherited(inherited, cx);
             }),
-            Some(Widget::Text(input) | Widget::File(input)) => {
+            Some(Widget::Text(input)) => {
                 let focused = input.read(cx).focus_handle(cx).is_focused(window);
                 if !focused && input.read(cx).value() != st.value.as_str() {
                     input.update(cx, |input, cx| input.set_value(st.value.clone(), window, cx));
                 }
+            }
+            Some(Widget::File(f)) => {
+                let browse = self.browse_state(&def, cx);
+                let locked = self.stock.is_some();
+                f.update(cx, |f, cx| {
+                    f.set_value(st.value.clone(), window, cx);
+                    f.set_browse(browse, cx);
+                    f.set_locked(locked, cx);
+                    f.set_inherited(inherited, cx);
+                });
+            }
+            Some(Widget::Suggest(f)) => {
+                let (source, available, model) = self.suggest_source(&def, cx);
+                let moved = self.suggest_for.insert(i, model.clone()) != Some(model);
+                f.update(cx, |f, cx| {
+                    f.set_value(st.value.clone(), window, cx);
+                    if moved {
+                        f.set_source(source, available, cx);
+                    }
+                    f.set_disabled(disabled, cx);
+                    f.set_inherited(inherited, cx);
+                });
+            }
+            Some(Widget::Slots(f)) => {
+                let slots = self.slots_of(i, &st.value, cx);
+                f.update(cx, |f, cx| {
+                    f.set_slots(slots, cx);
+                    f.set_disabled(disabled, cx);
+                });
             }
             Some(Widget::Color(f)) => f.update(cx, |f, cx| {
                 f.set_rgba(values::color_rgba(&st.value), window, cx);
@@ -368,15 +463,7 @@ impl AssetEditor {
     /// Puts the keyboard in property `i`'s editor.
     pub(super) fn focus_widget(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(i);
-        let focus = match self.widgets.get(&i) {
-            Some(Widget::Number(f)) => Some(f.read(cx).focus_handle(cx)),
-            Some(Widget::Choice(f, _)) => Some(f.read(cx).focus_handle(cx)),
-            Some(Widget::Ref(f)) => Some(f.read(cx).focus_handle(cx)),
-            Some(Widget::Text(f) | Widget::File(f)) => Some(f.read(cx).focus_handle(cx)),
-            Some(Widget::Color(f)) => Some(f.read(cx).focus_handle(cx)),
-            Some(Widget::Lines(f, _)) => Some(f.read(cx).focus_handle(cx)),
-            Some(Widget::Toggle) | None => None,
-        };
+        let focus = self.widget_focus(i, cx);
         if let Some(focus) = focus {
             focus.focus(window, cx);
         }
@@ -397,34 +484,38 @@ impl AssetEditor {
         }
     }
 
-    /// A file field: the path (escaped backslashes shown once, AP-PROP-16) and Browse.
-    pub(super) fn file_field(&self, i: usize, input: &Entity<TextInput>, cx: &mut Context<Self>) -> AnyElement {
-        let def = &self.form.props[i].def;
-        let has_install = self.document.read(cx).root.is_some();
-        let mut browse =
-            IconButton::new(("browse", i), Icon::Folder, format!("Choose a file in {}", values::root_name(def)))
-                .size(ControlSize::Compact);
-        if has_install {
-            let this = cx.entity();
-            browse = browse.on_click(move |_, window, cx| this.update(cx, |e, cx| e.browse(i, window, cx)));
+    /// The Browse button: ready with where it opens, or disabled without an install (AP-PROP-58).
+    fn browse_state(&self, def: &PropertyDef, cx: &App) -> Browse {
+        if self.document.read(cx).root.is_some() {
+            Browse::Ready(format!("Choose a file in {}", values::root_name(def)).into())
         } else {
-            browse = browse.disabled("Browsing needs the BO3 install.");
+            Browse::Disabled("Browsing needs the BO3 install. This is mock data.".into())
         }
-        hstack()
-            .gap(Space::S1)
-            .align(Align::Center)
-            .child(vstack().grow().child(TextField::new(input).mono().locked(self.stock.is_some())))
-            .child(browse)
-            .into_any_element()
     }
 
-    /// Browse: the system picker, titled "Choose {label}"; the file is stored relative to the field's folder.
+    /// Browse: the system picker, titled "Choose {label}", opening in the current file's folder (else the field's
+    /// folder) with the deffile's file types; the file is stored relative to the field's folder.
     fn browse(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let label = self.form.props[i].def.label.clone();
-        let pick = titanium::app::pick_file(format!("Choose {label}").into(), cx);
+        let Some(root) = self.document.read(cx).root.clone() else { return };
+        let def = self.form.props[i].def.clone();
+        let start = files::start_dir(&root, &def, &self.states[i].value);
+        let types: Vec<winx::file_dialog::FileType> = files::file_types(&def)
+            .into_iter()
+            .map(|t| winx::file_dialog::FileType { name: t.name, patterns: t.patterns })
+            .collect();
+        let title = format!("Choose {}", def.label);
+        let pick = cx.guarded_spawn(move || winx::file_dialog::open_file(&title, Some(&start), &types));
         self.browse = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Some(path) = pick.await {
-                this.update_in(cx, |e, window, cx| e.picked(i, &path, window, cx)).ok();
+            match pick.await {
+                None => {}
+                Some(Ok(Some(path))) => {
+                    this.update_in(cx, |e, window, cx| e.picked(i, &path, window, cx)).ok();
+                }
+                Some(Ok(None)) => {}
+                Some(Err(error)) => {
+                    this.update(cx, |_, cx| cx.emit(EditorEvent::Status(format!("Couldn't open the file picker: {error}").into())))
+                        .ok();
+                }
             }
         }));
     }
@@ -443,13 +534,15 @@ impl AssetEditor {
             let discarded = match w {
                 Widget::Number(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
                 Widget::Ref(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
+                Widget::File(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
+                Widget::Suggest(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
                 _ => false,
             };
             if discarded {
                 return true;
             }
         }
-        false
+        self.revert_typing(window, cx)
     }
 }
 

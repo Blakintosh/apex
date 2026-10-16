@@ -10,6 +10,8 @@ license.workspace = true
 ap-gdt.workspace = true
 ap-gdf.workspace = true
 ap-model.workspace = true
+# A model's surfaces and bones, for the editor's material slots and bone suggestions (field_files).
+ap-render-data.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crc32fast = "1"
 notify = "8"

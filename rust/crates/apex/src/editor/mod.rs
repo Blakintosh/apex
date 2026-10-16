@@ -6,19 +6,29 @@
 //! Splits: `form` (pure: sections, states, views, lines), `number` and `values` (pure: number stepping, colours, file
 //! paths), `widgets` (the value editors and their events), `render` (header, view tabs, rail, form) and `inspector`.
 
+mod buttons;
+mod enablers;
 pub(crate) mod form;
 mod goto;
 mod inspector;
+mod keys;
 pub(crate) mod number;
 mod picker;
 mod records;
 mod extensions;
+mod slots;
 mod render;
 mod values;
 pub(crate) mod widgets;
+// ── The xanim editor: the notetracks dock and the properties panel (children of the editor, kept in their own folders) ──
+#[path = "../anim_panel/mod.rs"]
+mod anim_panel;
+#[path = "../notetracks/mod.rs"]
+mod notetracks;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use ap_gdf::runtime::SchemaOverlay;
 use ap_gdf::{AssetSchema, CiMap};
@@ -30,6 +40,8 @@ use ap_model::validate;
 use titanium::prelude::*;
 
 use crate::clock;
+use crate::guard::GuardedSpawn as _;
+use ap_files::field_files as files;
 use crate::commands::Command;
 use crate::document::Document;
 use form::{Counts, Filter, Form, Line, PropState, StateInputs, View};
@@ -110,6 +122,28 @@ pub struct AssetEditor {
     // ── Extensions (extensions.rs, records.rs): the type's extension schemas and each record table's view state ──
     ext_schemas: Arc<Vec<ap_ext::ExtensionSchema>>,
     records: HashMap<usize, records::Records>,
+    /// Where the user came from when this tab was opened by following a reference (the header says so).
+    opened_from: Option<SharedString>,
+    // ── Buttons (buttons.rs): the deffile's button groups for the asset, and the click running now ──
+    groups: Vec<buttons::GroupRow>,
+    button_running: Option<String>,
+    /// The toolbar row's width and the tabs' (the filter folds when the tabs need the room, AP-EDT-20), and whether
+    /// the folded filter is open across the row.
+    row_w: std::rc::Rc<std::cell::Cell<f32>>,
+    tabs_w: std::rc::Rc<std::cell::Cell<f32>>,
+    filter_open: bool,
+    /// What each suggest field's list was last made from (a bone field's model), to reload it when that moves.
+    suggest_for: HashMap<usize, String>,
+    /// The surfaces of each skinOverride row's model, once read (slots.rs).
+    surfaces: HashMap<usize, Vec<String>>,
+    surfaces_for: HashMap<usize, Vec<String>>,
+    // ── Enablers (enablers.rs): what enables each disabled row, once asked ──
+    enablers: HashMap<usize, String>,
+    enabling: HashSet<usize>,
+    /// Bumped whenever the values move, so a search in flight for older values stops and its answer is dropped.
+    epoch: Arc<AtomicU64>,
+    /// The xanim editor's dock and panel (anim_panel/), made on its first draw.
+    anim: Option<anim_panel::AnimUi>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -125,12 +159,24 @@ impl AssetEditor {
         let filter = cx.new(|cx| text_input("Filter properties", window, cx));
         let subscriptions = vec![
             cx.subscribe_in(&filter, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
-                if matches!(event, TextInputEvent::Change) {
-                    this.filter_typed(window, cx);
+                match event {
+                    TextInputEvent::Change => this.filter_typed(window, cx),
+                    // A folded filter closes once it is empty and loses the keyboard.
+                    TextInputEvent::Blur if this.filter_open && this.filter.read(cx).value().is_empty() => {
+                        this.filter_open = false;
+                        cx.notify();
+                    }
+                    _ => {}
                 }
             }),
             cx.observe_in(&document, window, |this: &mut Self, document, window, cx| {
                 if document.read(cx).store.revision() != this.synced {
+                    if !document.read(cx).store.record(this.id).is_live() {
+                        // The asset was deleted under the tab: the workbench closes it (AP-EDT-36).
+                        this.synced = document.read(cx).store.revision();
+                        cx.emit(EditorEvent::Restructured);
+                        return;
+                    }
                     this.refresh(window, cx);
                 }
             }),
@@ -172,6 +218,19 @@ impl AssetEditor {
             records: HashMap::new(),
             inspector_view,
             inspector_key: None,
+            opened_from: None,
+            groups: Vec::new(),
+            button_running: None,
+            row_w: Default::default(),
+            tabs_w: Default::default(),
+            filter_open: false,
+            suggest_for: HashMap::new(),
+            surfaces: HashMap::new(),
+            surfaces_for: HashMap::new(),
+            enablers: HashMap::new(),
+            enabling: HashSet::new(),
+            epoch: Arc::new(AtomicU64::new(0)),
+            anim: None,
             _subscriptions: subscriptions,
         };
         editor.build(cx);
@@ -235,6 +294,19 @@ impl AssetEditor {
         if self.stock.is_some() { crate::stock::panel::READ_ONLY_REASON } else { widgets::DISABLED }
     }
 
+    /// The tab was opened by following a reference from `name` (AP-EDT-35).
+    pub fn set_opened_from(&mut self, name: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.opened_from != name {
+            self.opened_from = name;
+            cx.notify();
+        }
+    }
+
+    /// The asset's name, for the tab that opened another from it.
+    pub fn asset_name(&self) -> SharedString {
+        self.header.name.clone()
+    }
+
     pub fn set_inspector(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.inspector = shown;
         cx.notify();
@@ -264,9 +336,16 @@ impl AssetEditor {
             store.changes(id).into_iter().map(|c| (fold_key(&c.key).into_owned(), c)).collect();
         let lookup = RefLookup { store, shipped: &doc.shipped };
         let read_only = self.stock.is_some();
+        // A file that isn't on disk is a problem too, from the last background check (files.rs).
+        let install = doc.root.clone();
+        let probes = std::cell::RefCell::new(Vec::new());
         let check = |def: &ap_gdf::PropertyDef, value: &str, options: Option<&[String]>| {
             // A shipped asset is shown whole and nothing about it is checked (AP-LIB-08).
-            if read_only { None } else { validate::check(def, value, &lookup, false, options) }
+            if read_only {
+                return None;
+            }
+            validate::check(def, value, &lookup, false, options)
+                .or_else(|| files::missing_problem(def, value, install.as_deref(), &mut probes.borrow_mut()))
         };
         let overlay = self.overlay.clone();
         let mut states = Vec::with_capacity(self.form.props.len());
@@ -300,6 +379,10 @@ impl AssetEditor {
             own.push(own_value.map(str::to_owned));
         }
         self.synced = store.revision();
+        self.groups = match (&self.overlay, read_only) {
+            (Some(overlay), false) => buttons::place(&self.form, &overlay.buttons),
+            _ => Vec::new(),
+        };
         self.states = states;
         self.own = own;
         let own_of = |i: usize| self.own[i].clone();
@@ -308,16 +391,44 @@ impl AssetEditor {
         let id = self.id;
         self.document.update(cx, |d, _| d.set_problems(id, problems));
         self.lines = self.compute_lines();
+        let requests = probes.into_inner();
+        if !requests.is_empty() {
+            self.probe_files(requests, cx);
+        }
+    }
+
+    /// Looks for the files the form names that aren't known to exist, off the UI thread; the ⚠s follow the answers.
+    fn probe_files(&mut self, requests: Vec<files::Request>, cx: &mut Context<Self>) {
+        let probe = cx.guarded_spawn(move || files::run(requests));
+        cx.spawn(async move |this, cx| {
+            if probe.await == Some(true) {
+                this.update(cx, |e, cx| e.problems_moved(cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// A background check found a file present or missing: the problems are worked out again.
+    fn problems_moved(&mut self, cx: &mut Context<Self>) {
+        if !self.document.read(cx).store.record(self.id).is_live() {
+            return;
+        }
+        let before = std::mem::take(&mut self.lines);
+        self.compute(cx);
+        self.splice_lines(&before);
+        cx.notify();
     }
 
     fn compute_lines(&self) -> Vec<Line> {
         let own_of = |i: usize| self.own[i].clone();
+        let places: Vec<(usize, Option<usize>)> = self.groups.iter().map(|g| (g.section, g.anchor)).collect();
         let filter = Filter {
             view: self.view,
             query: &self.query,
             revealed: &self.revealed,
             sticky: &self.sticky,
             as_list: &self.as_list,
+            buttons: &places,
         };
         form::lines(&self.form, &self.states, &own_of, &filter)
     }
@@ -353,10 +464,12 @@ impl AssetEditor {
             self.form = form;
         }
         self.header = Self::header_of(&self.document.read(cx).store, self.id);
+        self.forget_enablers();
         let before = std::mem::take(&mut self.lines);
         self.compute(cx);
         self.splice_lines(&before);
         self.sync_widgets(window, cx);
+        self.anim_refreshed(window, cx);
         cx.notify();
     }
 
@@ -418,8 +531,16 @@ impl AssetEditor {
         self.focus.contains_focused(window, cx)
     }
 
-    /// Ctrl+F: the filter takes the keyboard with its text selected.
+    /// ⌕ (the filter folded): opens the box across the row with the keyboard in it.
+    pub(super) fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_filter(window, cx);
+    }
+
+    /// Ctrl+F: the filter takes the keyboard with its text selected (opening it first when it is folded).
     pub fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter_open = true;
+        self.anim_open_filter(cx);
+        cx.notify();
         self.filter.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
@@ -429,7 +550,9 @@ impl AssetEditor {
     /// Esc in the filter: clears it, then (when already empty) gives the keyboard back to the form.
     fn filter_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.filter.read(cx).value().is_empty() {
+            self.filter_open = false;
             self.focus.focus(window, cx);
+            cx.notify();
         } else {
             self.filter.update(cx, |input, cx| input.set_value("", window, cx));
             self.filter_task = None;
@@ -559,6 +682,7 @@ impl AssetEditor {
     /// the row gives way (AP-EDT-25).
     fn reveal(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(i);
+        self.anim_reveal(i, cx);
         let line = self.line_of(i).or_else(|| {
             if self.states.get(i).is_some_and(|s| s.hidden) {
                 return None;
@@ -618,6 +742,7 @@ impl AssetEditor {
             Command::AddProperty => picker::open(cx.entity(), window, cx),
             Command::UndoAllChanges => self.undo_all(window, cx),
             Command::GoToParent => self.open_parent(cx),
+            Command::GoToReference => self.follow_focused(window, cx),
             Command::CopyName => cx.write_to_clipboard(ClipboardItem::new_string(self.header.name.to_string())),
             _ => {}
         }

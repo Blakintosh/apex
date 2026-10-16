@@ -99,7 +99,7 @@ fn sample() -> (Form, Values) {
 
 fn shown(form: &Form, states: &[PropState], own: &Values, view: View, query: &str) -> Vec<Line> {
     let empty = HashSet::new();
-    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty };
+    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &[] };
     let own = |i: usize| own.get(&form.props[i].def.key).cloned();
     lines(form, states, &own, &filter)
 }
@@ -171,7 +171,7 @@ fn ap_edt_21_an_edited_row_stays_in_a_view_it_no_longer_belongs_to() {
     let secret = form.find("secret").unwrap();
     let empty = HashSet::new();
     let sticky: HashSet<usize> = [secret].into_iter().collect();
-    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty };
+    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty, buttons: &[] };
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     assert!(lines(&form, &states, &own_of, &filter).contains(&Line::Prop(secret)));
 }
@@ -297,7 +297,7 @@ fn ap_mtx_04_a_section_shown_as_a_list_lists_its_keys() {
     let states = state(&form, &own, &HashMap::new(), &[]);
     let empty = HashSet::new();
     let as_list: HashSet<usize> = [0].into_iter().collect();
-    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list };
+    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list, buttons: &[] };
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     let got = lines(&form, &states, &own_of, &filter);
     assert_eq!(got.len(), 1 + 17);
@@ -314,4 +314,23 @@ fn ap_mtx_02_an_extra_section_is_never_a_matrix() {
     }
     let form = Form::build(None, &own);
     assert!(form.sections[0].grid.is_none());
+}
+
+#[test]
+fn ap_edt_14_button_groups_sit_above_their_property_or_at_the_sections_end() {
+    let (form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let (damage, secret) = (form.find("damage").unwrap(), form.find("secret").unwrap());
+    let empty = HashSet::new();
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    // Group 0 sits above "secret" in General; group 1 has no property after it, so it ends Model.
+    let places = [(0, Some(secret)), (1, None)];
+    let filter = |view, query| Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &places };
+    let got = lines(&form, &states, &own_of, &filter(View::All, ""));
+    assert_eq!(&got[..4], [Line::Section(0), Line::Prop(damage), Line::Buttons(0), Line::Prop(secret)]);
+    assert_eq!(got.last(), Some(&Line::Buttons(1)));
+    // Other views show no buttons; a filter keeps them only beside rows that match.
+    assert!(!lines(&form, &states, &own_of, &filter(View::Set, "")).iter().any(|l| matches!(l, Line::Buttons(_))));
+    let filtered = lines(&form, &states, &own_of, &filter(View::All, "dama"));
+    assert_eq!(filtered, [Line::Section(0), Line::Prop(damage), Line::Buttons(0)]);
 }

@@ -4,7 +4,7 @@
 use titanium::prelude::*;
 
 use super::AssetEditor;
-use super::form::View;
+use super::form::{self, Line, View};
 
 /// One property the palette's `@` lists: its label, its GDT key and the section it sits in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,10 +30,84 @@ impl AssetEditor {
             .collect()
     }
 
-    /// Brings the property `key` into view and selects it (Go to property).
+    /// Go to property (AP-EDT-25): shows the row, clearing only the view or filter that hides it, and puts the
+    /// keyboard in its editor. A row the deffile hides for the asset's values is not revealed.
     pub fn go_to_property(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.form.find(key) {
-            self.reveal(i, window, cx);
+        let Some(i) = self.form.find(key) else { return };
+        if self.states.get(i).is_none_or(|s| s.hidden) {
+            return;
+        }
+        let own = self.own[i].clone();
+        // An unset key asked for in the Set view joins it; the view stays.
+        if self.view == View::Set && !self.states[i].held(own.as_deref()) {
+            self.revealed.insert(i);
+        }
+        let (prop, state) = (&self.form.props[i], &self.states[i]);
+        let mut relist = false;
+        if !form::passes(prop, state, own.as_deref(), self.view, "", self.revealed.contains(&i)) {
+            self.view = View::All;
+            relist = true;
+        }
+        if !form::matches(prop, state, &self.query) {
+            self.filter.update(cx, |input, cx| input.set_value("", window, cx));
+            self.filter_task = None;
+            self.query.clear();
+            relist = true;
+        }
+        if relist {
+            self.relist(cx);
+        }
+        self.reveal(i, window, cx);
+        // A square of a matrix is picked, not typed in.
+        let section = self.form.props[i].section;
+        if let Some(grid) = self.form.sections[section].grid.clone()
+            && matches!(self.line_of(i).map(|l| &self.lines[l]), Some(Line::Matrix(_)))
+        {
+            for r in 0..grid.rows.len() {
+                for c in 0..grid.columns.len() {
+                    if grid.key(r, c).is_some_and(|k| ap_gdt::edits::eq_ignore_case(k, key)) {
+                        self.matrix_at.insert(section, (r, c));
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+        // A few frames on: the palette has closed and given the window its keyboard back, and a row far down has been
+        // scrolled to and drawn by then.
+        self.focus_when_drawn(i, 40, window, cx);
+    }
+
+    /// Once the palette has closed and given the window its keyboard back, puts the keyboard in row `i`'s editor.
+    fn focus_when_drawn(&mut self, i: usize, tries: usize, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            for _ in 0..tries {
+                cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+                let open = this.update_in(cx, |_, window, cx| titanium::overlay::is_dialog_open(window, cx));
+                if open == Ok(false) {
+                    break;
+                }
+            }
+            // The window's own refocus comes a tick after the dialog closes.
+            cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+            this.update_in(cx, |e, window, cx| {
+                e.ensure_widget(i, window, cx);
+                e.focus_widget(i, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Go to reference (F12): opens the asset the focused (else the selected) reference row names.
+    pub(super) fn follow_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.focused_prop(window, cx).or(self.selected) else { return };
+        let (def, state) = (&self.form.props[i].def, &self.states[i]);
+        if def.kind != ap_gdf::PropertyKind::AssetRef || state.problem.is_some() || state.value.is_empty() {
+            return;
+        }
+        if let Some(id) = self.document.read(cx).store.find_typed(&def.ref_type, &state.value) {
+            cx.emit(super::EditorEvent::Open(id));
         }
     }
 

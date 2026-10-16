@@ -429,7 +429,6 @@ fn command_detail(info: &commands::Info, checked: Option<bool>) -> &'static str 
 /// Commands no part of the app runs yet; the palette leaves them out rather than list a row that does nothing.
 /// Whoever wires one removes it here.
 const NOT_WIRED: &[Command] = &[
-    Command::GoToReference,
     Command::ShowAllTabs,
     Command::MaximizePreview,
     Command::PreviewWindow,

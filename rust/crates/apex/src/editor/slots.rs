@@ -1,0 +1,263 @@
+//! Material slots (AP-PROP-21, -22, AP-LINE-12..16): a model's skinOverride laid out by the model's surfaces, and the
+//! suggestion lists of file-list and bone fields (AP-PROP-19, -59..62). The disk reads run in the background
+//! (`files`); this wires them to the editors.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use ap_gdf::PropertyDef;
+use ap_model::lines::{self, LineShape};
+use titanium::prelude::*;
+
+use super::widgets::{FieldKind, Widget, kind_dot, kind_of, suggestions};
+use super::{AssetEditor, EditorEvent, files, ref_exists, values};
+use crate::guard::GuardedSpawn as _;
+
+/// The xmodel's model files, as the deffile names its LODs.
+pub const MODEL_KEYS: [&str; 8] =
+    ["filename", "mediumLod", "lowLod", "lowestLod", "lod4File", "lod5File", "lod6File", "lod7File"];
+
+/// The slots of a model: one per surface in name order, each with its line if one overrides it (the first line wins),
+/// then the lines for surfaces the model lacks, as the value holds them (AP-LINE-12).
+pub fn slots(items: &[&str], surfaces: &[String], exists: &dyn Fn(&str) -> bool) -> Vec<Slot> {
+    let mut used = vec![false; items.len()];
+    let mut out = Vec::with_capacity(surfaces.len());
+    let slot = |surface: &str, replacement: Option<&str>| {
+        let replacement = replacement.map(str::trim).filter(|r| !r.is_empty()).map(|r| SharedString::from(r.to_owned()));
+        let drawn = replacement.as_deref().unwrap_or(surface);
+        Slot {
+            surface: surface.to_owned().into(),
+            exists: !drawn.eq_ignore_ascii_case("nodraw") && exists(drawn),
+            replacement,
+        }
+    };
+    for surface in surfaces {
+        let at = items
+            .iter()
+            .enumerate()
+            .position(|(k, line)| !used[k] && lines::split_pair(line).0.eq_ignore_ascii_case(surface));
+        out.push(match at {
+            Some(k) => {
+                used[k] = true;
+                slot(surface, Some(lines::split_pair(items[k]).1))
+            }
+            None => slot(surface, None),
+        });
+    }
+    for (k, line) in items.iter().enumerate() {
+        if !used[k] {
+            let (surface, replacement) = lines::split_pair(line);
+            out.push(slot(surface, Some(replacement)));
+        }
+    }
+    out
+}
+
+/// The lines after a slot's override changed: its line replaced, or removed (the model's material again); a surface
+/// overridden for the first time puts its line after the existing ones (AP-LINE-16).
+pub fn apply(items: &[&str], surface: &str, replacement: Option<&str>) -> Vec<String> {
+    let at = items.iter().position(|line| lines::split_pair(line).0.eq_ignore_ascii_case(surface));
+    let mut out: Vec<String> = items.iter().map(|l| (*l).to_owned()).collect();
+    match (at, replacement) {
+        (Some(k), Some(r)) => out[k] = lines::join_pair(surface, r),
+        (Some(k), None) => {
+            out.remove(k);
+        }
+        (None, Some(r)) => out.push(lines::join_pair(surface, r)),
+        (None, None) => {}
+    }
+    out
+}
+
+impl AssetEditor {
+    /// Reads the surfaces of the model files row `i`'s xmodel names (its LODs too) in the background; once they are
+    /// known the row becomes a list of slots. Without a readable model it stays a list of lines.
+    pub(super) fn load_surfaces(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.document.read(cx).root.clone() else { return };
+        let effective = self.document.read(cx).store.effective_values(self.id);
+        let mut model_files: Vec<String> = Vec::new();
+        for key in MODEL_KEYS {
+            if let Some(v) = effective.iter().find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, key)).map(|(_, v)| v.trim())
+                && !v.is_empty()
+                && !model_files.iter().any(|f| f.eq_ignore_ascii_case(v))
+            {
+                model_files.push(v.to_owned());
+            }
+        }
+        if self.surfaces_for.get(&i) == Some(&model_files) {
+            return;
+        }
+        self.surfaces_for.insert(i, model_files.clone());
+        let read = cx.guarded_spawn(move || {
+            let mut names: Vec<String> = Vec::new();
+            for f in model_files {
+                if let Some(found) = files::model_file(&f, &root).and_then(|path| files::surfaces_of(&path)) {
+                    names.extend(found);
+                }
+            }
+            names.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(a, b));
+            names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            names
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let names = read.await.unwrap_or_default();
+            this.update_in(cx, |e, window, cx| e.surfaces_loaded(i, names, window, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn surfaces_loaded(&mut self, i: usize, names: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let had = self.surfaces.contains_key(&i);
+        if names.is_empty() {
+            if had {
+                // The model can't be read any more: back to the lines as the value holds them.
+                self.surfaces.remove(&i);
+                self.widgets.remove(&i);
+                self.ensure_widget(i, window, cx);
+                cx.notify();
+            }
+            return;
+        }
+        self.surfaces.insert(i, names);
+        if !matches!(self.widgets.get(&i), Some(Widget::Slots(_))) {
+            self.make_slots(i, window, cx);
+        } else {
+            self.sync_widget(i, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Row `i`'s slots from its value and the model's surfaces.
+    pub(super) fn slots_of(&self, i: usize, value: &str, cx: &App) -> Vec<Slot> {
+        let Some(surfaces) = self.surfaces.get(&i) else { return Vec::new() };
+        let doc = self.document.read(cx);
+        let exists = |name: &str| ref_exists(&doc.store, "material", name) || doc.shipped.contains("material", name);
+        slots(&lines::items(value), surfaces, &exists)
+    }
+
+    fn make_slots(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        let label = self.form.props[i].def.label.clone();
+        let document = self.document.clone();
+        let source: RefSource = Rc::new(move |q, _, cx| Task::ready(suggestions(&document.read(cx).store, "material", &q)));
+        let initial = self.slots_of(i, &self.states[i].value.clone(), cx);
+        let list = cx.new(|cx| SlotList::new(label, kind_dot("material"), source, initial, cx));
+        let sub = cx.subscribe_in(&list, window, move |this: &mut Self, _, event: &SlotEvent, window, cx| match event {
+            SlotEvent::Set { surface, replacement } => {
+                let value = this.states[i].value.clone();
+                let next = apply(&lines::items(&value), surface, replacement.as_deref());
+                let composed = lines::compose(&next, &value, LineShape::SkinOverride);
+                this.write(i, Some(composed), false, window, cx);
+            }
+            SlotEvent::Open(name) => {
+                if let Some(id) = this.document.read(cx).store.find_typed("material", name) {
+                    cx.emit(EditorEvent::Open(id));
+                }
+            }
+        });
+        self._subscriptions.push(sub);
+        self.widgets.insert(i, Widget::Slots(list));
+        self.sync_widget(i, window, cx);
+    }
+
+    /// A suggest field's source (AP-PROP-62): the files of its folder, or the bones of its model. Also whether the
+    /// install it reads from is there, and what the list is made from (a bone field's model file), so it can be
+    /// loaded again when that moves.
+    pub(super) fn suggest_source(&self, def: &PropertyDef, cx: &App) -> (Option<SuggestSource>, bool, String) {
+        let doc = self.document.read(cx);
+        let Some(root) = doc.root.clone() else { return (None, false, String::new()) };
+        match kind_of(def) {
+            FieldKind::FileList => {
+                let def = def.clone();
+                let empty = SharedString::from(format!("No files in {}", values::root_name(&def)));
+                let source: SuggestSource = Rc::new(move |_, cx| {
+                    let (def, root, empty) = (def.clone(), root.clone(), empty.clone());
+                    let work = cx.guarded_spawn(move || Suggested {
+                        items: files::list_files(&root, &def).into_iter().map(Into::into).collect(),
+                        empty,
+                    });
+                    cx.spawn(async move |_| work.await.unwrap_or_default())
+                });
+                (Some(source), true, String::new())
+            }
+            FieldKind::Bone => {
+                let path = self.model_file_for(def, &root, cx);
+                let made_from = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+                let source: SuggestSource = Rc::new(move |_, cx| {
+                    let path = path.clone();
+                    let work = cx.guarded_spawn(move || {
+                        let items = path.and_then(|p| files::bones_of(&p)).unwrap_or_default();
+                        Suggested { items: items.into_iter().map(Into::into).collect(), empty: "No bones to offer".into() }
+                    });
+                    cx.spawn(async move |_| work.await.unwrap_or_default())
+                });
+                (Some(source), true, made_from)
+            }
+            _ => (None, false, String::new()),
+        }
+    }
+
+    /// The model file a bone field reads: its first model key with a value names an xmodel asset (its `filename`) or a
+    /// model file.
+    fn model_file_for(&self, def: &PropertyDef, root: &std::path::Path, cx: &App) -> Option<PathBuf> {
+        let store = &self.document.read(cx).store;
+        let effective = store.effective_values(self.id);
+        let model = def.model_keys.iter().find_map(|key| {
+            effective
+                .iter()
+                .find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, key))
+                .map(|(_, v)| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        })?;
+        let from_asset = store.find_typed("xmodel", &model).and_then(|id| {
+            store
+                .effective_values(id)
+                .iter()
+                .find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, "filename"))
+                .map(|(_, v)| v.clone())
+                .and_then(|file| files::model_file(&file, root))
+        });
+        from_asset.or_else(|| files::model_file(&model, root))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exists(name: &str) -> bool {
+        name != "ghost"
+    }
+
+    #[test]
+    fn ap_line_12_every_surface_is_a_slot_with_its_line_and_extras_follow() {
+        let surfaces = vec!["mtl_body".to_owned(), "mtl_glass".to_owned()];
+        let items = ["mtl_glass mtl_clear", "mtl_lost nodraw", "mtl_glass mtl_other"];
+        let out = slots(&items, &surfaces, &exists);
+        assert_eq!(out.len(), 4);
+        assert_eq!((out[0].surface.as_ref(), out[0].replacement.clone()), ("mtl_body", None));
+        assert_eq!(out[1].replacement.as_deref(), Some("mtl_clear"), "the first line wins");
+        assert_eq!(out[2].surface.as_ref(), "mtl_lost");
+        assert!(out[2].hidden());
+        assert!(!out[2].exists, "a hidden slot has nothing to open");
+        // The second line for a surface is one the model doesn't need: it follows, as the value holds it.
+        assert_eq!((out[3].surface.as_ref(), out[3].replacement.as_deref()), ("mtl_glass", Some("mtl_other")));
+    }
+
+    #[test]
+    fn ap_line_13_a_slot_is_missing_when_what_draws_there_is_not_an_asset() {
+        let out = slots(&["mtl_body ghost"], &["mtl_body".to_owned()], &exists);
+        assert!(!out[0].exists);
+        let out = slots(&[], &["ghost".to_owned()], &exists);
+        assert!(!out[0].exists, "the model's own material counts too");
+    }
+
+    #[test]
+    fn ap_line_16_overriding_appends_and_resetting_removes_the_line() {
+        let items = ["mtl_a x", "mtl_b y"];
+        assert_eq!(apply(&items, "mtl_c", Some("z")), ["mtl_a x", "mtl_b y", "mtl_c z"]);
+        assert_eq!(apply(&items, "MTL_A", Some("nodraw")), ["MTL_A nodraw", "mtl_b y"]);
+        assert_eq!(apply(&items, "mtl_a", None), ["mtl_b y"]);
+        assert_eq!(apply(&items, "mtl_q", None), ["mtl_a x", "mtl_b y"]);
+    }
+}

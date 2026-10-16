@@ -253,7 +253,7 @@ impl Workbench {
         let Some(document) = self.document.clone() else { return };
         let inspector = self.inspector;
         let editor = cx.new(|cx| AssetEditor::new(document, id, inspector, window, cx));
-        let events = cx.subscribe_in(&editor, window, |this: &mut Self, _, event: &EditorEvent, window, cx| match event {
+        let events = cx.subscribe_in(&editor, window, |this: &mut Self, source, event: &EditorEvent, window, cx| match event {
             EditorEvent::Edited => {
                 this.tabs.pin_active();
                 cx.notify();
@@ -261,7 +261,16 @@ impl Workbench {
             // An undo or redo put assets back or took them away: tabs and the Explorer follow.
             EditorEvent::Restructured => this.follow_store(cx),
             EditorEvent::Status(text) => this.set_note(text.clone(), cx),
-            EditorEvent::Open(id) => this.open_asset(*id, true, window, cx),
+            EditorEvent::Open(id) => {
+                // Following a reference says where it came from (AP-EDT-35).
+                let from = source.read(cx).asset_name();
+                this.open_asset(*id, true, window, cx);
+                if let Some(opened) = this.editors.get(id)
+                    && opened.read(cx).asset_name() != from
+                {
+                    opened.update(cx, |e, cx| e.set_opened_from(Some(from), cx));
+                }
+            }
             EditorEvent::Run(command) => this.run(*command, window, cx),
             EditorEvent::OpenStock(target) => this.open_use(target, window, cx),
         });
@@ -310,6 +319,7 @@ impl Workbench {
                 | Command::AddProperty
                 | Command::UndoAllChanges
                 | Command::GoToParent
+                | Command::GoToReference
                 | Command::CopyName
         );
         if !editor_command {

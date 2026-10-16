@@ -357,6 +357,8 @@ pub enum Line {
     Vector(Vec<usize>),
     /// A section's grid of keys (AP-MTX-03), before its other rows.
     Matrix(usize),
+    /// A deffile button group (AP-EDT-14): an index into the editor's groups.
+    Buttons(usize),
 }
 
 /// What decides which lines show.
@@ -369,6 +371,8 @@ pub struct Filter<'a> {
     pub sticky: &'a HashSet<usize>,
     /// Sections shown as a list although they have a grid.
     pub as_list: &'a HashSet<usize>,
+    /// Each deffile button group's section and the property it sits above (`None`: at the section's end).
+    pub buttons: &'a [(usize, Option<usize>)],
 }
 
 /// The form's lines for `filter`: each section with a row to show, its heading, sub-section titles and rows, vectors
@@ -403,12 +407,21 @@ pub fn lines(
         }
         let mut subgroup = "";
         let mut k = 0;
+        // Button groups wait for the row they sit above (shown or not), then land right before the next row shown.
+        let mut pending: Vec<usize> = Vec::new();
+        let mut placed: HashSet<usize> = HashSet::new();
         while k < section.props.len() {
             let i = section.props[k];
             let def = &form.props[i].def;
             let run_end = vector_run(form, section, k);
             let run: Vec<usize> = section.props[k..run_end].to_vec();
             k = run_end;
+            for (g, (gs, anchor)) in filter.buttons.iter().enumerate() {
+                if *gs == s && anchor.is_some_and(|a| run.contains(&a)) {
+                    pending.push(g);
+                    placed.insert(g);
+                }
+            }
             if run.iter().all(|i| in_grid.contains(i)) || !run.iter().any(|&i| shows(i)) {
                 continue;
             }
@@ -418,11 +431,24 @@ pub fn lines(
                     body.push(Line::Subgroup(subgroup.to_owned()));
                 }
             }
+            body.extend(pending.drain(..).map(Line::Buttons));
             body.push(if run.len() > 1 {
                 Line::Vector(run.into_iter().filter(|&i| !states[i].hidden).collect())
             } else {
                 Line::Prop(i)
             });
+        }
+        // The ones left sit at the section's end.
+        body.extend(pending.drain(..).map(Line::Buttons));
+        for (g, (gs, _)) in filter.buttons.iter().enumerate() {
+            if *gs == s && !placed.contains(&g) {
+                body.push(Line::Buttons(g));
+            }
+        }
+        // Buttons show in the All view only, and under a filter only beside rows that match it.
+        let has_rows = body.iter().any(|l| !matches!(l, Line::Buttons(_)));
+        if filter.view != View::All || (!filter.query.is_empty() && !has_rows) {
+            body.retain(|l| !matches!(l, Line::Buttons(_)));
         }
         if !body.is_empty() {
             out.push(Line::Section(s));
