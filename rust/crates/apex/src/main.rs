@@ -1,5 +1,6 @@
 //! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
 
+mod commands;
 mod explorer;
 mod workbench;
 
@@ -11,6 +12,7 @@ fn main() {
     titanium::app::application().run(|cx: &mut App| {
         let theme = if titanium::theme::system_is_dark(cx) { ThemeId::Graphite } else { ThemeId::Light };
         titanium::init(theme, cx);
+        commands::bind(cx);
         titanium::app::set_app_mark(
             include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),
             include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),

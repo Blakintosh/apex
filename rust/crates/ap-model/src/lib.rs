@@ -14,3 +14,4 @@ pub mod chips;
 pub mod lines;
 pub mod query;
 pub mod validate;
+pub mod view;

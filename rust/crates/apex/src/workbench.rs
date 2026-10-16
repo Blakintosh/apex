@@ -101,7 +101,7 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let mut store = AssetStore::new(Arc::new(ap_files::sources::DiskBodies), self.enc);
+        let mut store = AssetStore::new(Arc::new(ap_files::sources::DiskBodies::default()), self.enc);
         store.add_gdts(loaded.gdts);
         store.resolve_types();
         let types = loaded.schemas.len();

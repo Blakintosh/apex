@@ -6,11 +6,12 @@
 
 use std::borrow::Cow;
 use std::fs::OpenOptions;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::Read as _;
 use std::ops::Range;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ap_gdt::encoding::GdtEncoding;
 use ap_gdt::index::index;
@@ -24,20 +25,53 @@ use crate::stamp::GdtStamp;
 /// Read sharing with everyone: never lock a GDT another tool has open.
 const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
 
-/// Bodies read from the files on disk, on demand.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DiskBodies;
+/// Bodies read from the files on disk, on demand. The last few files read are kept whole: records sit in file order,
+/// so a scan over every asset (a `prop:` search) reads each GDT once rather than opening it per asset.
+#[derive(Default)]
+pub struct DiskBodies {
+    recent: Mutex<Vec<(PathBuf, Arc<[u8]>)>>,
+}
+
+/// How many whole files `DiskBodies` keeps.
+const RECENT_FILES: usize = 8;
+
+impl DiskBodies {
+    /// Forgets a file's bytes (it changed on disk).
+    pub fn invalidate(&self, path: &Path) {
+        if let Ok(mut recent) = self.recent.lock() {
+            recent.retain(|(p, _)| p != path);
+        }
+    }
+
+    fn file(&self, path: &Path) -> Option<Arc<[u8]>> {
+        if let Ok(mut recent) = self.recent.lock()
+            && let Some(i) = recent.iter().position(|(p, _)| p == path)
+        {
+            let hit = recent.remove(i);
+            let bytes = hit.1.clone();
+            recent.push(hit);
+            return Some(bytes);
+        }
+        let mut file = OpenOptions::new().read(true).share_mode(SHARE_ALL).open(path).ok()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        let bytes: Arc<[u8]> = bytes.into();
+        if let Ok(mut recent) = self.recent.lock() {
+            if recent.len() >= RECENT_FILES {
+                recent.remove(0);
+            }
+            recent.push((path.to_path_buf(), bytes.clone()));
+        }
+        Some(bytes)
+    }
+}
 
 impl BodySource for DiskBodies {
     fn read(&self, path: &Path, range: Range<usize>) -> Option<Cow<'_, [u8]>> {
-        let mut file = OpenOptions::new().read(true).share_mode(SHARE_ALL).open(path).ok()?;
-        let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
-        let end = range.end.min(len);
+        let bytes = self.file(path)?;
+        let end = range.end.min(bytes.len());
         let start = range.start.min(end);
-        file.seek(SeekFrom::Start(start as u64)).ok()?;
-        let mut buf = vec![0; end - start];
-        file.read_exact(&mut buf).ok()?;
-        Some(Cow::Owned(buf))
+        Some(Cow::Owned(bytes[start..end].to_vec()))
     }
 }
 
