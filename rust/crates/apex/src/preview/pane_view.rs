@@ -205,7 +205,16 @@ impl Pane {
         } else if showing && !self.warnings.is_empty() {
             frame = frame.bottom_right(OverlayText::new(text::warnings(self.warnings.len())).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
         }
-        if self.loading_shown && !showing {
+        // 0.4.4's fallback chip: the render couldn't be drawn with the game's shaders (the reason is its tooltip).
+        if self.chip
+            && let Some(reason) = &self.fallback
+        {
+            frame = frame.bottom_left(OverlayText::new(super::data::FALLBACK_CHIP).tooltip("preview-fallback", reason.clone()));
+        }
+        if let Some(recovering) = &self.recovering {
+            // A lost device is being replaced (AP-RND-03).
+            frame = frame.center(OverlayText::new(recovering.clone()).fg(Fg::Muted));
+        } else if self.loading_shown && !showing {
             frame = frame.center(OverlayText::new(self.loading_text.clone()).fg(Fg::Muted));
         } else if !self.loading_shown
             && let Some(e) = &self.error

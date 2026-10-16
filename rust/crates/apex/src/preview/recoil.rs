@@ -194,7 +194,7 @@ impl Pane {
         cx.notify();
     }
 
-    fn clear_scene(&mut self, error: Option<String>, detail: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn clear_scene(&mut self, error: Option<String>, detail: Option<String>, cx: &mut Context<Self>) {
         self.end_loading();
         if let Some(v) = &self.view {
             v.handle.update(|r| {
@@ -288,6 +288,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         self.end_loading();
+        self.reported_reset();
         let Some(handle) = self.ensure_view(env, cx) else {
             return self.clear_scene(Some(recoil_plan::CANT_DRAW.into()), Some("3D preview unavailable".into()), cx);
         };

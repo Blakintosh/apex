@@ -91,6 +91,9 @@ impl Pane {
         if self.view.is_some() && self.caption.is_some() {
             frame = frame.top_left(self.lighting_chip());
         }
+        if let Some(recovering) = &self.recovering {
+            frame = frame.center(OverlayText::new(recovering.clone()).fg(Fg::Muted));
+        }
         if self.loading_shown {
             frame = frame.bottom_left(OverlayText::new(self.loading_text.clone()));
         }

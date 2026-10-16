@@ -23,7 +23,7 @@ use titanium::prelude::*;
 use viewport::{ViewportHandle, ViewportHost};
 
 use super::anim::{self, Anim};
-use super::data::{Loaded, snapshot};
+use super::data::{self, Loaded, Problem, snapshot};
 use super::subjects::Kind;
 use super::{Hub, text};
 use crate::document::Document;
@@ -77,6 +77,12 @@ pub struct Pane {
     pub(super) error: Option<String>,
     /// Why the renderer couldn't draw it (the fallback chip's tooltip).
     pub(super) fallback: Option<String>,
+    /// The fallback chip shows with it (AP-PREV-43): not for a stock model, which has no approximation to offer.
+    pub(super) chip: bool,
+    /// "recovering: <reason>" while the render thread replaces a lost device (AP-RND-03).
+    pub(super) recovering: Option<SharedString>,
+    /// The failure the viewport poll last acted on, so one problem is reported once.
+    reported: Option<String>,
     pub(super) view: Option<View>,
     pub(super) camera: OrbitCamera,
     framed: Framed,
@@ -243,6 +249,9 @@ impl Pane {
             loading_timer: None,
             error: None,
             fallback: None,
+            chip: false,
+            recovering: None,
+            reported: None,
             view: None,
             camera: OrbitCamera::default(),
             framed: Framed::Not,
@@ -472,7 +481,8 @@ impl Pane {
                 } else {
                     reason.clone()
                 };
-                self.fail(Failure { error, reason: Some(reason.clone()) }, cx);
+                let chip = !matches!(request, Request::Model { stock: true, .. });
+                self.fail(Failure { error, reason: Some(reason.clone()) }, chip, cx);
                 return;
             }
         };
@@ -501,7 +511,7 @@ impl Pane {
                     return;
                 }
                 match result {
-                    None => p.fail(Failure { error: text::FAILED.into(), reason: None }, cx),
+                    None => p.fail(Failure { error: text::FAILED.into(), reason: None }, false, cx),
                     Some(Done::Model(o, note)) => p.apply_model(o, note, &ready.env, cx),
                     Some(Done::Anim(o)) => p.apply_anim(*o, &ready.env, cx),
                 }
@@ -548,13 +558,58 @@ impl Pane {
         self.loading_timer = None;
     }
 
-    fn fail(&mut self, failure: Failure, cx: &mut Context<Self>) {
+    /// The preview can't be drawn. The C# drew an OpenGL approximation here; the port has none, so the chip says it is
+    /// approximate and the reason is its tooltip (and the message's).
+    fn fail(&mut self, failure: Failure, chip: bool, cx: &mut Context<Self>) {
         self.end_loading();
         self.clear_render();
-        // The C# drew an OpenGL approximation here; the port has none, so the reason goes in the message's tooltip.
+        let why = failure.reason.clone().unwrap_or_else(|| failure.error.clone());
+        self.log_event(&format!("fallback: {why}"));
+        self.chip = chip && failure.reason.is_some();
         self.fallback = failure.reason.filter(|r| *r != failure.error);
+        if self.chip && self.fallback.is_none() {
+            self.fallback = Some(failure.error.clone());
+        }
         self.error = Some(failure.error);
         cx.notify();
+    }
+
+    pub(super) fn reported_reset(&mut self) {
+        self.reported = None;
+    }
+
+    /// A prepare or fallback event in the stats log (AP-PREV-46); inert without `APEX_PREVIEW_STATS_LOG`.
+    fn log_event(&self, what: &str) {
+        ap_render::preview::stats_log::append(&format!("{} | {what}", self.name));
+    }
+
+    /// Acts on what the poll of the viewport found (AP-RND-03, AP-PREV-44): a lost device shows "recovering: ..." until
+    /// the new device is up; a failure falls this asset back, once.
+    pub(super) fn apply_problem(&mut self, problem: Option<Problem>, cx: &mut Context<Self>) {
+        match problem {
+            Some(Problem::Recovering(r)) => {
+                if self.recovering.as_deref() != Some(r.as_str()) {
+                    self.recovering = Some(r.into());
+                    cx.notify();
+                }
+            }
+            other => {
+                if self.recovering.take().is_some() {
+                    cx.notify();
+                }
+                let Some(Problem::Failed { message, reason }) = other else { return };
+                if self.reported.as_deref() == Some(message.as_str()) {
+                    return;
+                }
+                self.reported = Some(message.clone());
+                data::note_failure(&reason);
+                if self.kind == Kind::Weapon {
+                    self.clear_scene(Some(super::recoil_plan::CANT_DRAW.into()), Some(reason), cx);
+                } else {
+                    self.fail(Failure { error: message, reason: Some(reason) }, true, cx);
+                }
+            }
+        }
     }
 
     /// Drops what's drawn (the viewport stays, empty, so a reload keeps its camera).
@@ -594,23 +649,33 @@ impl Pane {
         let waker = handle.redraw_waker();
         handle.update(move |r| r.waker = Some(waker));
         self.view = Some(View { handle: handle.clone(), stats, env: env.clone() });
-        if ap_render::preview::stats_log::path().is_some() {
-            // Throttled to one update per 250 ms.
-            self.stats_poll = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(250)).await;
-                    if this.update(cx, |p, cx| p.poll_stats(cx)).is_err() {
-                        break;
-                    }
+        // The viewport's state (a lost device, a failed renderer or model, a late GPU time) is read at most once per
+        // 250 ms (AP-PREV-46).
+        self.stats_poll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                if this.update(cx, |p, cx| p.poll_stats(cx)).is_err() {
+                    break;
                 }
-            }));
-        }
+            }
+        }));
         Some(handle)
     }
 
     fn poll_stats(&mut self, cx: &mut Context<Self>) {
         let Some(v) = &self.view else { return };
         let stats = v.stats.lock().map(|s| s.clone()).unwrap_or_default();
+        let (view_error, host) = (v.handle.stats().error, ViewportHost::global(cx).map(|h| h.status()));
+        let problem = data::problem(
+            host.as_ref().and_then(|h| h.recovering.as_deref()),
+            host.as_ref().and_then(|h| h.error.as_deref()),
+            view_error.as_deref(),
+            stats.model_error.as_deref(),
+        );
+        self.apply_problem(problem, cx);
+        if ap_render::preview::stats_log::path().is_none() {
+            return;
+        }
         let light = self.shared.borrow().light;
         let line = ap_render::preview::stats_log::line(&stats, &format!("{light:?}"), self.warnings.len());
         if self.status_line.as_deref() != Some(line.as_str()) {
@@ -639,12 +704,15 @@ impl Pane {
     fn apply_model(&mut self, outcome: Outcome<ModelReady>, auto_lod_note: Option<String>, env: &Arc<Environment>, cx: &mut Context<Self>) {
         let ready = match outcome {
             Outcome::Cancelled => return,
-            Outcome::Failed(f) => return self.fail(f, cx),
+            Outcome::Failed(f) => return self.fail(f, true, cx),
             Outcome::Ready(r) => r,
         };
         self.end_loading();
         self.error = None;
         self.fallback = None;
+        self.chip = false;
+        self.reported = None;
+        self.log_event("prepared");
         let Some(handle) = self.ensure_view(env, cx) else {
             self.error = Some("3D preview unavailable".into());
             cx.notify();
@@ -684,11 +752,14 @@ impl Pane {
     fn apply_anim(&mut self, outcome: Outcome<AnimReady>, env: &Arc<Environment>, cx: &mut Context<Self>) {
         let ready = match outcome {
             Outcome::Cancelled => return,
-            Outcome::Failed(f) => return self.fail(f, cx),
+            Outcome::Failed(f) => return self.fail(f, true, cx),
             Outcome::Ready(r) => r,
         };
         self.end_loading();
         self.fallback = None;
+        self.chip = false;
+        self.reported = None;
+        self.log_event("prepared");
         let Some(handle) = self.ensure_view(env, cx) else {
             self.error = Some("3D preview unavailable".into());
             cx.notify();

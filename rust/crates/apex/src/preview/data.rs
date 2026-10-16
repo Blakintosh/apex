@@ -245,6 +245,6 @@ mod tests {
         assert!(flag.load(std::sync::atomic::Ordering::Relaxed));
         // The process-wide flag gates later loads (not set here: it would reach every other test in this binary).
         assert!(!interop_unavailable());
-        assert_eq!(gate(Err("BO3 install not available".into())), Err("BO3 install not available".into()));
+        assert_eq!(gate(Err("BO3 install not available".into())).err().as_deref(), Some("BO3 install not available"));
     }
 }
