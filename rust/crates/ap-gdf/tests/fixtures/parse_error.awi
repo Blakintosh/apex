@@ -1,0 +1,8 @@
+void GenerateUI( asset Asset )
+{
+	Asset.AddEntry_String( "kept", "" );
+}
+
+int Broken = ;
+
+void After( asset Asset ) { }

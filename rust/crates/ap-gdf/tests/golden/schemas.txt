@@ -1,0 +1,84 @@
+#apextest	4	2	apextest.gdf
+speed	Speed	General		Number	1	0	100	1	1		␀		␀	␀	␀	None		1	Plain		1		
+notes	Notes	General		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+#broken_runtime	2	2	broken_runtime.gdf
+first	First	General		Text	a	0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+second	Second	General		Text	b	0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+#crlf_bom	2	2	crlf_bom.gdf
+café	Café	Encoded		Text	crème	0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		first line\r\nsecond line
+pick	Pick	Encoded		Choice	b	0	0	1	0	ab	␀		␀	␀	␀	None		1	Plain		1		
+#fieldtest	11	16	fieldtest.gdf
+modelFile	Model File	Files		Text		0	0	1	0		␀		␀	␀	␀	Model	model_export/	1	Plain		1		
+flashEffect	Flash FX	Files		Text		0	0	1	0		␀		␀	␀	␀	Path	share/raw	1	Plain		1		
+collisionMap	Collision Map	Files		Text		0	0	1	0		␀		␀	␀	␀	Path	map_source/	1	Plain	Collision Map Files (*.map)	1		
+aiVsAiAccuracyGraph	AI Vs. AI Accuracy	Files		Text		0	0	1	0		␀		␀	␀	␀	None	share/raw/accuracy/aivsai/	1	FileList		1		
+gunModel	View Gun	Files		AssetRef		0	0	1	0		␀	xmodel	␀	␀	␀	None		1	Plain		1		
+attachViewModelTag1	View Model Tag	Files		Text		0	0	1	0		␀		␀	␀	␀	None		1	Bone		1	gunModel	
+startColor	Start Color	Colours		Text	1 1 1 1	0	0	1	0		␀		␀	␀	␀	None		1	Color		1		
+fogcolor	Fog color	Colours		Text	0 0 0 1	0	0	1	0		␀		␀	␀	␀	None		1	Color		0		
+offsetX	View Model Offset Position Forward	Vectors		Number	0	-10000	10000	1	0		␀		offsetX	View Model Offset Position	Forward	None		1	Plain		1		
+offsetY	View Model Offset Position Right	Vectors		Number	0	-10000	10000	1	0		␀		offsetX	View Model Offset Position	Right	None		1	Plain		1		
+offsetZ	View Model Offset Position Up	Vectors		Number	0	-10000	10000	1	0		␀		offsetX	View Model Offset Position	Up	None		1	Plain		1		
+anglePitch	View Model Offset Angles Pitch	Vectors		Number	0	-180	180	1	0		␀		anglePitch	View Model Offset Angles	Pitch	None		1	Plain		1		
+angleYaw	View Model Offset Angles Yaw	Vectors		Number	0	-180	180	1	0		␀		anglePitch	View Model Offset Angles	Yaw	None		1	Plain		1		
+angleRoll	View Model Offset Angles Roll	Vectors		Number	0	-180	180	1	0		␀		anglePitch	View Model Offset Angles	Roll	None		1	Plain		1		
+spreadA	Spread X	Vectors		Number	0	0	10	0.1	0		␀		spreadA	Spread	X	None		1	Plain		1		
+spreadB	Spread Y	Vectors		Number	0	0	10	0.1	0		␀		spreadA	Spread	Y	None		1	Plain		1		
+#gridtest	17	17	gridtest.gdf
+zombieHead	Zombie Head	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+zombieHeadFatal	Zombie Head Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+zombieBody	Zombie Body	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+zombieBodyFatal	Zombie Body Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+fleshHead	Flesh Head	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+fleshHeadFatal	Flesh Head Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+fleshBody	Flesh Body	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+fleshBodyFatal	Flesh Body Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorLightHead	Armor Light Head	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorLightHeadFatal	Armor Light Head Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorLightBody	Armor Light Body	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorLightBodyFatal	Armor Light Body Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorHeavyHead	Armor Heavy Head	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorHeavyHeadFatal	Armor Heavy Head Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorHeavyBody	Armor Heavy Body	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+armorHeavyBodyFatal	Armor Heavy Body Fatal	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+notes	Notes	Impacts		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+#linetest	5	5	linetest.gdf
+gunModel	View Gun	Lists		AssetRef		0	0	1	0		␀	xmodel	␀	␀	␀	None		1	Plain		1		
+hideTags	Hide Tags	Lists		Text		0	0	1	0		␀		␀	␀	␀	None		1	Lines		1	gunModelworldModelattachViewModel1attachWorldModel1	name of tags to hide on this model.  one per line
+materials	Materials	Lists		Text		0	0	1	0		␀		␀	␀	␀	None		1	Lines		1		
+skinOverride	Skin Override	Lists		Text		0	0	1	0		␀		␀	␀	␀	None		1	Lines		1		
+comments	Comments	Lists		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+#parse_error	1	1	parse_error.gdf
+kept	Kept	General		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+#showcase	28	28	showcase.gdf
+fireTime	Fire Time	Main	Basics	Number	0.1	0	1	0.01	0		␀		␀	␀	␀	None		1	Plain		1		
+spread	Spread	Main	Basics	Number	2	0	0	0.1	0		␀		␀	␀	␀	None		1	Plain		1		
+bigRange	Big Range	Main	Basics	Number	5	0	5000	2.5	0		␀		␀	␀	␀	None		1	Plain		1		
+count	Count	Main	Basics	Number	3	0	10	1	1		␀		␀	␀	␀	None		1	Plain		1		
+enabled	Enabled	Main	Basics	Toggle	1	0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+blendMode	Blend Mode	Main	Basics	Choice	add	0	0	1	0	ReplaceaddscreenMultiply	ReplaceAddScreen BlendMultiply		␀	␀	␀	None		1	Plain		1		
+surfaceType	Surface Type	Main	Basics	Choice		0	0	1	0	concrete<error>dirt	␀		␀	␀	␀	None		1	Plain		1		
+generated	Generated	Main	Basics	Choice		0	0	1	0	opt0opt1opt2	␀		␀	␀	␀	None		1	Plain		1		
+fx	Fx	Main	Basics	AssetRef		0	0	1	0		␀	fx	␀	␀	␀	None		1	Plain		1		
+anim	Anim	Files		Text		0	0	1	0		␀		␀	␀	␀	Anim	xanim_export/	1	Plain		1		
+anim2	Anim 2	Files		Text		0	0	1	0		␀		␀	␀	␀	Anim		1	Plain	Xanim files (*.XANIM_EXPORT)	1		
+model	Model	Files		Text		0	0	1	0		␀		␀	␀	␀	Model	model_export/	1	Plain		1		
+image	Image	Files		Text		0	0	1	0		␀		␀	␀	␀	Texture	texture_assets/	1	Plain		1		
+hideTags	Hide Tags	Files		Text		0	0	1	0		␀		␀	␀	␀	None		1	Lines		1	gunModelworldModelattachViewModel1attachWorldModel1	
+Comments	Comments	Files		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+tag	Tag	Files		Text		0	0	1	0		␀		␀	␀	␀	None		1	Bone		1	gunModelworldModel	
+flare	Flare	Files		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+colorR	Color R X	Vectors		Number	1	0	0	0.1	0		␀		colorR	Color R	X	None		1	Plain		1		
+colorG	Color G Y	Vectors		Number	0.5	0	0	0.1	0		␀		colorR	Color R	Y	None		1	Plain		1		
+colorB	Color B Z	Vectors		Number	0.25	0	0	0.1	0		␀		colorR	Color R	Z	None		1	Plain		1		
+colorA	Color A W	Vectors		Number	0	0	0	0.1	0		␀		colorR	Color R	W	None		1	Plain		1		
+uvX	Uv X U	Vectors		Number	1	-1	1	0.01	0		␀		uvX	Uv X	U	None		1	Plain		1		
+extra1	Extra 1	Vectors		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+extra2	Extra 2	Vectors		Text		0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+counter	Counter	Vectors		Number	2	0	0	1	1		␀		␀	␀	␀	None		1	Plain		1		
+advancedValue	Advanced value	Advanced		Number	1	0	0	0.1	0		␀		␀	␀	␀	None		1	Plain		1		
+hidden	Hidden	Late		Text	x	0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+assetName	Asset Name	Late		Text	default	0	0	1	0		␀		␀	␀	␀	None		1	Plain		1		
+!broken_runtime: runtime error in GenerateUI: length ('-1') must be a non-negative value. (Parameter 'length')\r\nActual value was -1.
+!nogen: no GenerateUI
+!parse error in parse_error.awi: Unexpected token ';' (line 6)

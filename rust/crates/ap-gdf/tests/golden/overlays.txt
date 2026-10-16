@@ -1,0 +1,361 @@
+@apextest	empty	ok
+r	notes	1	1	␀	␀
+r	speed	1	1	␀	␀
+q	
+l	notes	General	Notes	2	0	
+l	speed	General	Speed	0	0	
+b	resetButtons	Reset	␀	General	notes	notes	1	1	To 5void AskReset( asset Asset, const string& param )5Sayvoid SayValue( asset Asset, const string& param )
+b	moreButtons	More	␀	General	␀	␀	1	1	Clear notesvoid ClearNotes( asset Asset, const string& param )Speed to defaultvoid ResetSpeed( asset Asset, const string& param )1Speed to 9void ResetSpeed( asset Asset, const string& param )9Spinvoid Spin( asset Asset, const string& param )Nagvoid Nag( asset Asset, const string& param )Hugevoid Huge( asset Asset, const string& param )Recursevoid Recurse( asset Asset, const string& param )
+u	moreButtons	
+u	resetButtons	
+s	
+a	speedGeneralSpeednotesGeneralNotes
+@apextest	flipped	ok
+r	notes	1	1	␀	␀
+r	speed	1	1	␀	␀
+q	
+l	notes	General	Notes	2	0	
+l	speed	General	Speed	0	0	
+b	resetButtons	Reset	␀	General	notes	notes	1	1	To 5void AskReset( asset Asset, const string& param )5Sayvoid SayValue( asset Asset, const string& param )
+b	moreButtons	More	␀	General	␀	␀	1	1	Clear notesvoid ClearNotes( asset Asset, const string& param )Speed to defaultvoid ResetSpeed( asset Asset, const string& param )1Speed to 9void ResetSpeed( asset Asset, const string& param )9Spinvoid Spin( asset Asset, const string& param )Nagvoid Nag( asset Asset, const string& param )Hugevoid Huge( asset Asset, const string& param )Recursevoid Recurse( asset Asset, const string& param )
+u	moreButtons	
+u	resetButtons	
+s	
+a	speedGeneralSpeednotesGeneralNotes
+@broken_runtime	empty	null
+@broken_runtime	flipped	null
+@crlf_bom	empty	ok
+r	café	1	1	␀	␀
+r	pick	1	1	ab	␀
+q	
+l	café	Encoded	␀	0	0	
+l	pick	Encoded	␀	1	0	
+s	
+a	caféEncodedCafépickEncodedPick
+@crlf_bom	flipped	ok
+r	café	1	1	␀	␀
+r	pick	1	1	ab	␀
+q	
+l	café	Encoded	␀	0	0	
+l	pick	Encoded	␀	1	0	
+s	
+a	caféEncodedCafépickEncodedPick
+@fieldtest	empty	ok
+r	aiVsAiAccuracyGraph	1	1	␀	␀
+r	anglePitch	1	1	␀	␀
+r	angleRoll	1	1	␀	␀
+r	angleYaw	1	1	␀	␀
+r	attachViewModelTag1	1	1	␀	␀
+r	collisionMap	1	1	␀	␀
+r	flashEffect	1	1	␀	␀
+r	fogcolor	1	1	␀	␀
+r	gunModel	1	1	␀	␀
+r	modelFile	1	1	␀	␀
+r	offsetX	1	1	␀	␀
+r	offsetY	1	1	␀	␀
+r	offsetZ	1	1	␀	␀
+r	spreadA	1	1	␀	␀
+r	spreadB	1	1	␀	␀
+r	startColor	1	1	␀	␀
+q	
+l	aiVsAiAccuracyGraph	Files	AI Vs. AI Accuracy	3	0	
+l	anglePitch	Vectors	␀	8589934601	0	
+l	angleRoll	Vectors	␀	8589934601	0	
+l	angleYaw	Vectors	␀	8589934601	0	
+l	attachViewModelTag1	Files	View Model Tag	5	0	
+l	collisionMap	Files	Collision Map	2	0	
+l	flashEffect	Files	Flash FX	1	0	
+l	fogcolor	Colours	Fog color	4294967303	0	
+l	gunModel	Files	View Gun	4	0	
+l	modelFile	Files	Model File	0	0	
+l	offsetX	Vectors	␀	8589934600	0	
+l	offsetY	Vectors	␀	8589934600	0	
+l	offsetZ	Vectors	␀	8589934600	0	
+l	spreadA	Vectors	␀	8589934602	0	
+l	spreadB	Vectors	␀	8589934602	0	
+l	startColor	Colours	Start Color	4294967302	0	
+s	
+a	modelFileFilesModel FileflashEffectFilesFlash FXcollisionMapFilesCollision MapaiVsAiAccuracyGraphFilesAI Vs. AI AccuracygunModelFilesView GunattachViewModelTag1FilesView Model TagstartColorColoursStart ColorfogcolorColoursFog coloroffsetXVectorsView Model Offset Position ForwardoffsetYVectorsView Model Offset Position RightoffsetZVectorsView Model Offset Position UpanglePitchVectorsView Model Offset Angles PitchangleYawVectorsView Model Offset Angles YawangleRollVectorsView Model Offset Angles RollspreadAVectorsSpread XspreadBVectorsSpread Y
+@fieldtest	flipped	ok
+r	aiVsAiAccuracyGraph	1	1	␀	␀
+r	anglePitch	1	1	␀	␀
+r	angleRoll	1	1	␀	␀
+r	angleYaw	1	1	␀	␀
+r	attachViewModelTag1	1	1	␀	␀
+r	collisionMap	1	1	␀	␀
+r	flashEffect	1	1	␀	␀
+r	fogcolor	1	1	␀	␀
+r	gunModel	1	1	␀	␀
+r	modelFile	1	1	␀	␀
+r	offsetX	1	1	␀	␀
+r	offsetY	1	1	␀	␀
+r	offsetZ	1	1	␀	␀
+r	spreadA	1	1	␀	␀
+r	spreadB	1	1	␀	␀
+r	startColor	1	1	␀	␀
+q	
+l	aiVsAiAccuracyGraph	Files	AI Vs. AI Accuracy	3	0	
+l	anglePitch	Vectors	␀	8589934601	0	
+l	angleRoll	Vectors	␀	8589934601	0	
+l	angleYaw	Vectors	␀	8589934601	0	
+l	attachViewModelTag1	Files	View Model Tag	5	0	
+l	collisionMap	Files	Collision Map	2	0	
+l	flashEffect	Files	Flash FX	1	0	
+l	fogcolor	Colours	Fog color	4294967303	0	
+l	gunModel	Files	View Gun	4	0	
+l	modelFile	Files	Model File	0	0	
+l	offsetX	Vectors	␀	8589934600	0	
+l	offsetY	Vectors	␀	8589934600	0	
+l	offsetZ	Vectors	␀	8589934600	0	
+l	spreadA	Vectors	␀	8589934602	0	
+l	spreadB	Vectors	␀	8589934602	0	
+l	startColor	Colours	Start Color	4294967302	0	
+s	
+a	modelFileFilesModel FileflashEffectFilesFlash FXcollisionMapFilesCollision MapaiVsAiAccuracyGraphFilesAI Vs. AI AccuracygunModelFilesView GunattachViewModelTag1FilesView Model TagstartColorColoursStart ColorfogcolorColoursFog coloroffsetXVectorsView Model Offset Position ForwardoffsetYVectorsView Model Offset Position RightoffsetZVectorsView Model Offset Position UpanglePitchVectorsView Model Offset Angles PitchangleYawVectorsView Model Offset Angles YawangleRollVectorsView Model Offset Angles RollspreadAVectorsSpread XspreadBVectorsSpread Y
+@gridtest	empty	ok
+r	armorHeavyBody	1	1	␀	␀
+r	armorHeavyBodyFatal	1	1	␀	␀
+r	armorHeavyHead	1	1	␀	␀
+r	armorHeavyHeadFatal	1	1	␀	␀
+r	armorLightBody	1	1	␀	␀
+r	armorLightBodyFatal	1	1	␀	␀
+r	armorLightHead	1	1	␀	␀
+r	armorLightHeadFatal	1	1	␀	␀
+r	fleshBody	1	1	␀	␀
+r	fleshBodyFatal	1	1	␀	␀
+r	fleshHead	1	1	␀	␀
+r	fleshHeadFatal	1	1	␀	␀
+r	notes	1	1	␀	␀
+r	zombieBody	1	1	␀	␀
+r	zombieBodyFatal	1	1	␀	␀
+r	zombieHead	1	1	␀	␀
+r	zombieHeadFatal	1	1	␀	␀
+q	
+l	armorHeavyBody	Impacts	Armor Heavy Body	14	0	
+l	armorHeavyBodyFatal	Impacts	Armor Heavy Body Fatal	15	0	
+l	armorHeavyHead	Impacts	Armor Heavy Head	12	0	
+l	armorHeavyHeadFatal	Impacts	Armor Heavy Head Fatal	13	0	
+l	armorLightBody	Impacts	Armor Light Body	10	0	
+l	armorLightBodyFatal	Impacts	Armor Light Body Fatal	11	0	
+l	armorLightHead	Impacts	Armor Light Head	8	0	
+l	armorLightHeadFatal	Impacts	Armor Light Head Fatal	9	0	
+l	fleshBody	Impacts	Flesh Body	6	0	
+l	fleshBodyFatal	Impacts	Flesh Body Fatal	7	0	
+l	fleshHead	Impacts	Flesh Head	4	0	
+l	fleshHeadFatal	Impacts	Flesh Head Fatal	5	0	
+l	notes	Impacts	Notes	16	0	
+l	zombieBody	Impacts	Zombie Body	2	0	
+l	zombieBodyFatal	Impacts	Zombie Body Fatal	3	0	
+l	zombieHead	Impacts	Zombie Head	0	0	
+l	zombieHeadFatal	Impacts	Zombie Head Fatal	1	0	
+s	
+a	zombieHeadImpactsZombie HeadzombieHeadFatalImpactsZombie Head FatalzombieBodyImpactsZombie BodyzombieBodyFatalImpactsZombie Body FatalfleshHeadImpactsFlesh HeadfleshHeadFatalImpactsFlesh Head FatalfleshBodyImpactsFlesh BodyfleshBodyFatalImpactsFlesh Body FatalarmorLightHeadImpactsArmor Light HeadarmorLightHeadFatalImpactsArmor Light Head FatalarmorLightBodyImpactsArmor Light BodyarmorLightBodyFatalImpactsArmor Light Body FatalarmorHeavyHeadImpactsArmor Heavy HeadarmorHeavyHeadFatalImpactsArmor Heavy Head FatalarmorHeavyBodyImpactsArmor Heavy BodyarmorHeavyBodyFatalImpactsArmor Heavy Body FatalnotesImpactsNotes
+@gridtest	flipped	ok
+r	armorHeavyBody	1	1	␀	␀
+r	armorHeavyBodyFatal	1	1	␀	␀
+r	armorHeavyHead	1	1	␀	␀
+r	armorHeavyHeadFatal	1	1	␀	␀
+r	armorLightBody	1	1	␀	␀
+r	armorLightBodyFatal	1	1	␀	␀
+r	armorLightHead	1	1	␀	␀
+r	armorLightHeadFatal	1	1	␀	␀
+r	fleshBody	1	1	␀	␀
+r	fleshBodyFatal	1	1	␀	␀
+r	fleshHead	1	1	␀	␀
+r	fleshHeadFatal	1	1	␀	␀
+r	notes	1	1	␀	␀
+r	zombieBody	1	1	␀	␀
+r	zombieBodyFatal	1	1	␀	␀
+r	zombieHead	1	1	␀	␀
+r	zombieHeadFatal	1	1	␀	␀
+q	
+l	armorHeavyBody	Impacts	Armor Heavy Body	14	0	
+l	armorHeavyBodyFatal	Impacts	Armor Heavy Body Fatal	15	0	
+l	armorHeavyHead	Impacts	Armor Heavy Head	12	0	
+l	armorHeavyHeadFatal	Impacts	Armor Heavy Head Fatal	13	0	
+l	armorLightBody	Impacts	Armor Light Body	10	0	
+l	armorLightBodyFatal	Impacts	Armor Light Body Fatal	11	0	
+l	armorLightHead	Impacts	Armor Light Head	8	0	
+l	armorLightHeadFatal	Impacts	Armor Light Head Fatal	9	0	
+l	fleshBody	Impacts	Flesh Body	6	0	
+l	fleshBodyFatal	Impacts	Flesh Body Fatal	7	0	
+l	fleshHead	Impacts	Flesh Head	4	0	
+l	fleshHeadFatal	Impacts	Flesh Head Fatal	5	0	
+l	notes	Impacts	Notes	16	0	
+l	zombieBody	Impacts	Zombie Body	2	0	
+l	zombieBodyFatal	Impacts	Zombie Body Fatal	3	0	
+l	zombieHead	Impacts	Zombie Head	0	0	
+l	zombieHeadFatal	Impacts	Zombie Head Fatal	1	0	
+s	
+a	zombieHeadImpactsZombie HeadzombieHeadFatalImpactsZombie Head FatalzombieBodyImpactsZombie BodyzombieBodyFatalImpactsZombie Body FatalfleshHeadImpactsFlesh HeadfleshHeadFatalImpactsFlesh Head FatalfleshBodyImpactsFlesh BodyfleshBodyFatalImpactsFlesh Body FatalarmorLightHeadImpactsArmor Light HeadarmorLightHeadFatalImpactsArmor Light Head FatalarmorLightBodyImpactsArmor Light BodyarmorLightBodyFatalImpactsArmor Light Body FatalarmorHeavyHeadImpactsArmor Heavy HeadarmorHeavyHeadFatalImpactsArmor Heavy Head FatalarmorHeavyBodyImpactsArmor Heavy BodyarmorHeavyBodyFatalImpactsArmor Heavy Body FatalnotesImpactsNotes
+@linetest	empty	ok
+r	comments	1	1	␀	␀
+r	gunModel	1	1	␀	␀
+r	hideTags	1	1	␀	␀
+r	materials	1	1	␀	␀
+r	skinOverride	1	1	␀	␀
+q	
+l	comments	Lists	Comments	4	0	
+l	gunModel	Lists	View Gun	0	0	
+l	hideTags	Lists	Hide Tags	1	0	
+l	materials	Lists	Materials	2	0	
+l	skinOverride	Lists	Skin Override	3	0	
+s	
+a	gunModelListsView GunhideTagsListsHide TagsmaterialsListsMaterialsskinOverrideListsSkin OverridecommentsListsComments
+@linetest	flipped	ok
+r	comments	1	1	␀	␀
+r	gunModel	1	1	␀	␀
+r	hideTags	1	1	␀	␀
+r	materials	1	1	␀	␀
+r	skinOverride	1	1	␀	␀
+q	
+l	comments	Lists	Comments	4	0	
+l	gunModel	Lists	View Gun	0	0	
+l	hideTags	Lists	Hide Tags	1	0	
+l	materials	Lists	Materials	2	0	
+l	skinOverride	Lists	Skin Override	3	0	
+s	
+a	gunModelListsView GunhideTagsListsHide TagsmaterialsListsMaterialsskinOverrideListsSkin OverridecommentsListsComments
+@parse_error	empty	ok
+r	kept	1	1	␀	␀
+q	
+l	kept	General	␀	0	0	
+s	
+a	keptGeneralKept
+@parse_error	flipped	ok
+r	kept	1	1	␀	␀
+q	
+l	kept	General	␀	0	0	
+s	
+a	keptGeneralKept
+@showcase	empty	ok
+r	Comments	1	1	␀	␀
+r	advancedValue	1	1	␀	␀
+r	anim	1	1	␀	␀
+r	anim2	1	1	␀	␀
+r	assetName	1	1	␀	␀
+r	bigRange	1	1	␀	␀
+r	blendMode	1	1	ReplaceaddscreenMultiply	ReplaceAddScreen BlendMultiply
+r	colorA	1	1	␀	␀
+r	colorB	1	1	␀	␀
+r	colorG	1	1	␀	␀
+r	colorR	1	1	␀	␀
+r	count	1	1	␀	␀
+r	counter	1	1	␀	␀
+r	enabled	1	1	␀	␀
+r	extra1	1	1	␀	␀
+r	extra2	1	1	␀	␀
+r	fireTime	1	1	␀	␀
+r	flare	1	1	␀	␀
+r	fx	1	1	␀	␀
+r	generated	1	1	opt0opt1opt2	␀
+r	hidden	1	1	␀	␀
+r	hideTags	1	1	␀	␀
+r	image	1	1	␀	␀
+r	model	1	1	␀	␀
+r	notSaved	0	1	␀	␀
+r	spread	1	1	␀	␀
+r	surfaceType	1	1	<error>concrete<error>dirt	␀
+r	tag	1	1	␀	␀
+r	uvX	1	1	␀	␀
+q	enabledspread
+l	Comments	Files	␀	4294967314	0	
+l	advancedValue	Advanced	Advanced value	12884901914	0	
+l	anim	Files	␀	4294967309	0	
+l	anim2	Files	␀	4294967310	0	
+l	assetName	Late	␀	17179869211	0	
+l	bigRange	Main	␀	3	0	Basics
+l	blendMode	Main	␀	6	0	Basics
+l	colorA	Vectors	␀	8589934613	0	
+l	colorB	Vectors	␀	8589934613	0	
+l	colorG	Vectors	␀	8589934613	0	
+l	colorR	Vectors	␀	8589934613	0	
+l	count	Main	Count	4	0	Basics
+l	counter	Vectors	␀	8589934617	0	
+l	enabled	Main	Enabled	5	0	Basics
+l	extra1	Vectors	Extra 1	8589934615	0	
+l	extra2	Vectors	Extra 2	8589934616	0	
+l	fireTime	Main	␀	1	0	Basics
+l	flare	Files	␀	4294967316	0	
+l	fx	Main	␀	9	0	Basics
+l	generated	Main	␀	8	0	Basics
+l	hidden	Late	␀	17179869194	1	
+l	hideTags	Files	␀	4294967313	0	
+l	image	Files	␀	4294967312	0	
+l	model	Files	␀	4294967311	0	
+l	notSaved	Main	␀	11	0	Basics
+l	spread	Main	␀	2	0	Basics
+l	surfaceType	Main	␀	7	0	Basics
+l	tag	Files	␀	4294967315	0	
+l	uvX	Vectors	␀	8589934614	0	
+b	tools		␀	Main	␀	anim	1	1	Govoid Go( asset Asset, const string& p )
+u	intro	Read me
+u	notSaved	x
+u	tools	
+s	
+a	fireTimeMainFire TimespreadMainSpreadbigRangeMainBig RangecountMainCountenabledMainEnabledblendModeMainBlend ModesurfaceTypeMainSurface TypegeneratedMainGeneratedfxMainFxanimFilesAnimanim2FilesAnim 2modelFilesModelimageFilesImagehideTagsFilesHide TagsCommentsFilesCommentstagFilesTagflareFilesFlarecolorRVectorsColor R XcolorGVectorsColor G YcolorBVectorsColor B ZcolorAVectorsColor A WuvXVectorsUv X Uextra1VectorsExtra 1extra2VectorsExtra 2counterVectorsCounteradvancedValueAdvancedAdvanced valuehiddenLateHiddenassetNameLateAsset Name
+@showcase	flipped	ok
+r	Comments	1	1	␀	␀
+r	advancedValue	0	1	␀	␀
+r	anim	1	1	␀	␀
+r	anim2	1	1	␀	␀
+r	assetName	1	1	␀	␀
+r	bigRange	1	1	␀	␀
+r	blendMode	1	1	ReplaceaddscreenMultiply	ReplaceAddScreen BlendMultiply
+r	colorA	1	1	␀	␀
+r	colorB	1	1	␀	␀
+r	colorG	1	1	␀	␀
+r	colorR	1	1	␀	␀
+r	count	1	1	␀	␀
+r	counter	1	1	␀	␀
+r	enabled	1	1	␀	␀
+r	extra1	1	1	␀	␀
+r	extra2	1	1	␀	␀
+r	fireTime	1	1	␀	␀
+r	flare	1	1	␀	␀
+r	fx	1	1	␀	␀
+r	generated	1	1	opt0opt1opt2	␀
+r	hidden	1	1	␀	␀
+r	hideTags	1	1	␀	␀
+r	image	1	1	␀	␀
+r	model	1	1	␀	␀
+r	notSaved	0	1	␀	␀
+r	spread	1	0	␀	␀
+r	surfaceType	1	1	<error>concrete<error>dirt	␀
+r	tag	1	1	␀	␀
+r	uvX	1	1	␀	␀
+q	enabledspread
+l	Comments	Files	␀	4294967314	0	
+l	anim	Files	␀	4294967309	0	
+l	anim2	Files	␀	4294967310	0	
+l	assetName	Late	␀	12884901914	0	
+l	bigRange	Main	␀	3	0	Basics
+l	blendMode	Main	␀	6	0	Basics
+l	colorA	Vectors	␀	8589934613	0	
+l	colorB	Vectors	␀	8589934613	0	
+l	colorG	Vectors	␀	8589934613	0	
+l	colorR	Vectors	␀	8589934613	0	
+l	count	Main	Count	4	0	Basics
+l	counter	Vectors	␀	8589934617	0	
+l	enabled	Main	Enabled	5	0	Basics
+l	extra1	Vectors	Extra 1	8589934615	0	
+l	extra2	Vectors	Extra 2	8589934616	0	
+l	fireTime	Main	␀	1	0	Basics
+l	flare	Files	␀	4294967316	0	
+l	fx	Main	␀	9	0	Basics
+l	generated	Main	␀	8	0	Basics
+l	hidden	Late	␀	12884901898	1	
+l	hideTags	Files	␀	4294967313	0	
+l	image	Files	␀	4294967312	0	
+l	model	Files	␀	4294967311	0	
+l	notSaved	Main	␀	11	0	Basics
+l	spread	Main	␀	2	0	Basics
+l	surfaceType	Main	␀	7	0	Basics
+l	tag	Files	␀	4294967315	0	
+l	uvX	Vectors	␀	8589934614	0	
+b	tools		␀	Main	␀	anim	1	1	Govoid Go( asset Asset, const string& p )
+u	intro	Read me
+u	notSaved	x
+u	tools	
+s	
+a	fireTimeMainFire TimespreadMainSpreadbigRangeMainBig RangecountMainCountenabledMainEnabledblendModeMainBlend ModesurfaceTypeMainSurface TypegeneratedMainGeneratedfxMainFxanimFilesAnimanim2FilesAnim 2modelFilesModelimageFilesImagehideTagsFilesHide TagsCommentsFilesCommentstagFilesTagflareFilesFlarecolorRVectorsColor R XcolorGVectorsColor G YcolorBVectorsColor B ZcolorAVectorsColor A WuvXVectorsUv X Uextra1VectorsExtra 1extra2VectorsExtra 2counterVectorsCounterhiddenLateHiddenassetNameLateAsset NameadvancedValueAdvancedAdvanced value

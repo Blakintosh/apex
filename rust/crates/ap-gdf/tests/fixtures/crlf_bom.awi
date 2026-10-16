@@ -1,0 +1,7 @@
+﻿void GenerateUI( asset Asset )
+{
+	Asset.BeginCategory( "Encoded" );
+	Asset.AddEntry_String( "café", "crème" ).SetToolTip( """first line
+second line""" );
+	Asset.AddEntry_Combo( "pick", "a|b" ).SetDefaultValue( "b" );
+}

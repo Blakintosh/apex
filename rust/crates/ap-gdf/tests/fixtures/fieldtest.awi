@@ -1,0 +1,23 @@
+void GenerateUI( asset Asset )
+{
+	Asset.BeginCategory( "Files" );
+	{
+		Asset.AddEntry_XModel( "modelFile", "" ).SetTitle( "Model File" ).SetRelativePath( "model_export/" );
+		Asset.AddEntry_Path( "flashEffect", "" ).SetTitle( "Flash FX" ).SetRelativePath( "share/raw" );
+		Asset.AddEntry_Path( "collisionMap", "" ).SetTitle( "Collision Map" ).SetRelativePath( "map_source/" ).SetFileFilter( "Collision Map Files (*.map)" );
+		Asset.AddEntry_FileCombo( "aiVsAiAccuracyGraph", "share/raw/accuracy/aivsai/", "" ).SetTitle( "AI Vs. AI Accuracy" );
+		Asset.AddEntry_AssetCombo( "gunModel", "xmodel" ).SetTitle( "View Gun" );
+		Asset.AddEntry_BoneCombo( "attachViewModelTag1", "gunModel" ).SetHints( "NOWARNINGS" ).SetTitle( "View Model Tag" );
+	}
+	Asset.BeginCategory( "Colours" );
+	{
+		Asset.AddEntry_Color( "startColor", 1, 1, 1, 1 ).SetTitle( "Start Color" ).SetShowAlpha( true );
+		Asset.AddEntry_Color( "fogcolor", 0, 0, 0, 1.0 ).SetTitle( "Fog color" ).SetShowAlpha( false );
+	}
+	Asset.BeginCategory( "Vectors" );
+	{
+		Asset.AddEntry_Vector3( "offsetX", "offsetY", "offsetZ", 0, 0, 0, -10000, 10000 ).SetTitle( "View Model Offset Position" ).SetLabels( "Forward", "Right", "Up", "" );
+		Asset.AddEntry_Vector3( "anglePitch", "angleYaw", "angleRoll", 0, 0, 0, -180, 180 ).SetTitle( "View Model Offset Angles" ).SetLabels( "Pitch  ", "Yaw", "Roll", "" );
+		Asset.AddEntry_Vector2( "spreadA", "spreadB", 0, 0, 0, 10 ).SetTitle( "Spread" );
+	}
+}

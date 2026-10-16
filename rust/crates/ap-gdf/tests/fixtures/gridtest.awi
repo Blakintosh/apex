@@ -1,0 +1,14 @@
+void GenerateUI( asset Asset )
+{
+	Asset.BeginCategory( "Impacts" );
+	{
+		array<string> Surfaces = { "Zombie", "Flesh", "Armor Light", "Armor Heavy" };
+		array<string> Keys = { "zombie", "flesh", "armorLight", "armorHeavy" };
+		array<string> Hits = { "Head", "Head Fatal", "Body", "Body Fatal" };
+		array<string> HitKeys = { "Head", "HeadFatal", "Body", "BodyFatal" };
+		for (int s = 0; s < 4; s++)
+			for (int h = 0; h < 4; h++)
+				Asset.AddEntry_String( Keys[s] + HitKeys[h], "" ).SetTitle( Surfaces[s] + " " + Hits[h] );
+		Asset.AddEntry_String( "notes", "" ).SetTitle( "Notes" );
+	}
+}

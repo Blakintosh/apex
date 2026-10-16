@@ -1,0 +1,4 @@
+void Helper( asset Asset )
+{
+	Asset.AddEntry_String( "never", "" );
+}

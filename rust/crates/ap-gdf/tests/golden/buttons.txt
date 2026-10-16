@@ -1,0 +1,10 @@
+B	apextest	resetButtons	To 5	␀	speed=5			␀	YESNO:Reset the speed to 5?
+B	apextest	resetButtons	Say	␀			speed	␀	OK:Speed is 1.
+B	apextest	moreButtons	Clear notes	␀		notes		␀	
+B	apextest	moreButtons	Speed to default	␀	speed=1	speed		␀	
+B	apextest	moreButtons	Speed to 9	␀	speed=9	speed		␀	
+B	apextest	moreButtons	Spin	␀	speed=50			␀	
+B	apextest	moreButtons	Nag	␀	speed=60			␀	OK:Nag 0.OK:Nag 1.OK:Nag 2.OK:Nag 3.OK:Nag 4.OK:Nag 5.OK:Nag 6.OK:Nag 7.OK:Nag 8.OK:Nag 9.OK:Nag 10.OK:Nag 11.OK:Nag 12.OK:Nag 13.OK:Nag 14.OK:Nag 15.OK:Nag 16.OK:Nag 17.OK:Nag 18.OK:Nag 19.OK:Nag 20.OK:Nag 21.OK:Nag 22.OK:Nag 23.OK:Nag 24.OK:Nag 25.OK:Nag 26.OK:Nag 27.OK:Nag 28.OK:Nag 29.OK:Nag 30.OK:Nag 31.OK:Nag 32.OK:Nag 33.OK:Nag 34.OK:Nag 35.OK:Nag 36.OK:Nag 37.OK:Nag 38.OK:Nag 39.OK:Nag 40.OK:Nag 41.OK:Nag 42.OK:Nag 43.OK:Nag 44.OK:Nag 45.OK:Nag 46.OK:Nag 47.OK:Nag 48.OK:Nag 49.OK:Nag 50.OK:Nag 51.OK:Nag 52.OK:Nag 53.OK:Nag 54.OK:Nag 55.OK:Nag 56.OK:Nag 57.OK:Nag 58.OK:Nag 59.OK:Nag 60.OK:Nag 61.OK:Nag 62.OK:Nag 63.OK:Nag 64.OK:Nag 65.OK:Nag 66.OK:Nag 67.OK:Nag 68.OK:Nag 69.OK:Nag 70.OK:Nag 71.OK:Nag 72.OK:Nag 73.OK:Nag 74.OK:Nag 75.OK:Nag 76.OK:Nag 77.OK:Nag 78.OK:Nag 79.OK:Nag 80.OK:Nag 81.OK:Nag 82.OK:Nag 83.OK:Nag 84.OK:Nag 85.OK:Nag 86.OK:Nag 87.OK:Nag 88.OK:Nag 89.OK:Nag 90.OK:Nag 91.OK:Nag 92.OK:Nag 93.OK:Nag 94.OK:Nag 95.OK:Nag 96.OK:Nag 97.OK:Nag 98.OK:Nag 99.
+B	apextest	moreButtons	Huge	the script built a string over 16M characters				␀	
+B	apextest	moreButtons	Recurse	the script ran past its time limit			speed	␀	
+B	showcase	tools	Go	no Go function				␀	
