@@ -20,6 +20,7 @@ mod refactor;
 mod reload;
 mod replay;
 mod resolve;
+mod scan;
 mod stock;
 
 use std::borrow::Cow;
@@ -44,6 +45,7 @@ pub use ops::{Ghost, OpId, OpKind, SessionOp};
 pub use refactor::{RenameError, RenameReport, sanitize_identifier};
 pub use reload::{DiskChange, ReloadReport};
 pub use replay::JournalChange;
+pub use scan::ScanAsset;
 
 /// The type a derived asset gets when its parent chain doesn't reach a root (C# `GdtLoader.UnknownType`).
 pub const UNKNOWN_TYPE: &str = ap_gdt::derive::UNKNOWN_TYPE;

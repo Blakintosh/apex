@@ -208,3 +208,22 @@ fn find_typed_prefers_the_type_and_the_weapon_family() {
     assert_eq!(store.record(fam).type_name(), "bulletweapon");
     assert_eq!(store.find_typed("image", "same"), Some(first));
 }
+
+#[test]
+fn ap_pal_10_the_scan_snapshot_reads_bodies_only_when_the_scan_asks_and_sees_session_values() {
+    use ap_model::query::{AssetView, Matcher, parse};
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &weapons())]);
+    let up = id(&store, "ar_up");
+    store.set_value(up, "damage", Some("55"), false, t(0));
+    let groups = store.scan_snapshot(&std::collections::HashSet::new());
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].len(), 4);
+    // Nothing was read to make it.
+    assert!(!store.record(id(&store, "lost")).is_materialized());
+    let tokens = parse("prop:damage>35");
+    let mut matcher = Matcher::new(&tokens);
+    let hits: Vec<&str> = groups[0].iter().filter(|a| matcher.matches(*a)).map(AssetView::name).collect();
+    // ar_base is 30 on disk; ar_up was edited to 55 in the session.
+    assert_eq!(hits, vec!["ar_up"]);
+    assert!(!store.record(id(&store, "lost")).is_materialized());
+}
