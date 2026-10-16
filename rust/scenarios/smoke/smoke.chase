@@ -12,3 +12,10 @@ key enter
 expect role:tab "vm_an94_t7_ads_base_down"
 
 expect role:button "Play or pause animation"
+
+# The transport runs: Play and Pause both take (the button stays), then the window is still answering. The frame is
+# not readable from the tree, so the run's crash-log check (xtask smoke) is what says playback did not fail.
+click role:button "Play or pause animation"
+wait 500
+click role:button "Play or pause animation"
+expect role:button "Play or pause animation"
