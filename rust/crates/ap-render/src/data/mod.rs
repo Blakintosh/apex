@@ -225,11 +225,13 @@ impl RenderData {
             return ResolvedImage::failed(None, format!("Image asset '{name}' not found in the GDTs."), true);
         };
         let base_image = entry.fields.get("baseImage").cloned().unwrap_or_default();
-        let source = self.resolve_source_path(&base_image);
+        // Only the first comma part names the source (AP-DATA-83); the rest are options for APE's converter.
+        let first = base_image.split(',').next().unwrap_or_default();
+        let source = self.resolve_source_path(first);
         let class = entry.fields.get("semantic").and_then(|s| ImageClass::from_semantic(s)).unwrap_or(texture.class);
         let image_type = entry.fields.get("imageType").cloned().unwrap_or_else(|| "Texture".into());
         let is_cube = image_type.to_ascii_lowercase().starts_with("cube");
-        let probe = source.clone().unwrap_or_else(|| self.install.root.join(base_image.replace("\\\\", "\\")));
+        let probe = source.clone().unwrap_or_else(|| self.install.root.join(first.replace("\\\\", "\\")));
         // Without a source file APE can't convert the image either (cube faces are resolved per face below).
         let missing = source.is_none() && !is_cube;
 
@@ -290,6 +292,10 @@ impl RenderData {
                 .apex_cache
                 .get_or_convert(&apex, &label, || conv::convert_face(&src, &settings, face, ispc), !self.policy.use_apex_cache, &ConversionLog::new())
                 .ok()?;
+            if r.origin == CacheOrigin::ApexConverted {
+                // A new cache file: the folder index no longer matches the folders (AP-DATA-82).
+                self.images.invalidate_index();
+            }
             Some((r.path, r.origin, r.payload))
         };
         let results: Vec<_> = if cube {
@@ -365,5 +371,137 @@ impl GdtLookup for StockManifests {
 
     fn find_typed(&self, name: &str, type_: &str) -> Option<GdtEntry> {
         self.1.get_or_init(|| ap_render_data::assets::StockManifestLookup::new(self.0.clone())).find_typed(name, type_)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ap_render_data::assets::dxgi;
+    use ap_render_data::conversion::images::ImageConversionSettings;
+    use ap_render_data::io::lz4_write_file;
+    use std::collections::HashMap;
+
+    /// A GDT lookup over a fixed set of entries.
+    struct Gdt(HashMap<String, GdtEntry>);
+
+    impl GdtLookup for Gdt {
+        fn find(&self, name: &str) -> Option<GdtEntry> {
+            self.0.get(name).cloned()
+        }
+    }
+
+    fn open(root: &Path, entries: Vec<GdtEntry>) -> RenderData {
+        let lookup: Box<dyn SharedLookup> = Box::new(Gdt(entries.into_iter().map(|e| (e.name.clone(), e)).collect()));
+        RenderData::open(
+            root,
+            DataOptions { apex_cache_root: Some(root.join("apex")), policy: CachePolicy::default(), lookup: Some(lookup), stock_root: None },
+        )
+        .unwrap()
+    }
+
+    fn put(path: &Path, bytes: &[u8]) -> PathBuf {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+        path.to_path_buf()
+    }
+
+    /// An image v20 payload: one BC7 level of 4x4 (a 16-byte block row).
+    fn payload() -> Vec<u8> {
+        let mut v = Vec::new();
+        for x in [dxgi::BC7_UNORM, 2, 1, 4, 4, 8] {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        v.extend(std::iter::repeat_n(0xAB, 16));
+        v
+    }
+
+    fn image_asset(name: &str, base_image: &str) -> GdtEntry {
+        let fields = HashMap::from([("baseImage".to_string(), base_image.to_string())]);
+        GdtEntry { name: name.into(), gdf: Some("image.gdf".into()), parent: None, fields, source_file: "test.gdt".into() }
+    }
+
+    fn texture(image: &str) -> EvaluatedTexture {
+        EvaluatedTexture {
+            name: "colorMap".into(),
+            image_name: image.into(),
+            is_default: false,
+            class: ImageClass::Color,
+            allowed_classes: vec![ImageClass::Color],
+        }
+    }
+
+    #[test]
+    fn ap_data_56_a_gdt_path_resolves_rooted_then_root_then_texture_assets_then_model_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let data = open(root, Vec::new());
+        let at = |rel: &str| root.join(rel);
+        put(&at("texture_assets\\t\\a.tif"), b"x");
+        put(&at("model_export\\m.tif"), b"x");
+        put(&at("shared.tif"), b"x");
+        put(&at("texture_assets\\shared.tif"), b"x");
+        put(&at("model_export\\shared.tif"), b"x");
+        // Texture assets come before model_export, and the root before both.
+        assert_eq!(data.resolve_source_path("t\\a.tif"), Some(at("texture_assets\\t\\a.tif")));
+        assert_eq!(data.resolve_source_path("m.tif"), Some(at("model_export\\m.tif")));
+        assert_eq!(data.resolve_source_path("shared.tif"), Some(at("shared.tif")));
+        // A rooted value is used as it is when the file is there, and not when it is not.
+        let rooted = at("texture_assets\\t\\a.tif");
+        assert_eq!(data.resolve_source_path(&rooted.to_string_lossy()), Some(rooted.clone()));
+        assert_eq!(data.resolve_source_path(&at("nope\\x.tif").to_string_lossy()), None);
+        // Quotes, forward slashes, doubled and leading separators are normalised first.
+        assert_eq!(data.resolve_source_path("  \"\\\\t/a.tif\"  "), Some(at("texture_assets\\t\\a.tif")));
+        assert_eq!(data.resolve_source_path("missing.tif"), None);
+        assert_eq!(data.resolve_source_path("   "), None);
+    }
+
+    #[test]
+    fn ap_data_83_an_image_resolves_from_its_first_comma_part_through_apes_cache_then_apexs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = put(&root.join("textures\\rock_c.png"), b"pixels");
+        let base = "textures\\rock_c.png,ignored options";
+        let data = open(root, vec![image_asset("rock_c", base)]);
+        // The settings and the cache path APE and Apex both use for this source and face.
+        let raw: Vec<(String, String)> = vec![("baseImage".into(), base.into())];
+        let settings = ImageConversionSettings::from_gdt(&raw).unwrap();
+        let rel = ap_render_data::conversion::images::cache_relative_path(data.apex_cache.signatures(), &source, &settings, 0).unwrap();
+        let ape = root.join("share\\assetconvert\\ToolsGfx\\images\\v20").join(&rel);
+        let apex = data.apex_cache.image_dir().join(&rel);
+
+        // Nothing cached and no converter: the image is not there, and it is not a missing asset.
+        let none = data.resolve_image(&texture("rock_c"));
+        assert!(none.image.is_none() && !none.missing);
+        assert!(none.error.as_deref().is_some_and(|e| e.contains("not in the image cache")), "{:?}", none.error);
+        assert_eq!(none.source.as_deref(), Some(source.as_path()));
+
+        // Apex's own cache is used when APE has nothing.
+        lz4_write_file(&apex, &payload()).unwrap();
+        let from_apex = data.resolve_image(&texture("rock_c"));
+        assert_eq!(from_apex.origin, CacheOrigin::ApexCache);
+        assert_eq!(from_apex.image.as_ref().map(|i| (i.width(), i.height())), Some((4, 4)));
+
+        // APE's cache wins over Apex's when both have it.
+        lz4_write_file(&ape, &payload()).unwrap();
+        let from_ape = data.resolve_image(&texture("rock_c"));
+        assert_eq!(from_ape.origin, CacheOrigin::Ape);
+        assert!(from_ape.image.is_some());
+
+        // A stub of four bytes or less is not a cache file, in either place.
+        std::fs::write(&ape, [1u8, 2, 3, 4]).unwrap();
+        let stub = data.resolve_image(&texture("rock_c"));
+        assert_eq!(stub.origin, CacheOrigin::ApexCache);
+    }
+
+    #[test]
+    fn ap_data_83_an_unknown_image_name_is_missing_and_a_builtin_is_not_a_gdt_asset() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = open(dir.path(), Vec::new());
+        let unknown = data.resolve_image(&texture("nothing_here"));
+        assert!(unknown.missing && unknown.image.is_none());
+        assert!(unknown.error.as_deref().is_some_and(|e| e.contains("not found in the GDTs")));
+        let empty = data.resolve_image(&texture(""));
+        assert!(empty.image.is_none() && !empty.missing);
     }
 }

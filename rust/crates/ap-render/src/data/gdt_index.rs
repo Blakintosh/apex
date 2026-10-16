@@ -156,3 +156,125 @@ impl GdtLookup for LayeredLookup {
         self.layers.iter().find_map(|l| l.find_typed(name, type_))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::{self, OpenOptions};
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use std::path::Path;
+
+    /// A GDT file holding these entries, in the file's own layout.
+    fn gdt(entries: &str) -> String {
+        format!("{{\r\n{entries}\r\n}}\r\n")
+    }
+
+    fn put(root: &Path, rel: &str, text: &str) -> PathBuf {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, text).unwrap();
+        p
+    }
+
+    fn field(entry: Option<GdtEntry>, key: &str) -> Option<String> {
+        entry.and_then(|e| e.fields.get(key).cloned())
+    }
+
+    #[test]
+    fn ap_data_13_the_roots_are_walked_for_gdts_and_only_gdts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(root, "source_data\\sub\\a.gdt", &gdt("\"one\" ( \"t.gdf\" ) { \"k\" \"1\" }"));
+        put(root, "model_export\\B.GDT", &gdt("\"two\" ( \"t.gdf\" ) { \"k\" \"2\" }"));
+        put(root, "model_export\\notes.txt", &gdt("\"ignored\" ( \"t.gdf\" ) { }"));
+        put(root, "texture_assets\\c.gdt", &gdt("\"three\" ( \"t.gdf\" ) { \"k\" \"3\" }"));
+        put(root, "art_assets\\d.gdt", &gdt("\"four\" ( \"t.gdf\" ) { \"k\" \"4\" }"));
+        let main = GdtIndex::for_install(root);
+        assert_eq!(field(main.find("one"), "k").as_deref(), Some("1"), "source_data, in subfolders");
+        assert_eq!(field(main.find("two"), "k").as_deref(), Some("2"), "model_export, with an upper-case extension");
+        assert!(main.find("three").is_none() && main.find("ignored").is_none());
+        let extras = GdtIndex::for_install_extras(root);
+        assert_eq!(field(extras.find("three"), "k").as_deref(), Some("3"));
+        assert_eq!(field(extras.find("four"), "k").as_deref(), Some("4"));
+        assert!(extras.find("one").is_none());
+    }
+
+    #[test]
+    fn ap_data_13_files_sort_ignoring_case_and_find_takes_the_last_definition() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        // Ignoring case, a.gdt sorts before B.gdt, so B's definition is the last one.
+        put(&root, "a.gdt", &gdt("\"dup\" ( \"t.gdf\" ) { \"k\" \"from a\" }"));
+        put(&root, "B.gdt", &gdt("\"dup\" ( \"t.gdf\" ) { \"k\" \"from B\" }"));
+        let index = GdtIndex::new(vec![root]);
+        assert_eq!(field(index.find("dup"), "k").as_deref(), Some("from B"));
+        assert_eq!(field(index.find("DUP"), "k").as_deref(), Some("from B"), "names match ignoring case");
+    }
+
+    #[test]
+    fn ap_data_13_find_typed_takes_the_newest_definition_of_the_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("texture_assets");
+        put(&root, "a.gdt", &gdt("\"thing\" ( \"image.gdf\" ) { \"k\" \"old image\" }"));
+        put(&root, "b.gdt", &gdt("\"thing\" ( \"material.gdf\" ) { \"k\" \"material\" }"));
+        put(&root, "c.gdt", &gdt("\"thing\" ( \"image.gdf\" ) { \"k\" \"newest image\" }"));
+        let index = GdtIndex::new(vec![root]);
+        assert_eq!(field(index.find_typed("thing", "image"), "k").as_deref(), Some("newest image"));
+        assert_eq!(field(index.find_typed("thing", "material"), "k").as_deref(), Some("material"));
+        assert!(index.find_typed("thing", "xmodel").is_none());
+    }
+
+    #[test]
+    fn ap_data_13_a_file_that_cannot_be_read_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        put(&root, "a.gdt", &gdt("\"readable\" ( \"t.gdf\" ) { \"k\" \"1\" }"));
+        let locked = put(&root, "b.gdt", &gdt("\"locked\" ( \"t.gdf\" ) { \"k\" \"2\" }"));
+        // Another program holds it with no sharing at all (a save in progress), so the read fails.
+        let _held = OpenOptions::new().read(true).share_mode(0).open(&locked).unwrap();
+        let index = GdtIndex::new(vec![root]);
+        assert_eq!(field(index.find("readable"), "k").as_deref(), Some("1"));
+        assert!(index.find("locked").is_none(), "the unreadable file is skipped, not an error");
+    }
+
+    #[test]
+    fn ap_data_14_a_derived_entry_merges_its_parent_chain_with_children_overriding() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        put(
+            &root,
+            "chain.gdt",
+            &gdt("\"base\" ( \"t.gdf\" ) { \"a\" \"1\" \"b\" \"2\" }\r\n\"mid\" [ \"base\" ] { \"b\" \"3\" }\r\n\"child\" [ \"mid\" ] { \"c\" \"4\" }"),
+        );
+        let index = GdtIndex::new(vec![root]);
+        let child = index.find("child").expect("child");
+        assert_eq!(child.gdf.as_deref(), Some("t.gdf"), "the first type in the chain, from the root");
+        assert_eq!(child.fields.get("a").map(String::as_str), Some("1"), "inherited from the root");
+        assert_eq!(child.fields.get("b").map(String::as_str), Some("3"), "the middle entry overrides the root");
+        assert_eq!(child.fields.get("c").map(String::as_str), Some("4"), "the child's own value");
+        // The type comes from the root, and find_typed sees it.
+        assert_eq!(field(index.find_typed("child", "t"), "a").as_deref(), Some("1"));
+        // A parent cycle is cut, not followed forever.
+        put(&dir.path().join("cycle"), "c.gdt", &gdt("\"x\" [ \"y\" ] { \"p\" \"1\" }\r\n\"y\" [ \"x\" ] { \"q\" \"2\" }"));
+        let cyclic = GdtIndex::new(vec![dir.path().join("cycle")]);
+        assert_eq!(field(cyclic.find("x"), "p").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn ap_data_14_the_layered_lookup_asks_its_layers_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = dir.path().join("primary");
+        let fallback = dir.path().join("fallback");
+        put(&primary, "p.gdt", &gdt("\"dup\" ( \"material.gdf\" ) { \"k\" \"primary\" }"));
+        put(&fallback, "f.gdt", &gdt("\"dup\" ( \"image.gdf\" ) { \"k\" \"fallback\" }\r\n\"only\" ( \"image.gdf\" ) { \"k\" \"only\" }"));
+        let layered = LayeredLookup {
+            layers: vec![Box::new(GdtIndex::new(vec![primary])), Box::new(GdtIndex::new(vec![fallback]))],
+        };
+        assert_eq!(field(layered.find("dup"), "k").as_deref(), Some("primary"));
+        assert_eq!(field(layered.find("only"), "k").as_deref(), Some("only"));
+        // A type the primary does not have falls through to the fallback.
+        assert_eq!(field(layered.find_typed("dup", "image"), "k").as_deref(), Some("fallback"));
+        assert_eq!(field(layered.find_typed("dup", "material"), "k").as_deref(), Some("primary"));
+        assert!(layered.find("nothing").is_none());
+    }
+}
