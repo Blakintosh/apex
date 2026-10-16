@@ -55,6 +55,7 @@ pub struct Workbench {
     note: Option<SharedString>,
     _note_clear: Option<Task<()>>,
     _editor_events: HashMap<RecordId, Subscription>,
+    _explorer_opens: Subscription,
     focus: titanium::actions::FocusHandle,
     _load: Option<Task<()>>,
 }
@@ -62,8 +63,12 @@ pub struct Workbench {
 impl Workbench {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let explorer = cx.new(|cx| Explorer::new(window, cx));
+        let explorer_opens = cx.subscribe_in(&explorer, window, |this: &mut Self, _, open: &crate::explorer::Open, window, cx| {
+            this.open_asset(open.id, open.preview, window, cx);
+        });
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
         let mut bench = Workbench {
+            _explorer_opens: explorer_opens,
             install: Install::Loading,
             document: None,
             enc,
@@ -409,7 +414,7 @@ impl Workbench {
         let e = self.explorer.read(cx);
         let search = ChipSearchField::new("explorer-search", "Search assets", &e.input, e.chips())
             .placeholder(format!("Search {}", e.count_line))
-            .on_event(move |event, _, cx| chips_target.update(cx, |e, cx| e.chip_event(event, cx)));
+            .on_event(move |event, window, cx| chips_target.update(cx, |e, cx| e.chip_event(event, window, cx)));
         let note = e.note.clone();
         Card::new()
             .width(Width::Sidebar)

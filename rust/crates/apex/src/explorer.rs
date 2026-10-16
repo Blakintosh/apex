@@ -40,8 +40,16 @@ impl Explorer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| text_input("Search assets", window, cx));
         let events = cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
-            if matches!(event, TextInputEvent::Change) {
-                this.on_typed(window, cx);
+            match event {
+                TextInputEvent::Change => this.on_typed(window, cx),
+                // Enter opens the top result as a kept tab (AP-BRW).
+                TextInputEvent::PressEnter { .. } => {
+                    if let Some(id) = this.first_asset() {
+                        this.selected = Some(id);
+                        cx.emit(Open { id, preview: false });
+                    }
+                }
+                _ => {}
             }
         });
         Explorer {
@@ -80,16 +88,32 @@ impl Explorer {
         self.rebuild(cx);
     }
 
-    pub fn chip_event(&mut self, event: ChipEvent, cx: &mut Context<Self>) {
+    pub fn chip_event(&mut self, event: ChipEvent, window: &mut Window, cx: &mut Context<Self>) {
         let changed = match event {
             ChipEvent::Remove(i) => self.chips.remove(i),
             ChipEvent::Clear => self.chips.clear(),
-            ChipEvent::FocusOut => false,
+            // Down from the search box moves into the results, on the first asset (AP-BRW).
+            ChipEvent::FocusOut => {
+                focus_tree("explorer", window, cx);
+                if let Some(id) = self.first_asset() {
+                    self.selected = Some(id);
+                    cx.emit(Open { id, preview: true });
+                }
+                false
+            }
         };
         if changed {
             self.auto.clear();
             self.rebuild(cx);
         }
+    }
+
+    /// The first asset row, in the order shown.
+    fn first_asset(&self) -> Option<RecordId> {
+        self.rows.iter().find_map(|r| match r {
+            Row::Asset { id, .. } => Some(*id),
+            Row::Group { .. } => None,
+        })
     }
 
     fn tokens(&self) -> Vec<QueryToken> {
@@ -244,6 +268,14 @@ pub fn kind_of(type_name: &str) -> Option<Kind> {
         None
     }
 }
+
+/// Open this asset: as the preview tab, or kept (AP-EDT).
+pub struct Open {
+    pub id: RecordId,
+    pub preview: bool,
+}
+
+impl EventEmitter<Open> for Explorer {}
 
 impl TreeSource for Explorer {
     fn row_count(&self) -> usize {
