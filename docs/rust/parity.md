@@ -56,6 +56,14 @@ behaviour is inventoried here; the interop isn't.
   inside a numbered block (current format), or a numeric key directly under the top-level block whose value is a rooted
   path (pre-2021 format); nothing inside `apps` counts. Test: `ap_files_fix_app_entries_are_not_libraries` in
   `crates/ap-files/src/steam.rs`.
+- **Session journal: a failed rewrite left the journal unwritable; an oversize record was written unreadable
+  (AP-SESS-04, AP-SESS-02, AP-DATA-34).** 0.4.4 disposed its file stream before moving the compacted temp file over
+  the journal, so when the move failed (an indexer or scanner holding the file) the stream stayed closed and every
+  later append failed too; the port reopens the journal whether or not the move worked, removes the temp file, and
+  reports the failure once. 0.4.4 also wrote a record whatever its size, but its own reader refuses anything over 64
+  MiB, so such an entry vanished silently; the port refuses to write it and reports the failure, and the records
+  around it still land. Tests: `ap_sess_fix_a_failed_rewrite_move_keeps_the_journal_writable`,
+  `ap_sess_fix_an_oversize_record_is_refused_not_written_unreadable` in `crates/ap-files/src/session/tests.rs`.
 
 
 # 1. Shell

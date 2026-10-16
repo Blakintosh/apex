@@ -9,9 +9,12 @@ mod backup;
 mod catalog;
 mod guard;
 mod install;
+#[cfg(windows)]
+pub mod load;
 mod probe;
 #[cfg(windows)]
 mod save;
+pub mod session;
 #[cfg(windows)]
 mod stamp;
 mod steam;
