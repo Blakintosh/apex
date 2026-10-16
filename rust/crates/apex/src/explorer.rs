@@ -123,6 +123,17 @@ impl Explorer {
         }
     }
 
+    /// The assets the search matches, in the store's order; every asset with no query (table mode's rows, AP-TBL-01).
+    pub fn matches(&self, cx: &App) -> Vec<RecordId> {
+        let Some(doc) = self.document.as_ref().map(|d| d.read(cx)) else { return Vec::new() };
+        let tokens = self.tokens();
+        if tokens.is_empty() {
+            return doc.store.records().map(|(id, _)| id).collect();
+        }
+        let mut matcher = Matcher::new(&tokens);
+        doc.store.records().map(|(id, _)| id).filter(|&id| matcher.matches(&doc.view(id))).collect()
+    }
+
     pub fn grouping(&self) -> Grouping {
         self.grouping
     }

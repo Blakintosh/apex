@@ -1,6 +1,8 @@
 //! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
 
+mod cells;
 mod clock;
+mod compare;
 mod commands;
 mod dialogs;
 mod document;
@@ -8,9 +10,13 @@ mod editor;
 mod explorer;
 mod guard;
 mod nav;
+mod overlays;
 mod palette;
 mod persist;
+mod table;
 mod tabs;
+#[cfg(test)]
+mod test_assets;
 mod workbench;
 
 use titanium::prelude::*;
@@ -25,6 +31,8 @@ fn main() {
         let theme = persist::settings::theme_for(&saved.theme, titanium::theme::system_is_dark(cx));
         titanium::init(theme, cx);
         commands::bind(cx);
+        // Table and compare: Esc closes them (overlays.rs).
+        overlays::bind(cx);
         titanium::app::set_app_mark(
             include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),
             include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),

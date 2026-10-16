@@ -1,0 +1,7 @@
+# Open a weapon and turn weapon-tech on, at its kick table.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type h1_ak47
+key enter
+key ctrl-f
+type kick

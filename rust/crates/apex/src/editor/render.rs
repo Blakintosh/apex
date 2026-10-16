@@ -228,6 +228,10 @@ impl AssetEditor {
 
     /// One property's row: its editor, marks and actions.
     pub(super) fn prop_row(&mut self, p: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // ── Extensions: a record table draws its own row (records.rs) ──
+        if let Some(table) = self.records_row(p, window, cx) {
+            return table;
+        }
         self.ensure_widget(p, window, cx);
         let column = self.label_column(window);
         let def = &self.form.props[p].def;

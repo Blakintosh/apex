@@ -55,7 +55,7 @@ pub enum Widget {
 }
 
 /// The Asset kind's dot for a reference field.
-fn kind_dot(type_name: &str) -> Kind {
+pub(crate) fn kind_dot(type_name: &str) -> Kind {
     crate::explorer::kind_of(type_name).unwrap_or(Kind::A)
 }
 
@@ -458,7 +458,7 @@ impl AssetEditor {
 pub const DISABLED: &str = "Disabled by a rule in this type's deffile for the asset's current values.";
 
 /// A reference field's suggestions (AP-PROP-64): typed, the best 50 by rank; all, every asset of the type by name.
-fn suggestions(store: &ap_model::store::AssetStore, ref_type: &str, q: &RefQuery) -> Vec<RefSuggestion> {
+pub(crate) fn suggestions(store: &ap_model::store::AssetStore, ref_type: &str, q: &RefQuery) -> Vec<RefSuggestion> {
     let weapon_family = ref_type.eq_ignore_ascii_case("weapon") && store.schema(ref_type).is_none();
     let of_type: Vec<ap_model::view::RecordView<'_>> = store
         .records()

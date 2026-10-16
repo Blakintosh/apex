@@ -39,3 +39,10 @@ foreach ($gdt in $gdts) {
     $sidecar = "$($gdt.FullName)x"
     if (Test-Path $sidecar) { Copy-Item -Force $sidecar (Join-Path $install 'source_data') }
 }
+
+# Apex.Shots' test extensions (weapon-tech: extension fields and the wtKick# record table).
+$extensions = Join-Path $PSScriptRoot '..\..\..\Apex.Shots\Fixtures\extensions'
+if (Test-Path $extensions) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $full 'extensions') | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $extensions '*') (Join-Path $full 'extensions')
+}

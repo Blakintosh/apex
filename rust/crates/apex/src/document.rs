@@ -24,6 +24,17 @@ pub struct Document {
     pub nav: crate::nav::Nav,
     /// The store's body reader over the install's files: told when Apex writes or the watcher sees a file change.
     pub bodies: Option<Arc<ap_files::sources::DiskBodies>>,
+    /// The installed schema extensions (AP-EXT): empty until the install has loaded, or when none are installed.
+    pub extensions: Arc<ap_ext::Registry>,
+}
+
+/// Where extensions are installed (AP-EXT-01): `APEX_EXTENSIONS_DIR`, else `extensions` in Apex's roaming data
+/// folder (`APEX_DATA_DIR` or `APEX_SETTINGS_DIR` keep it out of the real `%AppData%\Apex`).
+pub fn extensions_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(ap_ext::registry::DIR_VARIABLE).filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    ap_files::settings::DataEnv::from_system().folders().map(|f| f.roaming.join("extensions"))
 }
 
 impl Document {
@@ -36,6 +47,15 @@ impl Document {
             shipped: Arc::default(),
             nav: crate::nav::Nav::default(),
             bodies: None,
+            extensions: Arc::default(),
+        }
+    }
+
+    /// The extensions that add to `type_name`'s assets, merged with its deffile (empty without a schema).
+    pub fn extension_schemas(&self, type_name: &str) -> Arc<Vec<ap_ext::ExtensionSchema>> {
+        match self.store.schema(type_name) {
+            Some(schema) => self.extensions.for_type(schema),
+            None => Arc::default(),
         }
     }
 

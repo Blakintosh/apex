@@ -22,3 +22,5 @@ APEX_SETTINGS_DIR = '{data}\settings'
 APEX_SESSION_DIR = '{data}\session'
 APEX_BACKUP_DIR = '{data}\backups'
 APEX_TOOLSGFX_CACHE_DIR = '{data}\toolsgfx'
+# The weapon-tech test manifest (extension fields, the wtKick# record table), copied in by the fixture.
+APEX_EXTENSIONS_DIR = '{data}\extensions'

@@ -1,0 +1,270 @@
+//! Value editors outside the asset form: table mode's cells and its bulk editor, and a record table's cells. Each is
+//! the form's own editor for the kind (scrub number, switch, dropdown, reference, text), made the first time its cell
+//! is drawn. They never write a value: what the user did comes back as a [`CellOutcome`] for the view to write
+//! through the store, so undo, validation and the journal are the form's.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use ap_gdf::{PropertyDef, PropertyKind};
+use titanium::actions::{FocusHandle, Focusable as _};
+use titanium::prelude::*;
+
+use crate::document::Document;
+use crate::editor::{form, number, widgets};
+
+/// Which editor a value gets. Colours, files and line lists are edited as their text here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellKind {
+    Number,
+    Toggle,
+    Choice,
+    Ref,
+    Text,
+}
+
+pub fn kind_of(def: &PropertyDef) -> CellKind {
+    match def.kind {
+        PropertyKind::Number => CellKind::Number,
+        PropertyKind::Toggle => CellKind::Toggle,
+        PropertyKind::Choice => CellKind::Choice,
+        PropertyKind::AssetRef => CellKind::Ref,
+        PropertyKind::Text => CellKind::Text,
+    }
+}
+
+/// A cell's editor.
+pub enum Cell {
+    Number(Entity<ScrubNumber>),
+    /// The options' stored values, in the order the field lists them (they change with the value).
+    Choice(Entity<ChoiceField>, Rc<RefCell<Vec<String>>>),
+    Ref(Entity<RefField>),
+    Text(Entity<TextInput>),
+    /// A checkbox, drawn fresh each frame.
+    Toggle,
+}
+
+/// What the user did in a cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CellOutcome {
+    /// Write this value; `continuous` for a scrub tick or an arrow step (undo merges a run of them).
+    Write { value: String, continuous: bool },
+    /// Show the stored value again (a cancelled or unchanged edit).
+    Resync,
+    /// Follow a reference to its asset.
+    Follow(String),
+    /// A line for the status bar ("‘x’ is not a number").
+    Status(String),
+}
+
+/// A choice's options for `value`: the definition's, with the value added when it isn't one (AP-PROP-49).
+fn choice_items(def: &PropertyDef, value: &str) -> (Vec<ChoiceOption>, Vec<String>, Option<usize>) {
+    let state = form::PropState { value: value.to_owned(), ..Default::default() };
+    let (opts, at) = form::choice_options(def, &state);
+    let values = opts.iter().map(|(v, _)| v.clone()).collect();
+    let options =
+        opts.into_iter().map(|(v, l)| if v == l { ChoiceOption::new(v) } else { ChoiceOption::labelled(v, l) }).collect();
+    (options, values, at)
+}
+
+/// Makes the editor for `def` showing `value`. Its events come to `on` on the view that owns it, which keeps the
+/// returned subscription as long as the cell.
+pub fn make<T: 'static>(
+    def: &PropertyDef,
+    value: &str,
+    document: &Entity<Document>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    on: impl Fn(&mut T, CellOutcome, &mut Window, &mut Context<T>) + 'static,
+) -> (Cell, Option<Subscription>) {
+    match kind_of(def) {
+        CellKind::Toggle => (Cell::Toggle, None),
+        CellKind::Number => {
+            let field = cx.new(|cx| {
+                let mut f = ScrubNumber::new(def.label.clone(), value.to_owned(), window, cx);
+                f.set_integer(def.is_integer);
+                f
+            });
+            if def.has_range() {
+                let range = format!("Range {} – {}", form::range_bound(def.min), form::range_bound(def.max));
+                field.update(cx, |f, cx| f.set_range(Some(range.into()), cx));
+            }
+            let (step, integer) = (number::step_of(def), def.is_integer);
+            let sub = cx.subscribe_in(&field, window, move |this: &mut T, field, event: &ScrubEvent, window, cx| {
+                let current = field.read(cx).value().to_string();
+                let outcome = match event {
+                    ScrubEvent::Step { steps, continuous } => match number::stepped(&current, step, integer, *steps) {
+                        Some(next) => CellOutcome::Write { value: next, continuous: *continuous },
+                        None => return,
+                    },
+                    ScrubEvent::Commit(text) => match number::committed(&current, text) {
+                        Ok(Some(next)) => CellOutcome::Write { value: next, continuous: false },
+                        Ok(None) => CellOutcome::Resync,
+                        Err(()) => CellOutcome::Status(format!("‘{text}’ is not a number")),
+                    },
+                    ScrubEvent::Cancel => CellOutcome::Resync,
+                };
+                on(this, outcome, window, cx);
+            });
+            (Cell::Number(field), Some(sub))
+        }
+        CellKind::Choice => {
+            let (options, values, at) = choice_items(def, value);
+            let values = Rc::new(RefCell::new(values));
+            let field = cx.new(|cx| ChoiceField::new(def.label.clone(), options, at, window, cx));
+            let held = values.clone();
+            let sub = cx.subscribe_in(&field, window, move |this: &mut T, _, ChoiceEvent::Pick(k), window, cx| {
+                let picked = held.borrow().get(*k).cloned();
+                if let Some(value) = picked {
+                    on(this, CellOutcome::Write { value, continuous: false }, window, cx);
+                }
+            });
+            (Cell::Choice(field, values), Some(sub))
+        }
+        CellKind::Ref => {
+            let doc = document.clone();
+            let ref_type = def.ref_type.clone();
+            let source: RefSource =
+                Rc::new(move |q, _, cx| Task::ready(widgets::suggestions(&doc.read(cx).store, &ref_type, &q)));
+            let field = cx.new(|cx| {
+                RefField::new(
+                    def.label.clone(),
+                    widgets::kind_dot(&def.ref_type),
+                    def.ref_type.clone(),
+                    value.to_owned(),
+                    source,
+                    window,
+                    cx,
+                )
+            });
+            let sub = cx.subscribe_in(&field, window, move |this: &mut T, _, event: &RefEvent, window, cx| {
+                let outcome = match event {
+                    RefEvent::Commit(name) => CellOutcome::Write { value: name.to_string(), continuous: false },
+                    RefEvent::Follow(name) => CellOutcome::Follow(name.to_string()),
+                };
+                on(this, outcome, window, cx);
+            });
+            (Cell::Ref(field), Some(sub))
+        }
+        CellKind::Text => {
+            let input = cx.new(|cx| {
+                let mut input = text_input(def.default.clone(), window, cx);
+                input.set_value(value.to_owned(), window, cx);
+                input
+            });
+            let sub = cx.subscribe_in(&input, window, move |this: &mut T, input, event: &TextInputEvent, window, cx| {
+                if matches!(event, TextInputEvent::PressEnter { secondary: false, .. } | TextInputEvent::Blur) {
+                    let typed = input.read(cx).value().to_string();
+                    on(this, CellOutcome::Write { value: typed, continuous: false }, window, cx);
+                    if matches!(event, TextInputEvent::PressEnter { .. }) {
+                        input.update(cx, |input, cx| input.select_all(window, cx));
+                    }
+                }
+            });
+            (Cell::Text(input), Some(sub))
+        }
+    }
+}
+
+/// How a cell shows: its value, dimmed when inherited, and whether it can be edited.
+#[derive(Clone, Debug, Default)]
+pub struct Look {
+    pub inherited: bool,
+    pub disabled: Option<SharedString>,
+    pub can_follow: bool,
+}
+
+/// Brings a cell's editor to `value`. Typing in progress in a text cell is left alone.
+pub fn sync(cell: &Cell, def: &PropertyDef, value: &str, look: &Look, window: &mut Window, cx: &mut App) {
+    match cell {
+        Cell::Number(f) => f.update(cx, |f, cx| {
+            if f.value() != value {
+                f.set_value(value.to_owned(), window, cx);
+            }
+            f.set_disabled(look.disabled.clone(), window, cx);
+            f.set_inherited(look.inherited, cx);
+        }),
+        Cell::Choice(f, held) => {
+            let (options, values, at) = choice_items(def, value);
+            *held.borrow_mut() = values;
+            f.update(cx, |f, cx| {
+                f.set_options(options, at, cx);
+                f.set_disabled(look.disabled.clone(), cx);
+                f.set_inherited(look.inherited, cx);
+            });
+        }
+        Cell::Ref(f) => f.update(cx, |f, cx| {
+            if f.value() != value {
+                f.set_value(value.to_owned(), window, cx);
+            }
+            f.set_can_follow(look.can_follow, cx);
+            f.set_disabled(look.disabled.clone(), cx);
+            f.set_inherited(look.inherited, cx);
+        }),
+        Cell::Text(input) => {
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
+            if !focused && input.read(cx).value() != value {
+                input.update(cx, |input, cx| input.set_value(value.to_owned(), window, cx));
+            }
+        }
+        Cell::Toggle => {}
+    }
+}
+
+/// The cell's element. A switch is drawn here, mono On/Off, and reports a flip to `on_toggle`.
+pub fn element(
+    cell: &Cell,
+    id: (&'static str, usize),
+    value: &str,
+    look: &Look,
+    on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    match cell {
+        Cell::Number(f) => f.clone().into_any_element(),
+        Cell::Choice(f, _) => f.clone().into_any_element(),
+        Cell::Ref(f) => f.clone().into_any_element(),
+        Cell::Text(input) => TextField::new(input).mono().into_any_element(),
+        Cell::Toggle => {
+            let on = value == "1";
+            let mut toggle = Checkbox::new(id, if on { "On" } else { "Off" }, on).mono();
+            toggle = match &look.disabled {
+                Some(reason) => toggle.disabled(reason.clone()),
+                None => toggle.on_toggle(on_toggle),
+            };
+            toggle.into_any_element()
+        }
+    }
+}
+
+/// The keyboard target of a cell's editor (`None` for a switch).
+pub fn focus_handle(cell: &Cell, cx: &App) -> Option<FocusHandle> {
+    match cell {
+        Cell::Number(f) => Some(f.read(cx).focus_handle(cx)),
+        Cell::Choice(f, _) => Some(f.read(cx).focus_handle(cx)),
+        Cell::Ref(f) => Some(f.read(cx).focus_handle(cx)),
+        Cell::Text(f) => Some(f.read(cx).focus_handle(cx)),
+        Cell::Toggle => None,
+    }
+}
+
+/// Whether the keyboard is in the cell's editor (or a list it opened).
+pub fn has_focus(cell: &Cell, window: &Window, cx: &App) -> bool {
+    focus_handle(cell, cx).is_some_and(|f| f.contains_focused(window, cx))
+}
+
+/// Throws away typing in progress (Ctrl+Z, Esc): true when there was some.
+pub fn discard_typing(cell: &Cell, window: &mut Window, cx: &mut App) -> bool {
+    match cell {
+        Cell::Number(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
+        Cell::Ref(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
+        _ => false,
+    }
+}
+
+/// Whether the cell's text field has text selected (Ctrl+C then copies the text, not rows).
+pub fn has_selection(cell: &Cell, cx: &App) -> bool {
+    match cell {
+        Cell::Text(input) => !input.read(cx).selected_range().is_empty(),
+        _ => false,
+    }
+}

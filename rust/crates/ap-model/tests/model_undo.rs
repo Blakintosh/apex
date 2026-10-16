@@ -95,6 +95,43 @@ fn ap_undo_08_a_batch_undoes_as_a_whole_while_it_is_each_records_newest() {
 }
 
 #[test]
+fn ap_undo_08_a_batch_redoes_as_a_whole_while_it_is_each_records_newest_undone() {
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file())]);
+    let (a, b) = (id(&store, "base"), id(&store, "other"));
+    let batch = BatchId(3);
+    store.set_value_in(a, "damage", Some("1"), false, Some(batch), t(0));
+    store.set_value_in(b, "damage", Some("1"), false, Some(batch), t(0));
+    assert_eq!(store.undo_batch(&[a, b], batch, t(1)), vec![a, b]);
+    assert_eq!(store.redo_batch(&[a, b], batch), vec![a, b]);
+    assert_eq!(store.value(a, "damage"), Some("1"));
+    assert_eq!(store.value(b, "damage"), Some("1"));
+    // Another step undone on top: the batch's isn't the newest undone, so it stays.
+    store.undo_batch(&[a], batch, t(2));
+    store.set_value(a, "clip", Some("2"), false, t(3));
+    store.undo_record(a, t(4));
+    assert!(store.redo_batch(&[a], batch).is_empty());
+}
+
+#[test]
+fn ap_undo_19_a_table_cell_edit_carries_its_batch_and_a_scrub_in_it_coalesces() {
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file())]);
+    let base = id(&store, "base");
+    let cell = BatchId(11);
+    for (i, v) in ["31", "32", "33"].iter().enumerate() {
+        store.set_value_in(base, "damage", Some(v), true, Some(cell), t(i as u64 * 100));
+    }
+    let history = store.record(base).history();
+    assert_eq!(history.undo_len(), 1);
+    assert_eq!(history.next_undo().unwrap().batch, Some(cell));
+    // A scrub of the same key made elsewhere (another batch, or none) doesn't join the table's step.
+    store.set_value(base, "damage", Some("34"), true, t(400));
+    assert_eq!(store.record(base).history().undo_len(), 2);
+    store.undo_record(base, t(500));
+    assert_eq!(store.undo_batch(&[base], cell, t(600)), vec![base]);
+    assert_eq!(store.value(base, "damage"), Some("30"));
+}
+
+#[test]
 fn ap_undo_10_discard_all_puts_values_back_and_forgets_history() {
     let (mut store, _, gdts) = session(&[("source_data/w.gdt", &file())]);
     let base = id(&store, "base");

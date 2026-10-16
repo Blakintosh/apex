@@ -82,7 +82,8 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
         | Command::CopyAssets
         | Command::CutAssets
         | Command::Compare => asset(active.is_some() || explorer_has),
-        Command::OpenAsTable => asset(active.is_some() || explorer_has),
+        // Open results as table works over the Explorer's query, or every asset (AP-TBL-01).
+        Command::OpenAsTable => None,
         Command::Underive => match rec {
             None => asset(explorer_has),
             Some(r) if r.parent().is_some_and(|p| store.find_typed(r.type_name(), p).is_some()) => None,
@@ -204,6 +205,8 @@ impl Workbench {
         if self.document.is_none() {
             return true;
         }
+        // The Explorer's menu names its selection; a command from elsewhere means the query (table) or the tab.
+        let from_menu = aim.is_some();
         let aim = aim.unwrap_or_else(|| self.aim_for(command, window, cx));
         // Single-asset commands act on the row the keyboard is on (the last one picked).
         let one = aim.ids.last().copied();
@@ -269,9 +272,10 @@ impl Workbench {
                 self.explorer.update(cx, |e, cx| e.set_grouping(crate::explorer::Grouping::Type, cx))
             }
             Command::CollapseAll => self.explorer.update(cx, |e, cx| e.collapse_all(cx)),
-            Command::Compare => self.set_note("Compare needs the compare view, which isn't built yet.".into(), cx),
+            Command::Compare => self.open_compare(&aim.ids, window, cx),
             Command::OpenAsTable => {
-                self.set_note("Open as table needs the table view, which isn't built yet.".into(), cx)
+                let selection = (from_menu && aim.ids.len() > 1).then(|| aim.ids.clone());
+                self.open_table(selection, window, cx);
             }
             _ => {}
         }

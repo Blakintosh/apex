@@ -6,14 +6,16 @@
 //! Splits: `form` (pure: sections, states, views, lines), `number` and `values` (pure: number stepping, colours, file
 //! paths), `widgets` (the value editors and their events), `render` (header, view tabs, rail, form) and `inspector`.
 
-mod form;
+pub(crate) mod form;
 mod goto;
 mod inspector;
-mod number;
+pub(crate) mod number;
 mod picker;
+mod records;
+mod extensions;
 mod render;
 mod values;
-mod widgets;
+pub(crate) mod widgets;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -101,6 +103,9 @@ pub struct AssetEditor {
     inspector_key: Option<(u64, Option<usize>, View)>,
     /// The Inspector's links and the store revision they were worked out at.
     links: Option<(u64, std::rc::Rc<inspector::Links>)>,
+    // ── Extensions (extensions.rs, records.rs): the type's extension schemas and each record table's view state ──
+    ext_schemas: Arc<Vec<ap_ext::ExtensionSchema>>,
+    records: HashMap<usize, records::Records>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -157,6 +162,8 @@ impl AssetEditor {
             synced: u64::MAX,
             browse: None,
             links: None,
+            ext_schemas: Arc::default(),
+            records: HashMap::new(),
             inspector_view,
             inspector_key: None,
             _subscriptions: subscriptions,
@@ -207,7 +214,8 @@ impl AssetEditor {
         self.schema = store.schema(rec.type_name()).cloned();
         self.overlay = self.schema.as_ref().and_then(|s| evaluate(doc, self.id, s));
         let arranged = self.schema.as_ref().map(|s| doc.runtime.arrange(s, self.overlay.as_deref()));
-        self.form = Form::build(arranged.as_deref(), store.values(self.id));
+        self.ext_schemas = doc.extension_schemas(rec.type_name());
+        self.form = Form::build_with(arranged.as_deref(), store.values(self.id), &self.ext_schemas);
         self.compute(cx);
     }
 
@@ -227,7 +235,16 @@ impl AssetEditor {
         let overlay = self.overlay.clone();
         let mut states = Vec::with_capacity(self.form.props.len());
         let mut own = Vec::with_capacity(self.form.props.len());
+        // ── Extensions: their rows read the asset's .gdtx block (extensions.rs) ──
+        let ext = (!self.ext_schemas.is_empty())
+            .then(|| extensions::Read::new(store, id, self.ext_schemas.clone()));
         for prop in &self.form.props {
+            if let (Some(slot), Some(ext)) = (prop.ext, ext.as_ref()) {
+                let (state, own_value) = ext.state(prop, slot, &lookup);
+                states.push(state);
+                own.push(own_value);
+                continue;
+            }
             let key = &prop.def.key;
             let own_value = own_values.get(key).map(String::as_str);
             let change = changes.get(fold_key(key).as_ref());
@@ -285,7 +302,7 @@ impl AssetEditor {
             // The deffile laid the form out differently for the new values: start over (keeping the view).
             let doc = self.document.read(cx);
             let arranged = self.schema.as_ref().map(|s| doc.runtime.arrange(s, self.overlay.as_deref()));
-            let form = Form::build(arranged.as_deref(), doc.store.values(self.id));
+            let form = Form::build_with(arranged.as_deref(), doc.store.values(self.id), &self.ext_schemas);
             if form.props.iter().map(|p| &p.def.key).ne(self.form.props.iter().map(|p| &p.def.key)) {
                 self.widgets.clear();
                 self.revealed.clear();
@@ -383,6 +400,10 @@ impl AssetEditor {
         cx: &mut Context<Self>,
     ) {
         let Some(prop) = self.form.props.get(i) else { return };
+        if prop.ext.is_some() {
+            self.write_extension(i, value, continuous, window, cx);
+            return;
+        }
         let key = prop.def.key.clone();
         let (id, now) = (self.id, clock::now());
         let outcome = self.document.update(cx, |d, _| d.store.set_value(id, &key, value.as_deref(), continuous, now));
@@ -403,7 +424,11 @@ impl AssetEditor {
     /// ↶ on a row: back to what it held when the session began.
     fn undo_row(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.form.props[i].def.key.clone();
-        let was = self.document.read(cx).store.baseline_value(self.id, &key).map(str::to_owned);
+        let was = if self.form.props[i].ext.is_some() {
+            self.states[i].was.clone()
+        } else {
+            self.document.read(cx).store.baseline_value(self.id, &key).map(str::to_owned)
+        };
         self.write(i, was, false, window, cx);
     }
 
@@ -438,7 +463,11 @@ impl AssetEditor {
                 if let Some(last) = u.changes.last().and_then(|c| self.form.find(&c.key)) {
                     self.reveal(last, window, cx);
                 }
-                Some(form::history_text(undo, &changes, &self.header.name))
+                // A record table's step reads by its rows ("Undid Kick patterns row 2", extensions.rs).
+                Some(
+                    self.table_history_text(undo, &u.changes)
+                        .unwrap_or_else(|| form::history_text(undo, &changes, &self.header.name)),
+                )
             }
             Stepped::Placement { text, .. } | Stepped::Dropped(text) => Some(text.clone()),
             Stepped::Blocked => Some(ap_model::placement::WAIT_FOR_SAVE.to_owned()),
@@ -560,9 +589,9 @@ fn evaluate(doc: &Document, id: RecordId, schema: &Arc<AssetSchema>) -> Option<A
 }
 
 /// What validation asks the install: loaded assets, and the ones the game ships.
-struct RefLookup<'a> {
-    store: &'a ap_model::store::AssetStore,
-    shipped: &'a ap_files::shipped::ShippedSet,
+pub(crate) struct RefLookup<'a> {
+    pub(crate) store: &'a ap_model::store::AssetStore,
+    pub(crate) shipped: &'a ap_files::shipped::ShippedSet,
 }
 
 impl validate::Lookup for RefLookup<'_> {

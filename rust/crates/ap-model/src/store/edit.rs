@@ -57,6 +57,21 @@ impl AssetStore {
         continuous: bool,
         now: Timestamp,
     ) -> EditOutcome {
+        self.set_value_in(id, key, value, continuous, None, now)
+    }
+
+    /// [`AssetStore::set_value`] for a view that keeps its own stack over the records' histories (table mode): the
+    /// step carries `batch`, so the view can undo it as its own (AP-UNDO-19), and a continuous run merges only into a
+    /// step of the same batch.
+    pub fn set_value_in(
+        &mut self,
+        id: RecordId,
+        key: &str,
+        value: Option<&str>,
+        continuous: bool,
+        batch: Option<BatchId>,
+        now: Timestamp,
+    ) -> EditOutcome {
         self.capture_baseline(id);
         let unowned = self.unowned_value(id, key).to_owned();
         let rec = &self.records[id.index()];
@@ -75,7 +90,7 @@ impl AssetStore {
         let recorded = before.as_deref().unwrap_or(&unowned) != shown_after;
         if recorded {
             let change = PropertyChange::new(key, before.clone(), write.map(str::to_owned));
-            rec.history.record_edit(change, continuous, now);
+            rec.history.record_edit_in(change, continuous, batch, now);
             self.placement.clear_redo();
         }
         self.recount([id]);
@@ -196,9 +211,9 @@ impl AssetStore {
     }
 
     /// Writes several keys of one extension as one edit (a record table's rows, a bulk on/off): `None` removes a key.
-    /// One change is recorded as a single-key edit, which a `continuous` run in one cell coalesces into; several are one
-    /// step that never merges. A `batch` ties the step to an operation over many records (AP-UNDO-08). Returns the
-    /// changes recorded. `Err` when a key belongs to the GDT (nothing is written then).
+    /// One change is recorded as a single-key edit, which a `continuous` run in one cell coalesces into (within one
+    /// `batch`); several are one step that never merges. A `batch` ties the step to an operation over many records
+    /// (AP-UNDO-08). Returns the changes recorded. `Err` when a key belongs to the GDT (nothing is written then).
     pub fn apply_extension_step(
         &mut self,
         id: RecordId,
@@ -227,7 +242,7 @@ impl AssetStore {
         }
         let history = &mut self.records[id.index()].history;
         match (changes.as_slice(), batch) {
-            ([one], None) => history.record_edit(one.clone(), continuous, now),
+            ([one], batch) => history.record_edit_in(one.clone(), continuous, batch, now),
             _ => history.record_step(changes.clone(), batch, now),
         }
         self.placement.clear_redo();
@@ -299,6 +314,19 @@ impl AssetStore {
         for &id in ids {
             if self.records[id.index()].history.next_undo().is_some_and(|s| s.batch == Some(batch))
                 && self.undo_record(id, now).is_some()
+            {
+                done.push(id);
+            }
+        }
+        done
+    }
+
+    /// Redoes, on each of `ids`, the newest undone step when it belongs to `batch`. Returns the records redone.
+    pub fn redo_batch(&mut self, ids: &[RecordId], batch: BatchId) -> Vec<RecordId> {
+        let mut done = Vec::new();
+        for &id in ids {
+            if self.records[id.index()].history.next_redo().is_some_and(|s| s.batch == Some(batch))
+                && self.redo_record(id).is_some()
             {
                 done.push(id);
             }

@@ -210,7 +210,7 @@ fn ap_prop_30_add_property_lists_unset_rows_with_where_they_sit() {
 
 #[test]
 fn ap_prop_40_overrides_and_inherited() {
-    let p = FormProp { def: def("damage", "General", PropertyKind::Number), section: 0, extra: false };
+    let p = FormProp { def: def("damage", "General", PropertyKind::Number), section: 0, extra: false, ext: None };
     let inputs = StateInputs { own: Some("50"), parent: Some("40"), change: None, unowned: "40", rule: None };
     let st = state_of(&p, &inputs, &no_check);
     assert!(st.overrides() && !st.inherited());

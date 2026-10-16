@@ -1,0 +1,11 @@
+# Open the fixture's bulletweapons as a table.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type type:bulletweapon
+key space
+key ctrl-shift-p
+type results as table
+key enter
+expect #table-grid
+click role:checkbox "Select h1_ak47_mp"
+click role:checkbox "Select ar_stg44_zm"

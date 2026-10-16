@@ -52,6 +52,17 @@ pub struct FormProp {
     pub section: usize,
     /// A key the asset holds that the schema doesn't define (shown as text in "Other").
     pub extra: bool,
+    /// An extension's field or record table (AP-EXT-09): which extension, and whether it is a table.
+    pub ext: Option<ExtSlot>,
+}
+
+/// Where an extension row of the form comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtSlot {
+    /// Index into the type's extension schemas.
+    pub schema: usize,
+    /// A record table (`wtKick#`) rather than a flat field.
+    pub list: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -74,7 +85,14 @@ impl Form {
     /// The form for an asset of `schema` (already arranged for it) holding `own`. Properties are grouped by section in
     /// the order sections first appear (as C#'s `GroupBy`); keys the schema lacks follow in "Other", sorted ignoring
     /// case. Without a schema every key is a text row in "Properties".
+    #[allow(dead_code, reason = "the form tests build forms without extensions")]
     pub fn build(schema: Option<&AssetSchema>, own: &Values) -> Form {
+        Form::build_with(schema, own, &[])
+    }
+
+    /// [`Form::build`] with the type's extensions: their sections go after the deffile's and before "Other"
+    /// (AP-EXT-09), never as a matrix (AP-MTX-02).
+    pub fn build_with(schema: Option<&AssetSchema>, own: &Values, extensions: &[ap_ext::ExtensionSchema]) -> Form {
         let mut form = Form::default();
         let Some(schema) = schema else {
             let mut keys: Vec<(&str, &String)> = own.iter().collect();
@@ -101,6 +119,16 @@ impl Form {
             let defs = groups.remove(&name).unwrap_or_default();
             form.push_section(&name, defs, false);
         }
+        for (x, ext) in extensions.iter().enumerate() {
+            for section in &ext.sections {
+                let items: Vec<(PropertyDef, bool)> = section
+                    .items()
+                    .into_iter()
+                    .map(|item| (item.def().clone(), matches!(item, ap_ext::Item::List(_))))
+                    .collect();
+                form.push_extension_section(&section.title, items, x);
+            }
+        }
         let mut extras: Vec<(&str, &String)> = own.iter().filter(|(k, _)| schema.find(k).is_none()).collect();
         extras.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(a.0, b.0));
         if !extras.is_empty() {
@@ -115,6 +143,18 @@ impl Form {
         form
     }
 
+    fn push_extension_section(&mut self, name: &str, items: Vec<(PropertyDef, bool)>, schema: usize) {
+        let section = self.sections.len();
+        let mut props = Vec::with_capacity(items.len());
+        for (def, list) in items {
+            let i = self.props.len();
+            self.by_key.entry(fold_key(&def.key).into_owned()).or_insert(i);
+            self.props.push(FormProp { def, section, extra: false, ext: Some(ExtSlot { schema, list }) });
+            props.push(i);
+        }
+        self.sections.push(Section { name: name.to_owned(), props, grid: None });
+    }
+
     fn push_section(&mut self, name: &str, defs: Vec<PropertyDef>, extra: bool) {
         let section = self.sections.len();
         let grid = (!extra && defs.len() <= MATRIX_MAX_ROWS).then(|| key_grid::detect(name, &defs)).flatten();
@@ -122,7 +162,7 @@ impl Form {
         for def in defs {
             let i = self.props.len();
             self.by_key.entry(fold_key(&def.key).into_owned()).or_insert(i);
-            self.props.push(FormProp { def, section, extra });
+            self.props.push(FormProp { def, section, extra, ext: None });
             props.push(i);
         }
         self.sections.push(Section { name: name.to_owned(), props, grid });

@@ -98,9 +98,22 @@ impl History {
     /// (ignoring case) whose newest step is less than [`COALESCE_WINDOW_MS`] old; anything else is a step of its own.
     /// Clears redo.
     pub(crate) fn record_edit(&mut self, change: PropertyChange, continuous: bool, now: Timestamp) {
+        self.record_edit_in(change, continuous, None, now);
+    }
+
+    /// [`History::record_edit`] for an edit made by an operation that tracks its own steps (a table cell): the step
+    /// carries `batch`, and a continuous run merges only into a step of the same batch.
+    pub(crate) fn record_edit_in(
+        &mut self,
+        change: PropertyChange,
+        continuous: bool,
+        batch: Option<BatchId>,
+        now: Timestamp,
+    ) {
         self.redo.clear();
         if continuous
             && let Some(last) = self.undo.back_mut()
+            && last.batch == batch
             && let Some(k) = &last.coalesce
             && eq_ignore_case(k, &change.key)
             && now.since(last.at) < COALESCE_WINDOW_MS
@@ -111,7 +124,7 @@ impl History {
             return;
         }
         let coalesce = continuous.then(|| change.key.clone());
-        self.push(EditStep { changes: vec![change], batch: None, coalesce, at: now });
+        self.push(EditStep { changes: vec![change], batch, coalesce, at: now });
     }
 
     /// Records a multi-key step (already written) that never merges with its neighbours (AP-UNDO-04). An empty step is

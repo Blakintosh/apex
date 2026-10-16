@@ -17,6 +17,8 @@ ap-gdt.workspace = true
 ap-gdf.workspace = true
 ap-files.workspace = true
 ap-model.workspace = true
+# Schema extensions: extension sections and record tables in the editor, table and compare.
+ap-ext.workspace = true
 anyhow.workspace = true
 # Channels from the watcher's and the journal's threads to the UI thread.
 futures = { version = "0.3", default-features = false, features = ["std"] }

@@ -1,0 +1,7 @@
+# Compare the fixture's upgraded STG-44 with what it is based on.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type ar_stg44_upgraded
+key enter
+key ctrl-d
+expect #compare-grid

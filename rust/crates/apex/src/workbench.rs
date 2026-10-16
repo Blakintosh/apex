@@ -34,6 +34,8 @@ struct Loaded {
     runtime: Arc<ap_gdf::GdfRuntime>,
     root: std::path::PathBuf,
     shipped: Arc<ap_files::shipped::ShippedSet>,
+    // ── Extensions: the installed schema extensions, read with the deffiles ──
+    extensions: Arc<ap_ext::Registry>,
     millis: u128,
 }
 
@@ -66,6 +68,8 @@ pub struct Workbench {
     // ── Persistence (persist/): saving, the session journal, the watcher, settings ──
     persist: Entity<crate::persist::Persist>,
     _persist: Vec<Subscription>,
+    // ── Table mode and compare (overlays.rs): drawn over the editor area ──
+    pub(crate) overlays: crate::overlays::Overlays,
 }
 
 impl Workbench {
@@ -100,6 +104,7 @@ impl Workbench {
             focus: cx.focus_handle(),
             _load: None,
             ops: Default::default(),
+            overlays: Default::default(),
         };
         bench.load(cx);
         bench
@@ -120,11 +125,13 @@ impl Workbench {
             let (gdts, _unreadable) = ap_files::sources::load_for_store(&sources, enc, &guard, &|_| {});
             let deffiles = ap_files::sources::DeffileDir(root.join("deffiles"));
             let loaded = ap_gdf::load_all(&deffiles, None, &mut |_| {});
-            let schemas = loaded.schemas.iter().map(|(_, s)| s.clone()).collect();
+            let schemas: Vec<Arc<AssetSchema>> = loaded.schemas.iter().map(|(_, s)| s.clone()).collect();
             let runtime = Arc::new(ap_gdf::GdfRuntime::new(None));
             loaded.register_all(&runtime);
             let shipped = Arc::new(ap_files::shipped::ShippedSet::from_lists(&root));
-            Some(Loaded { gdts, schemas, runtime, root, shipped, millis: u128::from(crate::clock::now().since(started)) })
+            let extensions = Arc::new(crate::document::extensions_dir().map_or_else(ap_ext::Registry::default, |d| ap_ext::Registry::load(&d)));
+            extensions.check_targets(&schemas);
+            Some(Loaded { gdts, schemas, runtime, root, shipped, extensions, millis: u128::from(crate::clock::now().since(started)) })
         });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = task.await.flatten();
@@ -155,6 +162,7 @@ impl Workbench {
             document.root = Some(loaded.root);
             document.shipped = loaded.shipped;
             document.bodies = Some(bodies);
+            document.extensions = loaded.extensions;
             document
         });
         // Every view follows the document: the tabs' change dots, the Explorer's marks.
@@ -275,6 +283,11 @@ impl Workbench {
     /// Runs a command from a key, a menu or the palette.
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         if self.persist.update(cx, |p, cx| p.run(command, window, cx)) {
+            return;
+        }
+        // ── Table and compare take Undo and Redo while open (overlays.rs) ──
+        if self.run_in_overlay(command, window, cx) {
+            cx.notify();
             return;
         }
         if self.run_asset_command(command, None, window, cx) {
@@ -495,6 +508,10 @@ impl Workbench {
 
     /// The active tab's editor (editor/), or what to do first.
     fn render_editor(&self) -> AnyElement {
+        // ── Table mode and compare cover the editor area (overlays.rs) ──
+        if let Some(overlay) = self.overlays.element() {
+            return overlay;
+        }
         if let Some(editor) = self.active_editor() {
             return vstack().grow().child(editor).into_any_element();
         }
