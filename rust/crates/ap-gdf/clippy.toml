@@ -1,0 +1,27 @@
+# Tier: pure core. ap-gdf takes bytes and strings and returns data; ap-files does the IO.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+too-many-lines-threshold = 100
+
+disallowed-methods = [
+  { path = "std::fs::read",              reason = "ap-gdf is pure: take bytes as arguments" },
+  { path = "std::fs::read_to_string",    reason = "ap-gdf is pure" },
+  { path = "std::fs::write",             reason = "ap-gdf is pure: return data and let ap-files write it" },
+  { path = "std::fs::read_dir",          reason = "ap-gdf is pure" },
+  { path = "std::fs::metadata",          reason = "ap-gdf is pure" },
+  { path = "std::fs::File::open",        reason = "ap-gdf is pure" },
+  { path = "std::fs::File::create",      reason = "ap-gdf is pure" },
+  { path = "std::path::Path::exists",    reason = "ap-gdf is pure" },
+  { path = "std::process::Command::new", reason = "ap-gdf is pure" },
+  { path = "std::thread::spawn",         reason = "ap-gdf is synchronous and pure" },
+  { path = "std::thread::sleep",         reason = "ap-gdf is pure" },
+  { path = "std::env::var",              reason = "the composition root reads the environment once and passes it in" },
+  { path = "std::env::current_dir",      reason = "paths are arguments" },
+  { path = "std::time::Instant::now",    reason = "take time as an argument" },
+  { path = "std::time::SystemTime::now", reason = "take time as an argument" },
+]
+
+disallowed-types = [
+  { path = "std::fs::File",       reason = "ap-gdf is pure" },
+  { path = "std::process::Child", reason = "ap-gdf is pure" },
+]

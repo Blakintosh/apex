@@ -40,7 +40,7 @@ Machine: RTX 4070, 2560×1440 at 360 Hz as the main display, 4K at 150% as the s
 3. **A backstop.** Put a solid visual at the root of our target, in the theme's base colour. Then if a resize ever outruns the 3D for a frame, the gap shows the base colour, not the desktop. The scripted sweep never showed a gap, but a hand-dragged resize in the modal sizing loop hasn't been tried.
 4. **Clipping.** A viewport in a clipped container needs `SetClip` from GPUI's content mask. Apex's previews fill their panes, so this can come later.
 5. **Device loss.** Recreate the device, swap chains and targets, as Apex's `RecreateAfterLoss` does.
-6. **Tests.** `chase shot` (GPUI's `render_to_image`) sees the hole, not the 3D. Golden frames of the preview should come from the renderer's own offscreen readback (Apex.Shots already does this). Composition is checked with a screen capture, as here.
+6. **Tests.** `chase shot` (GPUI's `render_to_image`) sees the hole, not the 3D. `chase capture` (titanium-kit 24203f7) captures the window as the screen shows it, 3D included, in about 25 ms, even while covered: use it for screens with a preview. Golden frames of the renderer itself should still come from its own offscreen readback (Apex.Shots already does this), so they don't depend on the window.
 7. **Input.** Overlays on the viewport must `occlude()`, so a click on a chip doesn't also start an orbit. Drags use window-level mouse listeners, so they keep working outside the viewport.
 8. **Threading.** Apex renders on the UI thread today. Here a render thread owns the device, and the UI only sends requests, so a heavy frame can't stall the UI. The port should keep that: the renderer's state lives on the render thread, and the UI sends commands.
 

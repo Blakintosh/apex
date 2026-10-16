@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+members = ["crates/ap-gdt", "crates/ap-files", "crates/ap-gdf"]
+exclude = ["spikes"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+# GPUI Kit pins the exact gpui-pre snapshot it was built against (=0.3.9). Bump them together, in one PR.
+gpui-kit = { version = "=0.7.3", default-features = false, features = ["component", "assets"] }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+encoding_rs = "0.8"
+xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
+# The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
+# them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
+# titanium-kit's README); bump `rev` when the kit's change is committed.
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "24203f7f1c2d295f1fdb9b90201b3ff73b02d11a" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "24203f7f1c2d295f1fdb9b90201b3ff73b02d11a" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "24203f7f1c2d295f1fdb9b90201b3ff73b02d11a" }
+ap-gdt = { path = "crates/ap-gdt" }
+ap-gdf = { path = "crates/ap-gdf" }
+ap-files = { path = "crates/ap-files" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+# GPUI signatures are written `Context<Self>` everywhere (Zed does the same).
+elided_lifetimes_in_paths = "allow"
+
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+disallowed_types = "deny"
+disallowed_macros = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+mem_forget = "deny"
+undocumented_unsafe_blocks = "deny"
+let_underscore_future = "deny"
+large_futures = "warn"
+needless_collect = "warn"
+too_many_lines = "warn"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+debug = "line-tables-only"
