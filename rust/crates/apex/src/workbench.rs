@@ -549,7 +549,17 @@ impl Workbench {
 }
 
 impl Render for Workbench {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Window keys need focus somewhere in the window: at startup, and after a dialog or menu closes leaving
+        // nothing focused, take it back so Ctrl+S, Ctrl+P and the rest keep working (as Blackbird does).
+        if window.focused(cx).is_none() && !titanium::overlay::is_dialog_open(window, cx) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx).is_none() {
+                    focus.focus(window, cx);
+                }
+            });
+        }
         let bench = cx.entity();
         let scope = commands::route(key_scope("Workbench", &self.focus), move |c, window, cx| {
             bench.update(cx, |b, cx| b.run(c, window, cx));
