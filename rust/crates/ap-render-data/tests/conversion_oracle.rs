@@ -187,7 +187,8 @@ fn run_case(dir: &Path, c: &Case) -> Outcome {
 }
 
 fn oracle_dir() -> Option<PathBuf> {
-    std::env::var_os("APEX_TEST_BO3")?;
+    // EXR sources are read by the install's OpenEXR DLL.
+    images::set_install_root(Path::new(&std::env::var_os("APEX_TEST_BO3")?));
     std::env::var_os("APEX_CONVERSION_ORACLE").map(PathBuf::from).filter(|p| p.join("cases.tsv").is_file())
 }
 

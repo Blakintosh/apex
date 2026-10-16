@@ -23,6 +23,7 @@ fn ispc_matches_csharp() {
         return;
     };
     let dir = PathBuf::from(dir);
+    images::set_install_root(Path::new(&bo3));
     let bin = std::env::var_os("APEX_ISPC_BIN").map_or_else(|| Path::new(&bo3).join("bin"), PathBuf::from);
     let ispc = Ispc::load(&bin).expect("load ispc_texcomp64r.dll");
     let text = std::fs::read_to_string(dir.join("cases.tsv")).expect("cases.tsv");

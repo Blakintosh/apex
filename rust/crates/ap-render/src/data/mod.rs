@@ -117,6 +117,8 @@ pub struct RenderData {
 impl RenderData {
     pub fn open(root: &Path, options: DataOptions) -> Result<RenderData> {
         let install = InstallPaths::new(root);
+        // EXR sources are read by the install's OpenEXR DLL (C# `NativeLibs.GetExr`).
+        conv::set_install_root(root);
         let apex_cache = Arc::new(match options.apex_cache_root {
             Some(r) => ApexToolsGfxCache::new(r),
             None => ApexToolsGfxCache::from_system().context("no LOCALAPPDATA for Apex's cache")?,

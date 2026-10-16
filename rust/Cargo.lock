@@ -311,13 +311,12 @@ dependencies = [
  "exr",
  "half",
  "lz4_flex",
- "miniz_oxide 0.8.9",
- "png 0.18.1",
  "rayon",
  "serde_json",
+ "smallvec",
  "tempfile",
  "thiserror 2.0.21",
- "weezl",
+ "windows 0.62.2",
 ]
 
 [[package]]

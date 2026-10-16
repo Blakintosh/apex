@@ -5,23 +5,25 @@
 //! The payload is `u32 dxgi, u32 alphaType, u32 levels, {u32 w, h, bpp; data}[]`. Everything up to the block encoder is
 //! here, in Rust. BC4 and BC5 are APE's own encoder ([`ldxt`]); BC1, BC3, BC6H and BC7 are Intel's ISPC texture
 //! compressor, which APE loads from the install's `bin\ispc_texcomp64r.dll`. Its output depends on that build, so it
-//! isn't re-implemented: the caller hands in an [`IspcCompressor`] that calls the DLL (FFI lives outside this crate,
-//! which has no `unsafe`).
+//! isn't re-implemented: the caller hands in an [`IspcCompressor`] that calls the DLL (that FFI lives outside this crate). The only
+//! `unsafe` here is the source decoders' WIC and OpenEXR calls ([`wic`], [`openexr`]).
 
 mod block_decoder;
 mod decode;
 mod ldxt;
 mod processing;
+#[cfg(windows)]
+mod openexr;
 mod settings;
-mod tiff_reader;
-mod wic_gray16;
+#[cfg(windows)]
+mod wic;
 
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
 pub use block_decoder::decode as decode_level;
-pub use decode::{MAX_DIMENSION, is_supported, load as load_source, load_exr_rgba8, read_exr_halves};
+pub use decode::{MAX_DIMENSION, is_supported, load as load_source, load_exr_rgba8, read_exr_halves, set_install_root};
 pub use processing::{FloatImage, PackedLevel};
 pub use settings::{ImageConversionSettings, ImageType, MIP_NONE, Semantic, UNCOMPRESSED, semantic_of};
 
@@ -395,6 +397,13 @@ mod tests {
     #[test]
     fn ap_shots_69_exr_decodes_like_openexr() -> DataResult<()> {
         let dir = tempfile::tempdir().map_err(|e| DataError::io("tempdir", e))?;
+        // A PNG named .exr isn't an OpenEXR file (checked before the DLL is needed).
+        let fake = dir.path().join("apex_exr_png.exr");
+        std::fs::write(&fake, b"\x89PNG\r\n\x1a\n0000").map_err(|e| DataError::io(&fake, e))?;
+        assert!(load_exr_rgba8(&fake).err().is_some_and(|e| e.to_string().starts_with("Not an OpenEXR file")));
+        // The rest reads through the install's OpenEXR DLL, so it needs the install (read only).
+        let Some(root) = std::env::var_os("APEX_TEST_BO3") else { return Ok(()) };
+        set_install_root(Path::new(&root));
         let exr = dir.path().join("apex_exr_hdr.exr");
         let (r, g, b, a) = ([0.5, 4.0, -1.0, f32::NAN], [0.25, 1.0, 0.0, 0.0], [0.75, 2.0, 0.0, 0.0], [0.25, 1.0, 1.0, 1.0]);
         std::fs::write(&exr, uncompressed_exr(4, [&r, &g, &b, &a])).map_err(|e| DataError::io(&exr, e))?;
@@ -408,10 +417,6 @@ mod tests {
         assert_eq!(&img.data[..4], &[0.5, 0.25, 0.75, 0.25]);
         assert_eq!(img.data[8], 0.0);
         assert!(img.data[12].is_nan());
-        // A PNG named .exr isn't an OpenEXR file.
-        let fake = dir.path().join("apex_exr_png.exr");
-        std::fs::write(&fake, b"\x89PNG\r\n\x1a\n0000").map_err(|e| DataError::io(&fake, e))?;
-        assert!(load_exr_rgba8(&fake).err().is_some_and(|e| e.to_string().starts_with("Not an OpenEXR file")));
         Ok(())
     }
 
