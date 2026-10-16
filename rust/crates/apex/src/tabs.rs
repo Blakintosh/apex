@@ -1,0 +1,287 @@
+//! Editor tabs (AP-EDT): one preview slot that the next preview open replaces in place, kept tabs, recency order for
+//! Ctrl+Tab and the overflow list, and Back/Forward history. Plain data; the workbench draws it with `TabStrip`.
+
+use ap_model::record::RecordId;
+
+/// Back/Forward keeps this many visits (AP-EDT).
+pub const HISTORY_CAP: usize = 100;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tab {
+    pub id: RecordId,
+    /// The replaceable preview tab (italic title).
+    pub preview: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct Tabs {
+    pub open: Vec<Tab>,
+    pub active: Option<usize>,
+    /// Newest first: Ctrl+Tab's order and the overflow list's.
+    mru: Vec<RecordId>,
+    back: Vec<RecordId>,
+    forward: Vec<RecordId>,
+    /// While Ctrl+Tab walks, the order frozen at its start and where the walk is.
+    walk: Option<(Vec<RecordId>, usize)>,
+}
+
+impl Tabs {
+    pub fn active_id(&self) -> Option<RecordId> {
+        self.active.and_then(|i| self.open.get(i)).map(|t| t.id)
+    }
+
+    pub fn mru(&self) -> &[RecordId] {
+        &self.mru
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+
+    /// Opens `id`: activates its tab if open (a kept open pins a preview tab), otherwise replaces the preview tab in
+    /// place (preview) or adds a kept tab after the active one.
+    pub fn open(&mut self, id: RecordId, preview: bool) {
+        let before = self.active_id();
+        if let Some(i) = self.open.iter().position(|t| t.id == id) {
+            if !preview {
+                self.open[i].preview = false;
+            }
+            self.activate(i);
+        } else if let Some(i) = self.open.iter().position(|t| t.preview).filter(|_| preview) {
+            self.open[i] = Tab { id, preview: true };
+            self.activate(i);
+        } else {
+            let at = self.active.map_or(self.open.len(), |a| a + 1).min(self.open.len());
+            self.open.insert(at, Tab { id, preview });
+            self.activate(at);
+        }
+        self.record_visit(before);
+    }
+
+    /// Pins the active tab (an edit, a deffile button, an anim edit, or landing on it with Ctrl+Tab).
+    pub fn pin_active(&mut self) {
+        if let Some(i) = self.active {
+            self.open[i].preview = false;
+        }
+    }
+
+    /// Closes tab `index`; the tab to its right becomes active, else the one to its left. Not a visit.
+    pub fn close(&mut self, index: usize) {
+        if index >= self.open.len() {
+            return;
+        }
+        let id = self.open.remove(index).id;
+        self.mru.retain(|m| *m != id);
+        self.active = match self.active {
+            _ if self.open.is_empty() => None,
+            Some(a) if a == index => Some(index.min(self.open.len() - 1)),
+            Some(a) if a > index => Some(a - 1),
+            other => other,
+        };
+        if let Some(a) = self.active {
+            self.touch(self.open[a].id);
+        }
+    }
+
+    pub fn close_others(&mut self, keep: usize) {
+        if let Some(tab) = self.open.get(keep).copied() {
+            self.open = vec![tab];
+            self.mru.retain(|m| *m == tab.id);
+            self.active = Some(0);
+        }
+    }
+
+    /// Closes every tab of a record that's gone (deleted, or dropped by a reload).
+    pub fn forget(&mut self, id: RecordId) {
+        while let Some(i) = self.open.iter().position(|t| t.id == id) {
+            self.close(i);
+        }
+        self.back.retain(|b| *b != id);
+        self.forward.retain(|f| *f != id);
+    }
+
+    /// Selects tab `index` (a click or the strip's keys): a visit.
+    pub fn select(&mut self, index: usize) {
+        let before = self.active_id();
+        if index < self.open.len() {
+            self.activate(index);
+            self.record_visit(before);
+        }
+    }
+
+    /// Ctrl+Tab (`forward`) or Ctrl+Shift+Tab: walks the recency order frozen when the walk began. Not a visit until
+    /// it ends; landing on a preview tab pins it.
+    pub fn cycle(&mut self, forward: bool) {
+        if self.open.len() < 2 {
+            return;
+        }
+        let (order, at) = self.walk.get_or_insert_with(|| (self.mru.clone(), 0));
+        let n = order.len();
+        if n == 0 {
+            return;
+        }
+        *at = if forward { (*at + 1) % n } else { (*at + n - 1) % n };
+        let id = order[*at];
+        if let Some(i) = self.open.iter().position(|t| t.id == id) {
+            self.active = Some(i);
+        }
+    }
+
+    /// Ctrl released (or the window lost focus): the walk ends where it landed, which becomes a visit.
+    pub fn end_cycle(&mut self) {
+        if let Some((order, at)) = self.walk.take()
+            && let Some(&start) = order.first()
+            && order.get(at) != Some(&start)
+        {
+            self.pin_active();
+            if let Some(id) = self.active_id() {
+                self.touch(id);
+            }
+            push_capped(&mut self.back, start);
+            self.forward.clear();
+        }
+    }
+
+    /// Alt+← : the previous visit, skipping ones whose asset is gone (`exists`). Opens it as a preview.
+    pub fn back(&mut self, exists: impl Fn(RecordId) -> bool) -> Option<RecordId> {
+        while let Some(id) = self.back.pop() {
+            if exists(id) {
+                if let Some(cur) = self.active_id() {
+                    push_capped(&mut self.forward, cur);
+                }
+                self.open_without_visit(id);
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    /// Alt+→ : the next visit, skipping gone ones.
+    pub fn forward(&mut self, exists: impl Fn(RecordId) -> bool) -> Option<RecordId> {
+        while let Some(id) = self.forward.pop() {
+            if exists(id) {
+                if let Some(cur) = self.active_id() {
+                    push_capped(&mut self.back, cur);
+                }
+                self.open_without_visit(id);
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    fn open_without_visit(&mut self, id: RecordId) {
+        let (back, forward) = (std::mem::take(&mut self.back), std::mem::take(&mut self.forward));
+        self.open(id, true);
+        self.back = back;
+        self.forward = forward;
+    }
+
+    fn activate(&mut self, index: usize) {
+        self.active = Some(index);
+        self.walk = None;
+        self.touch(self.open[index].id);
+    }
+
+    fn touch(&mut self, id: RecordId) {
+        self.mru.retain(|m| *m != id);
+        self.mru.insert(0, id);
+    }
+
+    /// A change of active asset is a visit: the previous one goes on Back and Forward clears.
+    fn record_visit(&mut self, before: Option<RecordId>) {
+        if let Some(prev) = before
+            && Some(prev) != self.active_id()
+        {
+            push_capped(&mut self.back, prev);
+            self.forward.clear();
+        }
+    }
+}
+
+fn push_capped(stack: &mut Vec<RecordId>, id: RecordId) {
+    if stack.last() != Some(&id) {
+        stack.push(id);
+    }
+    if stack.len() > HISTORY_CAP {
+        stack.remove(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(i: u32) -> RecordId {
+        RecordId::from_index(i as usize)
+    }
+
+    #[test]
+    fn ap_edt_preview_tab_is_replaced_in_place_and_a_kept_open_pins_it() {
+        let mut t = Tabs::default();
+        t.open(r(1), false);
+        t.open(r(2), true);
+        t.open(r(3), true);
+        assert_eq!(t.open.iter().map(|x| x.id).collect::<Vec<_>>(), vec![r(1), r(3)]);
+        assert!(t.open[1].preview);
+        t.open(r(3), false);
+        assert!(!t.open[1].preview);
+        t.open(r(4), true);
+        assert_eq!(t.open.len(), 3);
+    }
+
+    #[test]
+    fn ap_edt_closing_activates_the_right_neighbour_else_the_left() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        t.select(1);
+        t.close(1);
+        assert_eq!(t.active_id(), Some(r(3)));
+        t.close(1);
+        assert_eq!(t.active_id(), Some(r(1)));
+        t.close(0);
+        assert_eq!(t.active_id(), None);
+    }
+
+    #[test]
+    fn ap_edt_back_and_forward_walk_visits_and_skip_gone_assets() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        assert_eq!(t.back(|id| id != r(2)), Some(r(1)));
+        assert_eq!(t.forward(|_| true), Some(r(3)));
+        assert!(!t.can_go_forward());
+    }
+
+    #[test]
+    fn ap_edt_history_is_capped() {
+        let mut t = Tabs::default();
+        for i in 0..150 {
+            t.open(r(i), true);
+        }
+        assert_eq!(t.back.len(), HISTORY_CAP);
+    }
+
+    #[test]
+    fn ap_edt_ctrl_tab_walks_recency_frozen_then_records_one_visit() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        // Recency: 3, 2, 1.
+        t.cycle(true);
+        assert_eq!(t.active_id(), Some(r(2)));
+        t.cycle(true);
+        assert_eq!(t.active_id(), Some(r(1)));
+        t.end_cycle();
+        assert_eq!(t.mru()[0], r(1));
+        assert_eq!(t.back(|_| true), Some(r(3)));
+    }
+}

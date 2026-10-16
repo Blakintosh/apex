@@ -190,8 +190,10 @@ impl Explorer {
         let _ = TokenKind::Name;
     }
 
-    /// Applies a tree event; returns the asset to open when one was chosen.
-    pub fn handle(&mut self, event: TreeEvent, cx: &mut Context<Self>) -> Option<RecordId> {
+    /// Applies a tree event; returns the asset to open and whether as the preview tab (a click) or kept (Enter or a
+    /// double-click).
+    pub fn handle(&mut self, event: TreeEvent, cx: &mut Context<Self>) -> Option<(RecordId, bool)> {
+        let preview = !matches!(event, TreeEvent::Activate { .. });
         let index = match event {
             TreeEvent::Select { index, .. } | TreeEvent::Activate { index } | TreeEvent::ToggleGroup { index } => index,
             TreeEvent::Check { .. } => return None,
@@ -210,7 +212,7 @@ impl Explorer {
             Some(Row::Asset { id, .. }) => {
                 self.selected = Some(id);
                 cx.notify();
-                Some(id)
+                Some((id, preview))
             }
             None => None,
         }
@@ -228,7 +230,7 @@ fn find_ci(haystack: &str, needle: &str) -> Option<Range<usize>> {
 }
 
 /// The asset kind's colour dot: weapons, surfaces, effects and animation, sound.
-fn kind_of(type_name: &str) -> Option<Kind> {
+pub fn kind_of(type_name: &str) -> Option<Kind> {
     let t = type_name.to_ascii_lowercase();
     if t.contains("weapon") || t.starts_with("attachment") || t == "camo" || t.contains("weaponcamo") {
         Some(Kind::A)

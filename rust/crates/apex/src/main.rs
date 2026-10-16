@@ -3,6 +3,7 @@
 mod commands;
 mod document;
 mod explorer;
+mod tabs;
 mod workbench;
 
 use titanium::prelude::*;

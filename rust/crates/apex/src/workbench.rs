@@ -1,6 +1,7 @@
 //! The main window: title bar and menus, the Explorer, the editor card and the status bar. The install is found, its
 //! GDTs indexed and its deffiles interpreted on a background task; the window is up and drawn before any of it lands.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -10,8 +11,10 @@ use ap_model::record::RecordId;
 use ap_model::store::{AssetStore, GdtLoad};
 use titanium::prelude::*;
 
+use crate::commands::{self, Command};
 use crate::document::Document;
 use crate::explorer::Explorer;
+use crate::tabs::Tabs;
 
 /// Where finding and loading the install stands.
 pub enum Install {
@@ -50,7 +53,10 @@ pub struct Workbench {
     tree_scroll: UniformListScrollHandle,
     props_scroll: UniformListScrollHandle,
     menu_bar: Entity<MenuBarState>,
-    open: Option<Open>,
+    tabs: Tabs,
+    /// What each open tab shows, built when it's first opened.
+    opened: HashMap<RecordId, Open>,
+    focus: titanium::actions::FocusHandle,
     _load: Option<Task<()>>,
 }
 
@@ -66,7 +72,9 @@ impl Workbench {
             tree_scroll: UniformListScrollHandle::new(),
             props_scroll: UniformListScrollHandle::new(),
             menu_bar: MenuBarState::new(cx),
-            open: None,
+            tabs: Tabs::default(),
+            opened: HashMap::new(),
+            focus: cx.focus_handle(),
             _load: None,
         };
         bench.load(cx);
@@ -118,7 +126,22 @@ impl Workbench {
         cx.notify();
     }
 
-    fn open_asset(&mut self, id: RecordId, cx: &mut Context<Self>) {
+    fn open_asset(&mut self, id: RecordId, preview: bool, cx: &mut Context<Self>) {
+        self.tabs.open(id, preview);
+        if !self.opened.contains_key(&id) {
+            self.build_open(id, cx);
+        }
+        self.forget_closed();
+        cx.notify();
+    }
+
+    /// Drops what closed tabs showed.
+    fn forget_closed(&mut self) {
+        let open: Vec<RecordId> = self.tabs.open.iter().map(|t| t.id).collect();
+        self.opened.retain(|id, _| open.contains(id));
+    }
+
+    fn build_open(&mut self, id: RecordId, cx: &mut Context<Self>) {
         let Some(document) = self.document.clone() else { return };
         let store = &document.read(cx).store;
         let rec = store.record(id);
@@ -144,25 +167,164 @@ impl Workbench {
                 set: true,
             })),
         }
-        self.open = Some(Open { name: rec.name().to_string().into(), kind: rec.type_name().to_string().into(), gdt: gdt.into(), lines });
+        self.opened.insert(id, Open { name: rec.name().to_string().into(), kind: rec.type_name().to_string().into(), gdt: gdt.into(), lines });
+    }
+
+    /// Runs a command from a key, a menu or the palette.
+    pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::CloseTab => {
+                if let Some(i) = self.tabs.active {
+                    self.tabs.close(i);
+                }
+            }
+            Command::CloseOtherTabs => {
+                if let Some(i) = self.tabs.active {
+                    self.tabs.close_others(i);
+                }
+            }
+            Command::NextTab => self.tabs.cycle(true),
+            Command::PreviousTab => self.tabs.cycle(false),
+            Command::Back | Command::Forward => {
+                let live: std::collections::HashSet<RecordId> = match &self.document {
+                    Some(d) => d.read(cx).store.records().map(|(id, _)| id).collect(),
+                    None => Default::default(),
+                };
+                let exists = |id: RecordId| live.contains(&id);
+                let landed = if command == Command::Back { self.tabs.back(exists) } else { self.tabs.forward(exists) };
+                if let Some(id) = landed
+                    && !self.opened.contains_key(&id)
+                {
+                    self.build_open(id, cx);
+                }
+            }
+            Command::ThemeGraphite => Theme::set(ThemeId::Graphite, cx),
+            Command::ThemeSlate => Theme::set(ThemeId::Slate, cx),
+            Command::ThemeMidnight => Theme::set(ThemeId::Midnight, cx),
+            Command::ThemeLight => Theme::set(ThemeId::Light, cx),
+            Command::ThemeSystem => {
+                Theme::set(if titanium::theme::system_is_dark(cx) { ThemeId::Graphite } else { ThemeId::Light }, cx);
+            }
+            Command::SearchAssets => {
+                let input = self.explorer.read(cx).input.clone();
+                input.update(cx, |i, cx| i.focus(window, cx));
+            }
+            Command::About => titanium::overlay::message(window, cx, "Apex", "The Black Ops III asset editor, in Rust."),
+            Command::Exit => cx.quit(),
+            Command::OpenFileMenu => self.open_menu(0, window, cx),
+            Command::OpenEditMenu => self.open_menu(1, window, cx),
+            Command::OpenViewMenu => self.open_menu(2, window, cx),
+            Command::OpenAssetMenu => self.open_menu(3, window, cx),
+            Command::OpenToolsMenu => self.open_menu(4, window, cx),
+            Command::OpenHelpMenu => self.open_menu(5, window, cx),
+            _ => {}
+        }
+        self.forget_closed();
         cx.notify();
     }
 
-    fn menus(&self) -> MenuBar {
-        let themes = [("Graphite", ThemeId::Graphite), ("Slate", ThemeId::Slate), ("Midnight", ThemeId::Midnight), ("Light", ThemeId::Light)]
-            .into_iter()
-            .map(|(label, id)| MenuEntry::item(label, move |_, cx| Theme::set(id, cx)))
-            .collect();
+    fn open_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_bar.update(cx, |m, cx| m.open(index, window, cx));
+    }
+
+
+    fn menus(&self, cx: &mut Context<Self>) -> MenuBar {
+        let bench = cx.entity();
+        let item = |c: Command| {
+            let bench = bench.clone();
+            commands::item(c, move |c, window, cx| bench.update(cx, |b, cx| b.run(c, window, cx)))
+        };
+        let themes = vec![
+            item(Command::ThemeSystem),
+            item(Command::ThemeGraphite),
+            item(Command::ThemeSlate),
+            item(Command::ThemeMidnight),
+            item(Command::ThemeLight),
+        ];
         MenuBar::new("menu-bar")
             .state(&self.menu_bar)
-            .menu("File", vec![MenuEntry::item("Exit", |_, cx| cx.quit())])
-            .menu("Edit", vec![MenuEntry::item("Undo", |_, _| {}).disabled(Some("Nothing to undo"))])
-            .menu("View", vec![MenuEntry::submenu("Theme", themes)])
-            .menu("Asset", vec![MenuEntry::item("Compare with…", |_, _| {}).disabled(Some("Open an asset first"))])
-            .menu("Tools", vec![MenuEntry::item("Stock library", |_, _| {}).disabled(Some("Not ported yet"))])
-            .menu("Help", vec![MenuEntry::item("About Apex", |window, cx| {
-                titanium::overlay::message(window, cx, "Apex", "The Black Ops III asset editor, in Rust.");
-            })])
+            .menu("File", vec![
+                item(Command::NewAsset),
+                item(Command::NewGdt),
+                MenuEntry::Separator,
+                item(Command::SaveAll),
+                item(Command::RestorePrevious),
+                item(Command::DiscardAll),
+                MenuEntry::Separator,
+                item(Command::Exit),
+            ])
+            .menu("Edit", vec![
+                item(Command::Undo),
+                item(Command::Redo),
+                MenuEntry::Separator,
+                item(Command::CutAssets),
+                item(Command::CopyAssets),
+                item(Command::PasteAssets),
+                item(Command::Delete),
+                MenuEntry::Separator,
+                item(Command::QuickOpen),
+                item(Command::ShowCommands),
+                item(Command::OpenRecent),
+                item(Command::GoToProperty),
+                item(Command::FilterProperties),
+                item(Command::SearchAssets),
+                MenuEntry::Separator,
+                item(Command::Back),
+                item(Command::Forward),
+            ])
+            .menu("View", vec![
+                item(Command::ToggleExplorer),
+                item(Command::ToggleInspector),
+                item(Command::MaximizePreview),
+                item(Command::PreviewWindow),
+                MenuEntry::Separator,
+                item(Command::ShowAllProperties),
+                item(Command::ShowSetProperties),
+                item(Command::ShowChangedProperties),
+                item(Command::ShowProblemProperties),
+                item(Command::ShowOverrides),
+                MenuEntry::Separator,
+                item(Command::GroupByGdt),
+                item(Command::GroupByType),
+                item(Command::CollapseAll),
+                MenuEntry::Separator,
+                item(Command::NextTab),
+                item(Command::PreviousTab),
+                item(Command::CloseTab),
+                item(Command::CloseOtherTabs),
+                item(Command::ShowAllTabs),
+                MenuEntry::Separator,
+                MenuEntry::submenu("Theme", themes),
+            ])
+            .menu("Asset", vec![
+                item(Command::Compare),
+                item(Command::OpenAsTable),
+                MenuEntry::Separator,
+                item(Command::Rename),
+                item(Command::Duplicate),
+                item(Command::DuplicateTo),
+                item(Command::MoveTo),
+                item(Command::Derive),
+                item(Command::Underive),
+                item(Command::ChangeWeaponClass),
+                MenuEntry::Separator,
+                item(Command::AddProperty),
+                item(Command::UndoAllChanges),
+                MenuEntry::Separator,
+                item(Command::GoToParent),
+                item(Command::GoToReference),
+                item(Command::Pin),
+                item(Command::Reveal),
+                item(Command::CopyName),
+            ])
+            .menu("Tools", vec![
+                item(Command::Components),
+                item(Command::StockSounds),
+                item(Command::SyncWithRadiant),
+                MenuEntry::Separator,
+                item(Command::CheckForUpdates),
+            ])
+            .menu("Help", vec![item(Command::WhatsNew), item(Command::About)])
     }
 
     fn status(&self) -> String {
@@ -200,14 +362,14 @@ impl Workbench {
                 })
                 .on_event(move |event, _, cx| {
                     if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
-                        bench.update(cx, |b, cx| b.open_asset(open, cx));
+                        bench.update(cx, |b, cx| b.open_asset(open.0, open.1, cx));
                     }
                 }),
             )
     }
 
     fn render_editor(&self) -> AnyElement {
-        let Some(open) = &self.open else {
+        let Some(open) = self.tabs.active_id().and_then(|id| self.opened.get(&id)) else {
             let (title, message) = match &self.install {
                 Install::Loading => ("Loading the install", "Indexing every GDT the BO3 tools list."),
                 Install::NotFound => ("Find your Black Ops III install", "Apex looked in TA_TOOLS_PATH and your Steam libraries."),
@@ -244,19 +406,67 @@ impl Workbench {
     }
 }
 
+impl Workbench {
+    fn render_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let document = self.document.as_ref()?.read(cx);
+        if self.tabs.open.is_empty() {
+            return None;
+        }
+        let tabs = self
+            .tabs
+            .open
+            .iter()
+            .map(|t| {
+                let rec = document.store.record(t.id);
+                let mut tab = Tab::new(rec.name().to_string()).preview(t.preview).changed(document.store.change_count(t.id) > 0);
+                if let Some(kind) = crate::explorer::kind_of(rec.type_name()) {
+                    tab = tab.kind(kind);
+                }
+                tab
+            })
+            .collect();
+        let bench = cx.entity();
+        let order: Vec<usize> =
+            self.tabs.mru().iter().filter_map(|id| self.tabs.open.iter().position(|t| t.id == *id)).collect();
+        Some(
+            TabStrip::new("editor-tabs", "Open assets", tabs, self.tabs.active.unwrap_or(0)).overflow_order(order).on_event(
+                move |event, _, cx| {
+                    bench.update(cx, |b, cx| {
+                        match event {
+                            TabEvent::Select(i) => b.tabs.select(i),
+                            TabEvent::Close(i) => b.tabs.close(i),
+                            TabEvent::Menu(_) => {}
+                        }
+                        b.forget_closed();
+                        cx.notify();
+                    });
+                },
+            )
+            .into_any_element(),
+        )
+    }
+}
+
 impl Render for Workbench {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        panel(Surface::Base)
-            .fill()
-            .child(TitleBar::new().left(self.menus()))
-            .child(
-                hstack()
-                    .grow()
-                    .gap(Space::S2)
-                    .pad_x(Space::S2)
-                    .child(self.render_explorer(cx))
-                    .child(self.render_editor()),
-            )
-            .child(StatusBar::new().message(self.status()))
+        let bench = cx.entity();
+        let scope = commands::route(key_scope("Workbench", &self.focus), move |c, window, cx| {
+            bench.update(cx, |b, cx| b.run(c, window, cx));
+        });
+        let tabs = self.render_tabs(cx);
+        scope.child(
+            panel(Surface::Base)
+                .fill()
+                .child(TitleBar::new().left(self.menus(cx)))
+                .child(
+                    hstack()
+                        .grow()
+                        .gap(Space::S2)
+                        .pad_x(Space::S2)
+                        .child(self.render_explorer(cx))
+                        .child(vstack().grow().children(tabs).child(self.render_editor())),
+                )
+                .child(StatusBar::new().message(self.status())),
+        )
     }
 }

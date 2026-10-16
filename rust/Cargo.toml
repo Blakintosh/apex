@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data"]
+members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock"]
 default-members = ["crates/apex"]
 exclude = ["spikes"]
 
@@ -22,14 +22,15 @@ xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 # The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
 # them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "0bfa2638ee6378b4fa305b13db2fb56d92c12760" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "0bfa2638ee6378b4fa305b13db2fb56d92c12760" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "0bfa2638ee6378b4fa305b13db2fb56d92c12760" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "6d5bdf65b5b9edae1db838f84df2ff23125b9971" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "6d5bdf65b5b9edae1db838f84df2ff23125b9971" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "6d5bdf65b5b9edae1db838f84df2ff23125b9971" }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
 ap-files = { path = "crates/ap-files" }
 ap-model = { path = "crates/ap-model" }
 ap-render-data = { path = "crates/ap-render-data" }
+ap-stock = { path = "crates/ap-stock" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
