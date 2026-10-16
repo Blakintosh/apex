@@ -32,6 +32,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ap-model"
+version = "0.1.0"
+dependencies = [
+ "ap-gdf",
+ "ap-gdt",
+ "thiserror",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

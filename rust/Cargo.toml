@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ap-gdt", "crates/ap-files", "crates/ap-gdf"]
+members = ["crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model"]
 exclude = ["spikes"]
 
 [workspace.package]
@@ -27,6 +27,7 @@ winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c490d1352ca8
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
 ap-files = { path = "crates/ap-files" }
+ap-model = { path = "crates/ap-model" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

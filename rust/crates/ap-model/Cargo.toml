@@ -1,0 +1,15 @@
+[package]
+name = "ap-model"
+description = "Apex's asset model, pure: records and their edits, undo, placement, search, validation, and the save plan."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+ap-gdt.workspace = true
+ap-gdf.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
