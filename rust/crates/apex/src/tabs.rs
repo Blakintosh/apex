@@ -250,6 +250,27 @@ mod tests {
     }
 
     #[test]
+    fn ap_edt_ctrl_tab_walk_ends_on_release_pins_and_records_a_visit() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        t.open(r(4), true);
+        // Walking does not record a visit.
+        let visits = t.back.len();
+        t.cycle(true);
+        assert_eq!(t.back.len(), visits);
+        let landed = t.active_id();
+        assert_ne!(landed, Some(r(4)));
+        t.end_cycle();
+        assert_eq!(t.active_id(), landed);
+        assert_eq!(t.back.len(), visits + 1);
+        // A second end (Ctrl up again, then focus lost) is harmless.
+        t.end_cycle();
+        assert_eq!(t.back(|_| true), Some(r(4)));
+    }
+
+    #[test]
     fn ap_edt_back_and_forward_walk_visits_and_skip_gone_assets() {
         let mut t = Tabs::default();
         for i in 1..=3 {

@@ -130,6 +130,13 @@ impl Workbench {
             bench.load(cx);
         }
         bench.chrome_started(window, cx);
+        // The window losing focus ends a Ctrl+Tab walk too (the C# Deactivated).
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.end_tab_walk(cx);
+            }
+        })
+        .detach();
         // ── Preview: the dock follows the active tab (preview/) ──
         crate::preview::Hub::install(&cx.entity(), window, cx);
         bench
@@ -331,6 +338,12 @@ impl Workbench {
         true
     }
     // ── end Asset editor ──
+
+    /// Ctrl released, or the window lost focus: a Ctrl+Tab walk ends where it landed (pins a preview tab, records Back).
+    pub(crate) fn end_tab_walk(&mut self, cx: &mut Context<Self>) {
+        self.tabs.end_cycle();
+        cx.notify();
+    }
 
     /// Runs a command from a key, a menu or the palette. A failure inside it is reported and Apex keeps running
     /// (AP-BOOT-09, AP-BOOT-13).
@@ -661,6 +674,13 @@ impl Render for Workbench {
         let bench = cx.entity();
         let scope = commands::route(key_scope("Workbench", &self.focus), move |c, window, cx| {
             bench.update(cx, |b, cx| b.run(c, window, cx));
+        });
+        // Letting go of Ctrl ends a Ctrl+Tab walk (AP-EDT; the C# MainWindow.OnKeyUp / OnKeyDown).
+        let walker = cx.entity();
+        let scope = scope.on_modifiers_changed(move |event, _, cx| {
+            if !event.modifiers.control {
+                walker.update(cx, |b, cx| b.end_tab_walk(cx));
+            }
         });
         let tabs = self.render_tabs(cx);
         self.sync_window_title(window, cx);

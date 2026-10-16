@@ -312,10 +312,19 @@ impl Workbench {
     }
 
     /// The title bar's right end: the update chip while there is an update, then the session chip and Save.
-    pub(crate) fn chrome_title_right(&self, cx: &App) -> AnyElement {
+    pub(crate) fn chrome_title_right(&self, cx: &mut Context<Self>) -> AnyElement {
+        // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
+        let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
+            Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
+                .kind(ButtonKind::Ghost)
+                .icon(Icon::Search)
+                .tooltip(crate::commands::PALETTE_SENTENCE)
+                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
+        });
         hstack()
             .gap(Space::S1)
             .align(Align::Center)
+            .children(command_box)
             .children(updates_view::chip(&self.chrome.updates, cx))
             .child(crate::persist::Persist::render_title(&self.persist, cx))
             .into_any_element()
