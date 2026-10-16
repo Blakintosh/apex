@@ -143,8 +143,9 @@ dotnet build Apex.slnx -c Release
 .\release.ps1 -AllowDirty
 ```
 
-`release.ps1` builds the single-file `Apex.exe`, the bundle and `apex-setup.exe` into `artifacts\`; the setup is built
-from gscode-installer, checked out beside this repo (`-Installer` says where).
+`release.ps1` builds the single-file `Apex.exe` and the bundle into `artifacts\`, with `apex.json` (this repo's
+`components.json`, filled in) inside the zip; `apex-setup.exe` is built from that zip by gscode-installer's release
+train.
 
 `Apex.Shots` drives the whole app headlessly over sample data, with real keyboard and mouse input, and writes
 screenshots of what it checks. It never touches your install or your GDTs:

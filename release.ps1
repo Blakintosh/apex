@@ -1,19 +1,22 @@
 <#
   Builds an Apex release, as gscode-installer's docs/release-contract.md describes:
 
-    artifacts\apex-X.Y.Z-win-x64.zip   the bundle: bin\Apex.exe
-    artifacts\apex-setup.exe           the installer, with that bundle inside
+    artifacts\apex-X.Y.Z-win-x64.zip   the bundle: bin\Apex.exe, plus apex.json (components.json with the version and
+                                       each file's size and SHA-256)
 
-  .\release.ps1                      build both (refuses uncommitted changes; -AllowDirty for a test build)
+  apex-setup.exe isn't built here any more: gscode-installer's release train (cargo xtask train) builds every
+  product's setup from these zips, for the coordinated release.
+
+  .\release.ps1                      build the zip (refuses uncommitted changes; -AllowDirty for a test build)
   .\release.ps1 -Publish -NotesFile notes.md
-                                     also create the GitHub release vX.Y.Z from them; fails if the tag exists
+                                     also create the GitHub release vX.Y.Z from them, with the zip; fails if the tag
+                                     exists
 
   Apex.exe is one self-contained file (Apex.Editor\Properties\PublishProfiles\FolderProfile.pubxml): nothing to
   install first. The unpacked bundle stays in artifacts\apex-X.Y.Z-win-x64\ for smoke.ps1.
   Needs the .NET 10 SDK and, to publish, the GitHub CLI.
 #>
 param(
-    [string] $Installer = 'J:\Github\gscode-installer',
     [switch] $AllowDirty,
     [switch] $Publish,
     [string] $NotesFile
@@ -80,12 +83,36 @@ function Test-LeakedPaths([string] $Exe, [string[]] $Forbidden) {
 }
 $leaked = Test-LeakedPaths "$stage\bin\Apex.exe" @($root, $root.Replace('\', '\\'), $env:USERPROFILE, $env:USERPROFILE.Replace('\', '\\'), 'C:\Users\', 'I:\SteamLibrary')
 if ($leaked) { throw "Apex.exe still contains: $($leaked -join ', ')" }
-[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
 
-$setup = & "$Installer\scripts\build-setup.ps1" -Bundle $zip
-foreach ($f in $zip, $setup) { '{0}  {1:N1} MB' -f $f, ((Get-Item $f).Length / 1MB) }
+# components.json, packed: every file it names must be staged and nothing else may be. The copy in the zip,
+# <release>.json, gets the version and each file's size and SHA-256 (a file that installs under another name is
+# read from its "source").
+function Write-PackedManifest([string] $Stage, [string] $Version, [string[]] $Drop = @()) {
+    $manifest = Get-Content "$root\components.json" -Raw | ConvertFrom-Json
+    $named = @{}
+    foreach ($c in $manifest.components) {
+        $c.files = @($c.files | Where-Object { $Drop -notcontains $_.path })
+        foreach ($f in $c.files) {
+            if (-not $f.path) { throw "$($c.id): $($f.glob) is a glob; only paths are packed here" }
+            $from = if ($f.source) { $f.source } else { $f.path }
+            $file = Join-Path $Stage $from
+            if (-not (Test-Path $file -PathType Leaf)) { throw "$($c.id): $from isn't in the release" }
+            $f | Add-Member -NotePropertyName size -NotePropertyValue (Get-Item $file).Length -Force
+            $f | Add-Member -NotePropertyName sha256 -NotePropertyValue (Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -Force
+            $named[(Get-Item $file).FullName] = $true
+        }
+    }
+    $extra = Get-ChildItem $Stage -Recurse -File | Where-Object { -not $named[$_.FullName] }
+    if ($extra) { throw "the release holds files no component names: $($extra.FullName -join ', ')" }
+    $manifest | Add-Member -NotePropertyName version -NotePropertyValue $Version -Force
+    $json = $manifest | ConvertTo-Json -Depth 16
+    [IO.File]::WriteAllText((Join-Path $Stage "$($manifest.release).json"), $json, [Text.UTF8Encoding]::new($false))
+}
+Write-PackedManifest $stage $version
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+'{0}  {1:N1} MB' -f $zip, ((Get-Item $zip).Length / 1MB)
 
 if ($Publish) {
-    gh release create $tag $zip $setup --target (git -C $root rev-parse HEAD) --title "Apex $version" --notes-file $NotesFile
+    gh release create $tag $zip --target (git -C $root rev-parse HEAD) --title "Apex $version" --notes-file $NotesFile
     if ($LASTEXITCODE) { throw "gh release create failed ($LASTEXITCODE)" }
 }
