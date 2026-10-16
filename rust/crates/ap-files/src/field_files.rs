@@ -296,6 +296,27 @@ pub fn surfaces_of(path: &Path) -> Option<Vec<String>> {
 mod tests {
     use super::*;
 
+    /// The probe cache and the listings are process-wide: the tests that use them take turns.
+    static TURNS: Mutex<()> = Mutex::new(());
+
+    fn turn() -> std::sync::MutexGuard<'static, ()> {
+        TURNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn probe(kind: PropertyFileKind, dir: &Path, value: &str) -> Request {
+        Request {
+            key: format!("{kind:?}|{}|{value}", dir.display()).to_lowercase(),
+            kind,
+            install: dir.to_path_buf(),
+            dir: dir.to_path_buf(),
+            value: value.to_owned(),
+        }
+    }
+
+    fn probe_count() -> usize {
+        PROBES.lock().ok().and_then(|p| p.as_ref().map(HashMap::len)).unwrap_or(0)
+    }
+
     fn texture_def() -> PropertyDef {
         let mut def = PropertyDef::new("colorMap", "Color map", "Textures", ap_gdf::PropertyKind::Text, "");
         def.file_kind = PropertyFileKind::Texture;
@@ -314,6 +335,7 @@ mod tests {
 
     #[test]
     fn ap_prop_16_a_missing_file_reads_no_file_at_root_value_once_known() {
+        let _turn = turn();
         reset();
         let dir = std::env::temp_dir().join(format!("apex-files-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("model_export")).unwrap();
@@ -367,6 +389,76 @@ mod tests {
         def.file_filter = "Maps (*.map)".into();
         assert_eq!(list_files(&dir, &def), ["A.map", "b.map"]);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ap_data_103_the_probe_cache_starts_over_past_20000_entries() {
+        let _turn = turn();
+        reset();
+        let dir = Path::new("no-such-install");
+        run((0..PROBE_LIMIT).map(|i| probe(PropertyFileKind::Model, dir, &format!("f{i}.xmodel_bin"))).collect());
+        assert_eq!(probe_count(), PROBE_LIMIT);
+        run(vec![probe(PropertyFileKind::Model, dir, "one-more.xmodel_bin")]);
+        assert_eq!(probe_count(), 1, "the cache starts again once it is full");
+        reset();
+    }
+
+    #[test]
+    fn ap_data_103_a_changed_answer_asks_for_one_refresh_and_a_repeat_asks_for_none() {
+        let _turn = turn();
+        reset();
+        let dir = std::env::temp_dir().join(format!("apex-coalesce-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("model_export")).unwrap();
+        std::fs::remove_file(dir.join("model_export").join("late.tif")).ok();
+        let mut def = texture_def();
+        def.relative_root = "model_export".into();
+        let folder = root_dir(&dir, &def);
+        // Asked for twice in one pass, the value is queued once.
+        let mut queue = Vec::new();
+        assert_eq!(missing_problem(&def, "late.tif", Some(&dir), &mut queue), None);
+        assert_eq!(missing_problem(&def, "late.tif", Some(&dir), &mut queue), None);
+        assert_eq!(queue.len(), 1);
+        assert!(run(queue), "a first answer is a change");
+        assert!(!run(vec![probe(PropertyFileKind::Texture, &folder, "late.tif")]), "the same answer is no change");
+        // The file arrives: the next check is a change, and the warning goes.
+        std::fs::write(folder.join("late.tif"), b"x").unwrap();
+        assert!(run(vec![probe(PropertyFileKind::Texture, &folder, "late.tif")]));
+        let mut again = Vec::new();
+        assert_eq!(missing_problem(&def, "late.tif", Some(&dir), &mut again), None);
+        assert!(again.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+        reset();
+    }
+
+    #[test]
+    fn ap_data_103_file_lists_and_bones_are_cached_per_path_until_they_change() {
+        let _turn = turn();
+        reset();
+        let dir = std::env::temp_dir().join(format!("apex-percache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.map"), b"x").unwrap();
+        let mut def = PropertyDef::new("k", "K", "C", ap_gdf::PropertyKind::Text, "");
+        def.file_filter = "Maps (*.map)".into();
+        assert_eq!(list_files(&dir, &def), ["a.map"]);
+        // A new file changes the folder's write time, so the listing is read again. A coarse clock can give two
+        // changes the same time, so the folder is changed again until its time has moved on.
+        let listed_at = std::fs::metadata(&dir).and_then(|m| m.modified()).unwrap();
+        std::fs::write(dir.join("b.map"), b"x").unwrap();
+        for n in 0..10_000 {
+            if std::fs::metadata(&dir).and_then(|m| m.modified()).unwrap() != listed_at {
+                break;
+            }
+            std::fs::write(dir.join(format!("tick{n}.txt")), b"").unwrap();
+        }
+        assert_eq!(list_files(&dir, &def), ["a.map", "b.map"]);
+        // A file that is not an xmodel has no bones and no surfaces, and nothing is remembered for it.
+        let junk = dir.join("junk.xmodel_bin");
+        std::fs::write(&junk, b"not a model").unwrap();
+        assert_eq!(bones_of(&junk), None);
+        assert_eq!(surfaces_of(&junk), None);
+        assert_eq!(bones_of(&dir.join("missing.xmodel_bin")), None);
+        std::fs::remove_dir_all(&dir).ok();
+        reset();
     }
 }
 

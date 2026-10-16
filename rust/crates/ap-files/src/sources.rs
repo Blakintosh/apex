@@ -186,3 +186,71 @@ fn load_one(source: &GdtSource, enc: GdtEncoding, guard: &WriteGuard) -> (GdtLoa
         ),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn file_with(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+        let p = dir.join(name);
+        fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    fn slice(bodies: &DiskBodies, path: &Path, range: Range<usize>) -> Option<Vec<u8>> {
+        bodies.read(path, range).map(|c| c.into_owned())
+    }
+
+    #[test]
+    fn ap_data_10_bodies_are_read_lazily_and_re_read_after_invalidate() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = file_with(dir.path(), "a.gdt", b"first");
+        let bodies = DiskBodies::default();
+        assert_eq!(slice(&bodies, &p, 1..3), Some(b"ir".to_vec()));
+        // The whole file is kept: a rewrite is not seen until the file is forgotten.
+        fs::write(&p, b"second!").unwrap();
+        assert_eq!(slice(&bodies, &p, 0..100), Some(b"first".to_vec()));
+        bodies.invalidate(&p);
+        assert_eq!(slice(&bodies, &p, 0..100), Some(b"second!".to_vec()));
+        // A range past the end is clamped; one that starts past the end is empty.
+        assert_eq!(slice(&bodies, &p, 4..99), Some(b"nd!".to_vec()));
+        assert_eq!(slice(&bodies, &p, 40..50), Some(Vec::new()));
+        assert_eq!(slice(&bodies, &dir.path().join("missing.gdt"), 0..4), None);
+    }
+
+    #[test]
+    fn ap_data_10_the_last_eight_whole_files_are_kept_and_the_least_recent_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<PathBuf> =
+            (0..9).map(|i| file_with(dir.path(), &format!("f{i}.gdt"), format!("body{i}").as_bytes())).collect();
+        let bodies = DiskBodies::default();
+        for f in &files[..8] {
+            assert!(slice(&bodies, f, 0..99).is_some());
+        }
+        // f0 is read from its buffer (the disk copy goes), which makes it the most recent.
+        fs::remove_file(&files[0]).unwrap();
+        assert_eq!(slice(&bodies, &files[0], 0..99), Some(b"body0".to_vec()));
+        // A ninth file pushes out the least recent, f1.
+        assert!(slice(&bodies, &files[8], 0..99).is_some());
+        fs::remove_file(&files[1]).unwrap();
+        assert_eq!(slice(&bodies, &files[1], 0..99), None, "f1 was dropped and is gone from disk");
+        assert_eq!(slice(&bodies, &files[2], 0..99), Some(b"body2".to_vec()), "f2 is still buffered");
+        assert_eq!(slice(&bodies, &files[0], 0..99), Some(b"body0".to_vec()));
+    }
+
+    #[test]
+    fn ap_data_10_a_file_another_handle_holds_open_still_reads() {
+        const SHARE_EVERYTHING: u32 = 0x7;
+        let dir = tempfile::tempdir().unwrap();
+        let p = file_with(dir.path(), "held.gdt", b"held body");
+        // A tool that has the GDT open for read and write, sharing everything (how APE and Radiant hold them).
+        let mut holder = OpenOptions::new().read(true).write(true).share_mode(SHARE_EVERYTHING).open(&p).unwrap();
+        let bodies = DiskBodies::default();
+        assert_eq!(slice(&bodies, &p, 0..99), Some(b"held body".to_vec()));
+        // The read locked nothing: the holder can still write.
+        std::io::Write::write_all(&mut holder, b"HELD").unwrap();
+        bodies.invalidate(&p);
+        assert_eq!(slice(&bodies, &p, 0..4), Some(b"HELD".to_vec()));
+    }
+}

@@ -7,7 +7,7 @@
 //! read is an error rather than a short stamp.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read as _, Seek as _, SeekFrom};
+use std::io::{self, Seek as _, SeekFrom};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::time::SystemTime;
@@ -69,10 +69,18 @@ pub(crate) fn read_all(file: &File) -> io::Result<Vec<u8>> {
     if length > MAX_LENGTH {
         return Err(io::Error::other("The file is too large to be a GDT."));
     }
-    let mut bytes = vec![0u8; usize::try_from(length).map_err(io::Error::other)?];
+    read_exactly(&mut file, usize::try_from(length).map_err(io::Error::other)?)
+}
+
+/// Reads exactly `length` bytes from `source`.
+///
+/// # Errors
+/// The read fails, or `source` ends before `length` bytes (the file got shorter while it was being read).
+fn read_exactly(source: &mut impl io::Read, length: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = vec![0u8; length];
     let mut read = 0;
     while read < bytes.len() {
-        match file.read(&mut bytes[read..]) {
+        match source.read(&mut bytes[read..]) {
             Ok(0) => return Err(io::Error::other("The file got shorter while it was being read.")),
             Ok(n) => read += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -113,6 +121,15 @@ mod tests {
         fs::write(&path, b"x").unwrap();
         fs::remove_file(&path).unwrap();
         drop(file);
+    }
+
+    #[test]
+    fn ap_data_23_a_file_that_gets_shorter_mid_read_is_an_error() {
+        let err = read_exactly(&mut io::Cursor::new(b"abc".to_vec()), 10).unwrap_err();
+        assert!(err.to_string().contains("got shorter"), "{err}");
+        assert_eq!(read_exactly(&mut io::Cursor::new(b"abc".to_vec()), 3).unwrap(), b"abc");
+        assert!(read_exactly(&mut io::Cursor::new(Vec::new()), 1).is_err());
+        assert_eq!(read_exactly(&mut io::Cursor::new(Vec::new()), 0).unwrap(), Vec::<u8>::new());
     }
 
     #[test]
