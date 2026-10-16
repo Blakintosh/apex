@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render"]
+members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render", "xtask"]
 default-members = ["crates/apex"]
 exclude = ["spikes"]
 

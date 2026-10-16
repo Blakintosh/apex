@@ -1,0 +1,14 @@
+# AP-SHOTS-75: the release build, launched on the fixture install: the window is up, the install is found and loaded,
+# an AN-94 xanim opens in a tab, and the preview's transport plays it. (The xtask then checks that no crash log was
+# written and prints SMOKE PASSED.) Ports smoke.ps1's UI Automation steps.
+
+expect role:status | value ~ Loaded
+expect role:status | value ~ GDTs
+expect no role:button "Locate…"
+
+key ctrl-p
+type vm_an94_t7_ads_base_down
+key enter
+expect role:tab "vm_an94_t7_ads_base_down"
+
+expect role:button "Play or pause animation"
