@@ -81,7 +81,7 @@ impl Explorer {
                 TextInputEvent::Change => this.on_typed(window, cx),
                 // Enter opens the top result as a kept tab (AP-BRW).
                 TextInputEvent::PressEnter { .. } => {
-                    if let Some(id) = this.first_asset() {
+                    if let Some(id) = this.first_target(cx) {
                         this.select_only(id, cx);
                         cx.emit(Open { id, preview: false });
                     }
@@ -285,7 +285,7 @@ impl Explorer {
             // Down from the search box moves into the results, on the first asset (AP-BRW).
             ChipEvent::FocusOut => {
                 focus_tree("explorer", window, cx);
-                if let Some(id) = self.first_asset() {
+                if let Some(id) = self.first_target(cx) {
                     self.select_only(id, cx);
                     cx.emit(Open { id, preview: true });
                 }
@@ -297,6 +297,17 @@ impl Explorer {
             crate::stock::explorer::reset_pages(self);
             self.rebuild(cx);
         }
+    }
+
+    /// What Enter and Down in the search box open: the first asset row, or, when the search found only shipped assets,
+    /// the first stock row (its record is made now).
+    fn first_target(&mut self, cx: &mut Context<Self>) -> Option<RecordId> {
+        if let Some(id) = self.first_asset() {
+            return Some(id);
+        }
+        let hit = self.rows.iter().find_map(|r| if let Row::Stock { hit, .. } = r { Some(hit.clone()) } else { None })?;
+        let document = self.document.clone()?;
+        Some(document.update(cx, |d, _| d.stock_record(&hit.engine_type, &hit.name, &hit.zones)))
     }
 
     /// The first asset row, in the order shown.

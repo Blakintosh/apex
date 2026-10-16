@@ -314,8 +314,23 @@ impl Persist {
     /// otherwise it asks first.
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.flush_journal(cx);
-        // TODO(ap-stock): once the Stock Library's copies run in the app, a copy still writing asks "Stock files are
-        // still being written" / "Close anyway" here (AP-SHELL-32). Nothing can be writing yet.
+        // A Stock Library copy that hasn't finished asks first (AP-SHELL-32): the helper finishes it in the background.
+        if !self.allow_close && crate::stock::Stock::get(cx).is_some_and(|s| s.read(cx).library.is_writing()) {
+            let this = cx.entity().downgrade();
+            titanium::overlay::confirm(
+                window,
+                cx,
+                "Stock files are still being written",
+                "A copy from the Stock Library hasn't finished. If you close now, the helper finishes it in the background, but Apex can't show the result or offer Undo for it.",
+                Verb::new("Close anyway"),
+                false,
+                move |window, cx| {
+                    this.update(cx, |p, _| p.allow_close = true).ok();
+                    window.remove_window();
+                },
+            );
+            return false;
+        }
         let count = self.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
         if self.allow_close || count == 0 || self.is_session_kept() {
             return true;
