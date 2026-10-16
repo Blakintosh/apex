@@ -41,11 +41,13 @@ mod proc;
 mod requests;
 mod sound_copier;
 mod sound_csv;
+mod sound_targets;
 mod sounds;
 mod status;
 mod sync;
 pub mod targets;
 pub mod types;
+pub mod zone_file;
 
 pub use backend::{DepsRequest, ProgressHandler, SoundExportRequest, StockBackend, StockExtractRequest, StockProgress};
 pub use db::{
@@ -75,6 +77,7 @@ pub use sound_copier::{
     preview_rows, problems as sound_copy_problems, safe_name, storage_column, undo as undo_sound_copy,
 };
 pub use sound_csv::read_csv;
+pub use sound_targets::{MAX_CSVS, SoundCsvChoice, csv_choices};
 pub use sounds::{StockSoundDef, StockSoundDefs, StockSoundExport, StockSoundItem, StockSoundPage, StockSoundQuery};
 pub use status::{StockOtherComponent, StockStatus, StockVerdict};
 pub use sync::CancelToken;

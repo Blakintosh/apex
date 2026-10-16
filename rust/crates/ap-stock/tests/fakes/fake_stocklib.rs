@@ -15,6 +15,8 @@
 //!                            "events": [ {...} ], "event_delay_ms": 0,
 //!                            "result_by": { "param": "project", "values": { "<v>": {...} } },  // result per param value
 //!                            "pad": 0,            // bytes of padding added to the result
+//!                            "write_out": true,   // write the file the request's `out` names: a short wav for
+//!                                                  // "format": "wav", else a few bytes standing in for the bank's flac
 //!                            "die": "message" } } }  // write the message to stderr and exit(3) on receipt
 //! ```
 //!
@@ -52,6 +54,26 @@ fn pause(ms: u64) {
     if ms > 0 {
         std::thread::sleep(Duration::from_millis(ms));
     }
+}
+
+/// Half a second of 16-bit mono silence at 44.1 kHz.
+fn silent_wav() -> Vec<u8> {
+    let data = 44_100_u32;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16_u32.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes());
+    out.extend_from_slice(&44_100_u32.to_le_bytes());
+    out.extend_from_slice(&88_200_u32.to_le_bytes());
+    out.extend_from_slice(&2_u16.to_le_bytes());
+    out.extend_from_slice(&16_u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    out.resize(44 + data as usize, 0);
+    out
 }
 
 fn number(v: &Value, key: &str) -> u64 {
@@ -161,6 +183,12 @@ fn answer(shared: &Shared, request: &Value) {
         && let Some(chosen) = by.get("values").and_then(|v| v.get(value))
     {
         result = chosen.clone();
+    }
+    if spec.get("write_out") == Some(&Value::Bool(true))
+        && let Some(out) = request.get("params").and_then(|p| p.get("out")).and_then(Value::as_str)
+    {
+        let wav = request.get("params").and_then(|p| p.get("format")).and_then(Value::as_str) == Some("wav");
+        let _ = std::fs::write(out, if wav { silent_wav() } else { b"fLaC-fake-bank-stream".to_vec() });
     }
     let pad = usize::try_from(number(spec, "pad")).unwrap_or(0);
     if pad > 0
