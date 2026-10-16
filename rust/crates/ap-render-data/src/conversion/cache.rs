@@ -143,7 +143,8 @@ pub struct Resolved {
     pub payload: Option<Arc<Vec<u8>>>,
 }
 
-type InFlight = Arc<OnceLock<Result<Arc<Vec<u8>>, String>>>;
+/// The outcome of one conversion: the payload when it was converted or found (`None`: a finished one found on disk).
+type InFlight = Arc<OnceLock<Result<Option<Arc<Vec<u8>>>, String>>>;
 
 /// Apex's ToolsGfx cache under one root (C# `ApexToolsGfxCache`). Share one per process; it is `Sync`.
 #[derive(Debug)]
@@ -206,9 +207,9 @@ impl ApexToolsGfxCache {
         self.root.join("shaders_modtools").join(format!("v{SHADER_CACHE_VERSION}")).join(format!("f{SHADER_CACHE_FLAGS:x}"))
     }
 
-    /// `path` if it exists (unless `reconvert`), else runs `convert` (once per path even when several threads ask at
-    /// once; the others wait and share the result) and writes its payload there atomically. Each call is recorded in
-    /// `log`. A failed conversion writes nothing; every caller waiting on it gets its error.
+    /// `path` if it is a cache file (unless `reconvert`), else runs `convert` (once per path even when several threads
+    /// ask at once; the others wait and share the result) and writes its payload there atomically. Each call is
+    /// recorded in `log`. A failed conversion writes nothing; every caller waiting on it gets its error.
     pub fn get_or_convert(
         &self,
         path: &Path,
@@ -217,14 +218,8 @@ impl ApexToolsGfxCache {
         reconvert: bool,
         log: &ConversionLog,
     ) -> DataResult<Resolved> {
-        if !reconvert && path.is_file() {
-            log.record(ConversionEvent {
-                asset: label.into(),
-                path: path.into(),
-                origin: CacheOrigin::ApexCache,
-                milliseconds: 0.0,
-                error: None,
-            });
+        if !reconvert && is_cache_file(path) {
+            record_hit(log, label, path);
             return Ok(Resolved { path: path.into(), origin: CacheOrigin::ApexCache, payload: None });
         }
         let key = path.to_string_lossy().to_lowercase();
@@ -235,12 +230,18 @@ impl ApexToolsGfxCache {
         let mut ran = false;
         let mut own_error = None;
         let result = cell.get_or_init(|| {
+            // The check above and taking the cell are not one step: a conversion that finished in between has
+            // written the file, and running it again would convert the same source twice.
+            if !reconvert && is_cache_file(path) {
+                record_hit(log, label, path);
+                return Ok(None);
+            }
             ran = true;
             let start = Instant::now();
             let outcome = convert().and_then(|bytes| lz4_write_file(path, &bytes).map(|()| bytes));
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             let (error, value) = match outcome {
-                Ok(bytes) => (None, Ok(Arc::new(bytes))),
+                Ok(bytes) => (None, Ok(Some(Arc::new(bytes)))),
                 Err(e) => {
                     let msg = e.to_string();
                     own_error = Some(e);
@@ -263,15 +264,26 @@ impl ApexToolsGfxCache {
             m.remove(&key);
         }
         match (result, own_error) {
-            (Ok(bytes), _) => Ok(Resolved {
+            (Ok(Some(bytes)), _) => Ok(Resolved {
                 path: path.into(),
                 origin: if ran { CacheOrigin::ApexConverted } else { CacheOrigin::ApexCache },
                 payload: Some(bytes),
             }),
+            (Ok(None), _) => Ok(Resolved { path: path.into(), origin: CacheOrigin::ApexCache, payload: None }),
             (Err(_), Some(e)) => Err(e),
             (Err(msg), None) => Err(DataError::Invalid(msg)),
         }
     }
+}
+
+/// A cache file that counts as there: a file of more than 4 bytes (a shorter one is a stub, AP-DATA-54).
+pub fn is_cache_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 4)
+}
+
+fn record_hit(log: &ConversionLog, label: &str, path: &Path) {
+    log.record(ConversionEvent { asset: label.into(), path: path.into(), origin: CacheOrigin::ApexCache, milliseconds: 0.0, error: None });
+
 }
 
 #[cfg(test)]
@@ -310,9 +322,11 @@ mod tests {
         let target = cache.xbin_dir().join("m").join("x.lz4");
         let runs = AtomicUsize::new(0);
         let log = ConversionLog::new();
+        let start = std::sync::Barrier::new(8);
         std::thread::scope(|s| {
             for _ in 0..8 {
                 s.spawn(|| {
+                    start.wait();
                     let r = cache.get_or_convert(
                         &target,
                         "m.xmodel_bin",
@@ -327,7 +341,7 @@ mod tests {
                 });
             }
         });
-        assert!(runs.load(Ordering::SeqCst) >= 1);
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "eight threads asking at once convert once");
         assert_eq!(crate::io::lz4_read_file(&target)?, vec![1, 2, 3]);
         let again = cache.get_or_convert(&target, "m", || Ok(vec![9]), false, &log)?;
         assert_eq!((again.origin, again.payload.is_none()), (CacheOrigin::ApexCache, true));
@@ -337,6 +351,23 @@ mod tests {
         let err = cache.get_or_convert(&bad, "bad", || Err(DataError::Invalid("no surfaces".into())), false, &log);
         assert!(err.is_err() && !bad.exists());
         assert!(log.events().iter().any(|e| e.error.as_deref() == Some("no surfaces")));
+        Ok(())
+    }
+
+    #[test]
+    fn ap_data_54_a_file_of_four_bytes_or_less_is_not_a_hit() -> DataResult<()> {
+        let dir = tempfile::tempdir().map_err(|e| DataError::io("tempdir", e))?;
+        let cache = ApexToolsGfxCache::new(dir.path());
+        let target = cache.image_dir().join("Texture_color_mipAvg").join("a_0_x.lz4");
+        std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| DataError::io("mkdir", e))?;
+        std::fs::write(&target, [1u8, 2, 3, 4]).map_err(|e| DataError::io(&target, e))?;
+        let log = ConversionLog::new();
+        let converted = cache.get_or_convert(&target, "a", || Ok(vec![9; 5]), false, &log)?;
+        assert_eq!(converted.origin, CacheOrigin::ApexConverted);
+        assert_eq!(crate::io::lz4_read_file(&target)?, vec![9; 5]);
+        // Now the file is more than four bytes: a hit.
+        let hit = cache.get_or_convert(&target, "a", || Ok(vec![0]), false, &log)?;
+        assert_eq!((hit.origin, hit.payload.is_none()), (CacheOrigin::ApexCache, true));
         Ok(())
     }
 

@@ -197,6 +197,65 @@ mod tests {
         assert_eq!(parse("garbage"), None);
     }
 
+    fn entry_for(i: u32) -> Entry {
+        Entry { ticks: 638_000_000_000_000_000 + i64::from(i), size: PERSIST_MIN_BYTES + 1, hash: Md4::hash(&i.to_le_bytes()) }
+    }
+
+    fn write_store(tsv: &Path, text: &str) {
+        std::fs::write(tsv, text).unwrap();
+    }
+
+    #[test]
+    fn ap_data_48_the_last_valid_line_for_a_path_wins() -> DataResult<()> {
+        let dir = tempfile::tempdir().map_err(|e| DataError::io("tempdir", e))?;
+        let tsv = dir.path().join("filesignatures.tsv");
+        let path = "C:\\art\\rock_c.png";
+        let (first, last) = (entry_for(1), entry_for(2));
+        // A torn line (its ticks changed under its check) comes after the good ones and is ignored.
+        let torn = line(path, entry_for(3)).replacen("638000000000000003", "638000000000000004", 1);
+        write_store(&tsv, &format!("{}{}{torn}", line(path, first), line(path, last)));
+        let s = Signatures::persistent(&tsv);
+        let memo = s.memo().lock().unwrap();
+        assert_eq!(memo.get(&path.to_lowercase()).map(|(_, e)| *e), Some(last));
+        Ok(())
+    }
+
+    #[test]
+    fn ap_data_48_the_store_compacts_past_1000_lines_and_twice_the_live_entries() -> DataResult<()> {
+        let dir = tempfile::tempdir().map_err(|e| DataError::io("tempdir", e))?;
+        let tsv = dir.path().join("filesignatures.tsv");
+        let count_lines = || std::fs::read_to_string(&tsv).unwrap().lines().count();
+
+        // 1001 lines for one live path: rewritten to its last line when loaded.
+        let mut text = String::new();
+        for i in 0..1001 {
+            text.push_str(&line("C:\\a\\one.tif", entry_for(i)));
+        }
+        write_store(&tsv, &text);
+        drop(Signatures::persistent(&tsv).memo().lock().unwrap());
+        assert_eq!(count_lines(), 1);
+        assert!(std::fs::read_to_string(&tsv).unwrap().contains(&entry_for(1000).hash.to_file_name()));
+
+        // Exactly 1000 lines is not past the limit.
+        text.clear();
+        for i in 0..1000 {
+            text.push_str(&line("C:\\a\\one.tif", entry_for(i)));
+        }
+        write_store(&tsv, &text);
+        drop(Signatures::persistent(&tsv).memo().lock().unwrap());
+        assert_eq!(count_lines(), 1000);
+
+        // 1001 lines over 600 live paths: not more than twice the live entries, so kept as they are.
+        text.clear();
+        for i in 0..1001u32 {
+            text.push_str(&line(&format!("C:\\a\\f{}.tif", i % 600), entry_for(i)));
+        }
+        write_store(&tsv, &text);
+        drop(Signatures::persistent(&tsv).memo().lock().unwrap());
+        assert_eq!(count_lines(), 1001);
+        Ok(())
+    }
+
     #[test]
     fn ap_data_48_store_persists_big_files_only() -> DataResult<()> {
         let dir = tempfile::tempdir().map_err(|e| DataError::io("tempdir", e))?;

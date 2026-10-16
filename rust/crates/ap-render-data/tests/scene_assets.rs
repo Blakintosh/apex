@@ -491,6 +491,21 @@ fn ap_data_image_cache_loads_a_cube_from_any_face_name() {
 }
 
 #[test]
+fn ap_data_82_a_cache_file_written_after_the_index_is_found_once_it_is_invalidated() {
+    let inst = image_install("img-invalidate");
+    let src = "late_c.png";
+    // The first lookup builds the index; it holds nothing for the file written after it.
+    assert!(inst.cache.find_by_source_name(src).is_empty());
+    let pay = image_payload(dxgi::BC7_UNORM, &[(4, 4, 8)]);
+    put_image(&inst, "Texture_color_mipAvg", src, 0, &sig_of(b"late"), &pay);
+    assert!(inst.cache.find_by_source_name(src).is_empty(), "the built index does not see a later file");
+    inst.cache.invalidate_index();
+    let found = inst.cache.find_by_source_name(src);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].settings_directory, "Texture_color_mipAvg");
+}
+
+#[test]
 fn ap_data_image_cache_indexes_extra_roots_after_its_own() {
     let inst = image_install("img-extra");
     let stock = temp_dir("img-extra-stock");
