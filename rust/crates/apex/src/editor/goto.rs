@@ -84,7 +84,7 @@ impl AssetEditor {
             for _ in 0..tries {
                 cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
                 let open = this.update_in(cx, |_, window, cx| titanium::overlay::is_dialog_open(window, cx));
-                if open == Ok(false) {
+                if matches!(open, Ok(false)) {
                     break;
                 }
             }
