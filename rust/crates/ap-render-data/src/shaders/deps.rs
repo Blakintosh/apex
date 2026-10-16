@@ -7,7 +7,8 @@ use ap_gdf::ci::lower_char;
 
 use super::ShaderError;
 use super::define::{ShaderDefine, ShaderStage};
-use super::hash::{CacheHash, ascii_bytes, define_key};
+use super::hash::define_key;
+use crate::hashing::{CacheHash, ascii_bytes};
 
 /// One compiled shader variant in the ToolsGfx cache.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -85,7 +86,7 @@ impl ShaderDepsFile {
             let bytes = data
                 .get(at..at + ENTRY)
                 .ok_or_else(|| bad(format!("read of {ENTRY} bytes at 0x{at:x} runs past the end (length {}).", data.len())))?;
-            Ok(ShaderDependency { path: fixed_string(&bytes[..256]), signature: hash_at(&bytes[256..]) })
+            Ok(ShaderDependency { path: crate::io::fixed_ascii(&bytes[..256]), signature: hash_at(&bytes[256..]) })
         };
         let root = entry(0)?;
         let count_at = ENTRY;
@@ -152,16 +153,6 @@ fn hash_at(b: &[u8]) -> CacheHash {
     let mut h = [0u8; 16];
     h.copy_from_slice(&b[..16]);
     CacheHash(h)
-}
-
-/// A NUL-padded ASCII field (.NET's ASCII decoder: bytes above 0x7F read as `?`).
-pub(crate) fn fixed_string(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    ascii_string(&bytes[..end])
-}
-
-pub(crate) fn ascii_string(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| if b < 0x80 { char::from(b) } else { '?' }).collect()
 }
 
 /// The DXBC container in a blob payload (`u32 dxbcSize` then the container). The container's own size field (at 24)

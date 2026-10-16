@@ -137,11 +137,9 @@ impl<'a> ByteReader<'a> {
         Ok(n as usize)
     }
 
-    /// A fixed-size, NUL-padded ASCII field (`char[128]` names): the text before the first NUL, bytes as Latin-1.
+    /// A fixed-size, NUL-padded ASCII field (`char[128]` names): the text before the first NUL (see [`fixed_ascii`]).
     pub fn fixed_string(&mut self, size: usize) -> DataResult<String> {
-        let s = self.take(size)?;
-        let end = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-        Ok(s[..end].iter().map(|&b| char::from(b)).collect())
+        self.take(size).map(fixed_ascii)
     }
 
     /// The next `count` bytes.
@@ -182,6 +180,18 @@ impl<'a> ByteReader<'a> {
             )))
         }
     }
+}
+
+/// The text of an ASCII byte run as C#'s `Encoding.ASCII` decodes it: a byte above 0x7F reads as `?`.
+pub fn ascii_text(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| if b < 0x80 { char::from(b) } else { '?' }).collect()
+}
+
+/// A NUL-padded ASCII field: the text before the first NUL, or the whole field when it has none (C#
+/// `ByteReader.FixedString`).
+pub fn fixed_ascii(field: &[u8]) -> String {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    ascii_text(&field[..end])
 }
 
 /// Decompresses an in-memory cache container (C# `Lz4Container.Decompress`). `label` names the file in errors.

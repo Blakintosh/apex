@@ -12,7 +12,6 @@ mod define;
 mod deps;
 mod dxbc;
 mod hash;
-mod lz4;
 mod paths;
 mod reads;
 
@@ -27,7 +26,7 @@ pub use dxbc::{
     DxbcError, DxbcReflection, ShaderConstantBuffer, ShaderInputType, ShaderResourceBinding, ShaderResourceDimension,
     ShaderSignatureElement, ShaderVariable, ShaderVariableType,
 };
-pub use hash::{CacheHash, Md4, chain, define_key, file_signature, seeded};
+pub use hash::{CacheHash, Md4, chain, define_key, seeded};
 pub use reads::reads_constant;
 
 // Shared with techsets: .NET's path rules.
@@ -59,5 +58,13 @@ pub enum ShaderError {
 impl ShaderError {
     pub(crate) fn io(path: &Path, e: &std::io::Error) -> Self {
         ShaderError::Io { path: path.to_path_buf(), message: e.to_string() }
+    }
+
+    /// A cache write that failed, named by the file the cache was writing (the write's own path is its temp file).
+    pub(crate) fn write(path: &Path, e: crate::io::DataError) -> Self {
+        match e {
+            crate::io::DataError::Io { source, .. } => ShaderError::io(path, &source),
+            other => ShaderError::InvalidData(other.to_string()),
+        }
     }
 }

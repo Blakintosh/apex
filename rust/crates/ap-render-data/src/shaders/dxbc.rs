@@ -3,7 +3,7 @@
 //! APE gets from `D3DReflect` (materials.md §3). Every read is bounds-checked: a malformed container is an error,
 //! never a panic.
 
-use super::deps::ascii_string;
+use crate::io::ascii_text;
 
 /// `D3D_SHADER_INPUT_TYPE` of a bound resource (the numbers match D3D).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -212,7 +212,7 @@ impl<'a> Chunk<'a> {
     fn str(&self, at: usize) -> Result<String, DxbcError> {
         let tail = self.0.get(at..).ok_or_else(|| DxbcError(format!("DXBC string at 0x{at:x} is outside its chunk.")))?;
         let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
-        Ok(ascii_string(&tail[..end]))
+        Ok(ascii_text(&tail[..end]))
     }
 }
 

@@ -1,7 +1,8 @@
 //! The mesh in the shape the renderer uploads (C# `GpuMesh`): 44-byte generic vertices and 16-bit indices, still plain
 //! CPU data (no D3D here), plus the bone constant buffer's layout.
 
-use super::error::{Result, invalid};
+use super::Result;
+use crate::io::DataError;
 use super::math::{Mat4, Vec2, Vec3};
 use super::xmesh::{XMeshBaseMat, XMeshBone, XMeshBoneBounds, XMeshData, XMeshTriangle, XMeshVertex};
 
@@ -96,7 +97,7 @@ impl GenericVertexLayout {
                 .iter()
                 .find(|x| x.semantic_name.eq_ignore_ascii_case(&input.semantic_name) && x.semantic_index == input.semantic_index)
                 .ok_or_else(|| {
-                    invalid(format!(
+                    DataError::Invalid(format!(
                         "Vertex shader is trying to access '{}{}' which is not part of the vert decl 'generic'.",
                         input.semantic_name, input.semantic_index
                     ))
@@ -190,7 +191,7 @@ impl GpuMesh {
         let mut bmax = Vec3::splat(f32::MIN);
         for s in &mesh.surfaces {
             if s.vertices.len() > 65534 {
-                return Err(invalid(format!(
+                return Err(DataError::Invalid(format!(
                     "Surface '{}' has {} vertices; 16-bit indices allow 65534.",
                     s.material,
                     s.vertices.len()
@@ -292,7 +293,7 @@ impl BoneBuffer {
     /// layout. Row r of the float3x4 is column r of M (`M1r, M2r, M3r, M4r`); `extra` is zero. Unused bones stay zero.
     pub fn pack(skin: &[Mat4]) -> Result<Vec<f32>> {
         if skin.len() > Self::MAX_BONES {
-            return Err(invalid(format!("At most {} bones fit the bone constant buffer.", Self::MAX_BONES)));
+            return Err(DataError::Invalid(format!("At most {} bones fit the bone constant buffer.", Self::MAX_BONES)));
         }
         let mut f = vec![0.0f32; Self::MAX_BONES * 16];
         for (i, m) in skin.iter().enumerate() {

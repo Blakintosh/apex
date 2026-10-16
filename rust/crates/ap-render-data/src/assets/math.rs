@@ -90,6 +90,17 @@ fn max_f(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
+/// The vector reads of a cache payload (C# `ByteReader`'s `Vec3` and `Quat`): little-endian f32s in component order.
+impl crate::io::ByteReader<'_> {
+    pub fn vec3(&mut self) -> crate::io::DataResult<Vec3> {
+        Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
+    }
+
+    pub fn quat(&mut self) -> crate::io::DataResult<Quat> {
+        Ok(Quat::new(self.f32()?, self.f32()?, self.f32()?, self.f32()?))
+    }
+}
+
 impl Add for Vec3 {
     type Output = Vec3;
     fn add(self, o: Vec3) -> Vec3 {

@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use super::error::{PayloadReader, Result};
+use super::{PayloadReader, Result};
 use super::math::{Mat4, Quat, Vec2, Vec3};
-use super::reader::ByteReader;
+use crate::io::ByteReader;
 
 /// A bone of an xmesh cache (160 bytes on disk).
 #[derive(Clone, Debug, PartialEq)]

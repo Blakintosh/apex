@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::assets::error::{DataError, Result, invalid};
+use crate::assets::{DataError, Result};
 use crate::assets::math::{Vec2, Vec3, Vec4};
 
 /// Sun shadow tree of one lighting state (LED `lightStates[s].sst`).
@@ -152,13 +152,13 @@ impl LedFile {
     /// Parses an LED image; `label` names it in errors.
     pub fn parse(d: &[u8], label: &str) -> Result<LedFile> {
         if d.len() < 12 || &d[..4] != b"LED\0" {
-            return Err(invalid(format!("{label}: not an LED file.")));
+            return Err(DataError::Invalid(format!("{label}: not an LED file.")));
         }
         let mut r = Reader::new(d, label);
         r.pos = 4;
         let version = r.u32()?;
         if version != 29 {
-            return Err(invalid(format!("{label}: LED version {version}, expected 29.")));
+            return Err(DataError::Invalid(format!("{label}: LED version {version}, expected 29.")));
         }
         let sub_version = r.u32()?;
         let export_info = r.str()?;
@@ -226,7 +226,7 @@ fn read_volumes(data: &[u8], lump_version: u32, label: &str) -> Result<Vec<LedVo
         // backwards and the lump parsed garbage (or looped) instead of failing.
         let blend_raw = r.u32()?;
         let blend_count = i32::try_from(blend_raw)
-            .map_err(|_| invalid(format!("{label}: probe blend count {blend_raw} is not a valid count.")))?;
+            .map_err(|_| DataError::Invalid(format!("{label}: probe blend count {blend_raw} is not a valid count.")))?;
         r.pos = r.pos.saturating_add(blend_count as usize * 584);
         let vista = r.vec4_list()?;
         if lump_version > 2 {
@@ -252,7 +252,7 @@ fn read_volumes(data: &[u8], lump_version: u32, label: &str) -> Result<Vec<LedVo
         });
     }
     if r.pos != data.len() {
-        return Err(invalid(format!("{label}: volumes lump parsed {} of {} bytes.", r.pos, data.len())));
+        return Err(DataError::Invalid(format!("{label}: volumes lump parsed {} of {} bytes.", r.pos, data.len())));
     }
     Ok(list)
 }
@@ -300,7 +300,7 @@ fn read_probe_state(r: &mut Reader<'_>, label: &str) -> Result<LedProbeState> {
     let mip_count = r.u32()?;
     let n = r.u32()?;
     if n != mip_count {
-        return Err(invalid(format!("{label}: reflection mip count mismatch ({n} vs {mip_count}).")));
+        return Err(DataError::Invalid(format!("{label}: reflection mip count mismatch ({n} vs {mip_count}).")));
     }
     let mut refl = Vec::new();
     for _ in 0..mip_count {
@@ -332,7 +332,7 @@ impl<'a> Reader<'a> {
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         if self.pos > self.data.len() || n > self.data.len() - self.pos {
-            return Err(invalid(format!("{}: read of {} bytes at 0x{:x} runs past the end.", self.label, n, self.pos)));
+            return Err(DataError::Invalid(format!("{}: read of {} bytes at 0x{:x} runs past the end.", self.label, n, self.pos)));
         }
         let s = &self.data[self.pos..self.pos + n];
         self.pos += n;
@@ -365,7 +365,7 @@ impl<'a> Reader<'a> {
     /// A `vec<T>` of `element_size`-byte elements, as raw bytes.
     fn vec(&mut self, element_size: usize) -> Result<Vec<u8>> {
         let n = self.u32()? as usize;
-        let bytes = n.checked_mul(element_size).ok_or_else(|| invalid(format!("{}: vector length {n} overflows.", self.label)))?;
+        let bytes = n.checked_mul(element_size).ok_or_else(|| DataError::Invalid(format!("{}: vector length {n} overflows.", self.label)))?;
         self.bytes(bytes)
     }
 

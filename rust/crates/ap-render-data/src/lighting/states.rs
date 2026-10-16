@@ -11,7 +11,7 @@ use ap_gdt::parse::fold_key;
 use super::led::{LedFile, LedLightState, LedProbeConfig, LedProbeState, LedSunShadowTree};
 use crate::assets::builtin_images::BuiltinImages;
 use crate::assets::dxgi;
-use crate::assets::error::{DataError, PayloadReader, Result, invalid};
+use crate::assets::{DataError, PayloadReader, Result};
 use crate::assets::gdt::{GdtEntry, GdtLookup, parse_f32, parse_gdt};
 use crate::assets::image_cache::{CachedImage, ImageCache, ImageClass};
 use crate::assets::math::{Vec2, Vec3};
@@ -292,7 +292,7 @@ impl LightingStates {
     /// As `load` for an LED already read and SSI entries already indexed by `ssi_entries`.
     pub fn from_led(led: LedFile, ssi: Option<&HashMap<String, GdtEntry>>, gdt: Option<&dyn GdtLookup>) -> Result<LightingStates> {
         let Some((volume, probe)) = led.volumes.first().and_then(|v| v.probes.first().map(|p| (v, p))) else {
-            return Err(invalid("assetviewer.led has no volume/probe."));
+            return Err(DataError::Invalid("assetviewer.led has no volume/probe.".into()));
         };
         let mut states = Vec::new();
         for s in 0..4 {

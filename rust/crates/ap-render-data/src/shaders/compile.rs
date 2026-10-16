@@ -15,7 +15,8 @@ use ap_gdf::ci::{fold, lower_char};
 use super::ShaderError;
 use super::define::{ShaderDefine, ShaderStage};
 use super::deps::{ShaderDependency, ShaderDepsFile, ShaderVariantKey};
-use super::hash::{CacheHash, chain, file_signature, seeded};
+use super::hash::{chain, seeded};
+use crate::hashing::{CacheHash, file_signature_uncached};
 use super::paths::{full_path, is_rooted, relative};
 
 /// `D3DCOMPILE_PACK_MATRIX_ROW_MAJOR`: the only flag ToolsGfx compiles with (the cache's `f8`).
@@ -116,7 +117,7 @@ pub fn compile_macros(key: &ShaderVariantKey) -> Vec<ShaderDefine> {
 /// The blob key of a compiled variant: a hash of the recipe, entry, profile, define key and every source file's path
 /// and signature, so an edit to the source or an include names a new blob and undoing it finds the old one.
 pub fn code_hash(key: &ShaderVariantKey, root: &ShaderDependency, includes: &[ShaderDependency]) -> CacheHash {
-    let mut h = seeded(super::hash::ascii_bytes(&format!("{RECIPE}|{}|{}", key.entry_point(), key.profile())).as_slice());
+    let mut h = seeded(crate::hashing::ascii_bytes(&format!("{RECIPE}|{}|{}", key.entry_point(), key.profile())).as_slice());
     h = chain(h, &key.define_key().0);
     for d in std::iter::once(root).chain(includes) {
         let lower: String = d.path.chars().map(lower_char).collect();
@@ -131,7 +132,7 @@ pub fn code_hash(key: &ShaderVariantKey, root: &ShaderDependency, includes: &[Sh
 pub fn is_current(deps: &ShaderDepsFile, include_root: &Path) -> bool {
     deps.files().all(|d| {
         let path = include_root.join(&d.path);
-        path.is_file() && file_signature(&path).is_ok_and(|s| s == d.signature)
+        path.is_file() && file_signature_uncached(&path).is_ok_and(|s| s == d.signature)
     })
 }
 
@@ -144,7 +145,7 @@ pub fn resign(key: &ShaderVariantKey, deps: &ShaderDepsFile, include_root: &Path
         if !path.is_file() {
             return None;
         }
-        Some(ShaderDependency { path: d.path.clone(), signature: file_signature(&path).ok()? })
+        Some(ShaderDependency { path: d.path.clone(), signature: file_signature_uncached(&path).ok()? })
     };
     let root = sign(&deps.root)?;
     let includes = deps.includes.iter().map(sign).collect::<Option<Vec<_>>>()?;

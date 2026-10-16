@@ -20,7 +20,7 @@ use std::fmt;
 
 /// A 128-bit ToolsGfx cache hash: an MD4 digest, kept in digest byte order (C# `CacheHash`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct CacheHash([u8; 16]);
+pub struct CacheHash(pub [u8; 16]);
 
 impl CacheHash {
     /// The all-zero hash: the define key of an empty define list.

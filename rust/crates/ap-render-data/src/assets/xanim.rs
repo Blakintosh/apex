@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use super::error::{PayloadReader, Result};
+use super::{PayloadReader, Result};
 use super::math::{Quat, Vec3};
-use super::reader::ByteReader;
+use crate::io::ByteReader;
 
 /// One animated bone of an xanim cache: parent-relative samples per frame.
 #[derive(Clone, Debug)]
@@ -61,7 +61,7 @@ impl XAnimData {
                 name,
                 rotations: read_quats(&mut r, samples)?,
                 translations: read_vecs(&mut r, samples)?,
-                extra: r.bytes(samples * 16)?,
+                extra: r.bytes(samples * 16)?.to_vec(),
             });
         }
 

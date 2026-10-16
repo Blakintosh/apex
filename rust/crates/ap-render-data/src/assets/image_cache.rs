@@ -14,8 +14,9 @@ use std::time::SystemTime;
 use ap_gdt::parse::fold_key;
 
 use super::dxgi;
-use super::error::{PayloadReader, Result, invalid};
-use super::reader::ByteReader;
+use super::{PayloadReader, Result};
+use crate::io::DataError;
+use crate::io::ByteReader;
 
 pub use crate::techsets::ImageClass;
 
@@ -100,12 +101,12 @@ impl CachedImage {
             let (w, h, bpp) = (r.u32()? as i32, r.u32()? as i32, r.u32()? as i32);
             let size = (i64::from(w) * i64::from(h) * i64::from(bpp)) >> 3;
             if size > r.remaining() as i64 {
-                return Err(invalid(format!("{label}: level {i} ({w}x{h} @ {bpp} bpp) overruns the file.")));
+                return Err(DataError::Invalid(format!("{label}: level {i} ({w}x{h} @ {bpp} bpp) overruns the file.")));
             }
             if size < 0 {
-                return Err(invalid(format!("{label}: level {i} ({w}x{h} @ {bpp} bpp) has a negative size.")));
+                return Err(DataError::Invalid(format!("{label}: level {i} ({w}x{h} @ {bpp} bpp) has a negative size.")));
             }
-            levels.push(ImageLevel { width: w, height: h, bits_per_pixel: bpp, data: r.bytes(size as usize)? });
+            levels.push(ImageLevel { width: w, height: h, bits_per_pixel: bpp, data: r.bytes(size as usize)?.to_vec() });
         }
         r.expect_end()?;
         Ok((format, alpha, levels))
@@ -269,7 +270,7 @@ impl ImageCache {
     /// Loads six face files as one cube (face index = D3D array slice).
     pub fn load_cube(face_paths: &[PathBuf], reader: &dyn PayloadReader) -> Result<CachedImage> {
         if face_paths.len() != 6 {
-            return Err(invalid("A cube needs exactly six face files."));
+            return Err(DataError::Invalid("A cube needs exactly six face files.".into()));
         }
         let mut faces: Vec<Vec<ImageLevel>> = Vec::with_capacity(6);
         let (mut format, mut alpha) = (0, 0);
@@ -280,7 +281,7 @@ impl ImageCache {
                 format = f;
                 alpha = a;
             } else if f != format || levels.len() != faces[0].len() {
-                return Err(invalid(format!("Cube face {i} ({}) does not match face 0.", path.display())));
+                return Err(DataError::Invalid(format!("Cube face {i} ({}) does not match face 0.", path.display())));
             }
             faces.push(levels);
         }

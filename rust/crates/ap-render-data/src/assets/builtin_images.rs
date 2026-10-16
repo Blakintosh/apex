@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::error::{PayloadReader, Result};
+use super::{PayloadReader, Result};
 use super::image_cache::{CachedImage, ImageCache, ImageClass};
 
 use ImageClass::{Color, DualScalar, HdrColor, Lut, Normal, QuadScalar, Scalar};

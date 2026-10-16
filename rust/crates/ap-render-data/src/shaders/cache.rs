@@ -22,7 +22,8 @@ use super::compile::{ShaderCompiler, compile_source, find_source, has_all_source
 use super::deps::{ShaderDepsFile, ShaderVariantKey, extract_dxbc};
 use super::dxbc::{DxbcError, DxbcReflection};
 use super::hash::CacheHash;
-use super::{ShaderError, lz4};
+use super::ShaderError;
+use crate::io::{lz4_read_file, lz4_write_file};
 
 /// Where a cached variant came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -255,8 +256,8 @@ impl ShaderCache {
         let mut payload = Vec::with_capacity(4 + compiled.dxbc.len());
         payload.extend_from_slice(&(compiled.dxbc.len() as u32).to_le_bytes());
         payload.extend_from_slice(&compiled.dxbc);
-        lz4::write_file(&new_blob, &payload).map_err(|e| ShaderError::io(&new_blob, &e))?;
-        lz4::write_file(&apex_deps, &compiled.deps.serialize()?).map_err(|e| ShaderError::io(&apex_deps, &e))?;
+        lz4_write_file(&new_blob, &payload).map_err(|e| ShaderError::write(&new_blob, e))?;
+        lz4_write_file(&apex_deps, &compiled.deps.serialize()?).map_err(|e| ShaderError::write(&apex_deps, e))?;
         let stamps = self.stamps(&compiled.deps);
         let binary = ShaderBinary {
             key: key.clone(),
@@ -291,7 +292,7 @@ impl ShaderCache {
             && blob_path(folder, key, now.code_hash).is_file()
         {
             let bytes = now.serialize()?;
-            lz4::write_file(deps_path, &bytes).map_err(|e| ShaderError::io(deps_path, &e))?;
+            lz4_write_file(deps_path, &bytes).map_err(|e| ShaderError::write(deps_path, e))?;
             (deps, current) = (now, true);
         }
         let blob = blob_path(folder, key, deps.code_hash);
@@ -376,7 +377,7 @@ fn blob_path(folder: &Path, key: &ShaderVariantKey, code_hash: CacheHash) -> Pat
 
 fn read_deps(path: &Path) -> Result<ShaderDepsFile, ShaderError> {
     let label = path.display().to_string();
-    let data = lz4::read_file(path).map_err(ShaderError::InvalidData)?;
+    let data = lz4_read_file(path).map_err(|e| ShaderError::InvalidData(e.to_string()))?;
     ShaderDepsFile::parse(&data, &label)
 }
 
@@ -389,7 +390,7 @@ fn binary(
     origin: ShaderOrigin,
 ) -> Result<ShaderBinary, ShaderError> {
     let label = blob_path.display().to_string();
-    let payload = lz4::read_file(&blob_path).map_err(ShaderError::InvalidData)?;
+    let payload = lz4_read_file(&blob_path).map_err(|e| ShaderError::InvalidData(e.to_string()))?;
     Ok(ShaderBinary {
         key: key.clone(),
         dxbc: extract_dxbc(&payload, &label)?,
@@ -420,6 +421,6 @@ pub fn read_cached_entry(deps_path: &Path) -> Result<(ShaderDepsFile, Option<Vec
         return Ok((deps, None));
     }
     let label = blob.display().to_string();
-    let payload = lz4::read_file(&blob).map_err(ShaderError::InvalidData)?;
+    let payload = lz4_read_file(&blob).map_err(|e| ShaderError::InvalidData(e.to_string()))?;
     Ok((deps, Some(extract_dxbc(&payload, &label)?)))
 }
