@@ -1,0 +1,13 @@
+[package]
+name = "ap-render-data"
+description = "The preview's data, no GPU: ToolsGfx caches (read and converted bit-exact with APE), shaders, techsets, materials, models, animation, lighting."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
