@@ -249,6 +249,9 @@ pub struct Record {
     pub(crate) live: bool,
     /// Has unsaved changes (C# `HasSessionEdits`): a reload keeps its values, and a GDT deleted on disk keeps it.
     pub(crate) session_edits: bool,
+    /// The engine type and name of the shipped asset this record stands for; `None` for an asset of a GDT. A stock
+    /// record is in no GDT's list, no name index and no iteration of the session's assets (`store::stock`).
+    pub(crate) stock: Option<Box<(String, String)>>,
 }
 
 impl Record {
@@ -269,7 +272,17 @@ impl Record {
             history: History::default(),
             live: true,
             session_edits: false,
+            stock: None,
         }
+    }
+
+    /// The shipped asset this record stands for, as (engine type, name in the zone); `None` for a GDT asset.
+    pub fn stock(&self) -> Option<(&str, &str)> {
+        self.stock.as_deref().map(|(engine, name)| (engine.as_str(), name.as_str()))
+    }
+
+    pub fn is_stock(&self) -> bool {
+        self.stock.is_some()
     }
 
     pub fn name(&self) -> &str {

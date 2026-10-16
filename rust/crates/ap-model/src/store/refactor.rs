@@ -242,7 +242,7 @@ impl AssetStore {
         for i in 0..self.records.len() {
             let r = RecordId(i as u32);
             let rec = &self.records[i];
-            if r == id || !rec.live {
+            if r == id || !rec.live || rec.stock.is_some() {
                 continue;
             }
             let Some(values) = rec.contents.values.get() else { continue };

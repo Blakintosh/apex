@@ -20,6 +20,7 @@ mod refactor;
 mod reload;
 mod replay;
 mod resolve;
+mod stock;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -196,6 +197,9 @@ pub struct AssetStore {
     pub(crate) placement: PlacementHistory,
     pub(crate) events: Vec<StoreEvent>,
     pub(crate) types: HashMap<String, Arc<str>>,
+    /// The records that stand for shipped assets, by (engine type, name), and the hidden GDT they sit in (`stock`).
+    pub(crate) stock_records: HashMap<(String, String), RecordId>,
+    pub(crate) stock_gdt: Option<GdtId>,
     revision: u64,
 }
 
@@ -221,6 +225,8 @@ impl AssetStore {
             placement: PlacementHistory::default(),
             events: Vec::new(),
             types: HashMap::new(),
+            stock_records: HashMap::new(),
+            stock_gdt: None,
             revision: 0,
         }
     }
@@ -308,16 +314,17 @@ impl AssetStore {
     }
 
     pub fn len(&self) -> usize {
-        self.records.iter().filter(|r| r.live).count()
+        self.records.iter().filter(|r| r.live && r.stock.is_none()).count()
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Every live record, in arena order (load order, then made this session).
+    /// Every live record, in arena order (load order, then made this session). The records that stand for shipped
+    /// assets are not among them: they belong to no GDT and the session's search, counts and save never see them.
     pub fn records(&self) -> impl Iterator<Item = (RecordId, &Record)> {
-        self.records.iter().enumerate().filter(|(_, r)| r.live).map(|(i, r)| (RecordId(i as u32), r))
+        self.records.iter().enumerate().filter(|(_, r)| r.live && r.stock.is_none()).map(|(i, r)| (RecordId(i as u32), r))
     }
 
     /// The first asset (in load order) named `name`, ignoring case.
