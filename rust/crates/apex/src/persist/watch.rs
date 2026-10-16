@@ -1,0 +1,269 @@
+//! The GDT watcher for the app (C# `MainViewModel` `OnDiskBatch`, `ApplyDiskBatch`; AP-DATA-29..31, AP-SAVE-25):
+//! every GDT root of the install is watched; each settled burst is re-read on the watcher's thread, Apex's own saves
+//! are dropped by hash, and the rest go through the store's reload rules. While a save runs, batches wait for it.
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use ap_files::sources::{Reindexed, reindex};
+use ap_files::watcher::GdtWatcher;
+use ap_gdt::encoding::GdtEncoding;
+use ap_model::record::GdtId;
+use ap_model::store::{AssetStore, DiskChange};
+use futures::StreamExt as _;
+use titanium::prelude::*;
+
+use super::Persist;
+use super::save::path_key;
+use crate::guard::GuardedSpawn as _;
+
+/// One burst, re-read.
+#[derive(Default, Debug)]
+pub struct Reread {
+    pub changed: Vec<Reindexed>,
+    pub deleted: Vec<PathBuf>,
+    /// Couldn't be read yet (another program is still writing): asked for again.
+    pub unreadable: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+pub struct WatchState {
+    watcher: Option<GdtWatcher>,
+    task: Option<Task<()>>,
+    reload: Option<Task<()>>,
+    /// Batches that came while a save ran.
+    pending: Vec<Reread>,
+}
+
+fn reread_into(out: &mut Reread, path: &Path, enc: GdtEncoding) {
+    match reindex(path, enc) {
+        Ok(r) => out.changed.push(r),
+        Err(e) if e.kind() == ErrorKind::NotFound => out.deleted.push(path.to_path_buf()),
+        Err(_) => out.unreadable.push(path.to_path_buf()),
+    }
+}
+
+fn is_sidecar(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gdtx"))
+}
+
+/// `path` relative to `root` with forward slashes, as the catalog names GDTs; the full path outside it.
+fn relative(root: &Path, path: &Path) -> String {
+    match path.strip_prefix(root) {
+        Ok(rel) => rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+        Err(_) => path.to_string_lossy().into_owned(),
+    }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    path_key(a) == path_key(b)
+}
+
+/// The name the store knows a file by: its GDT's name (a `.gdtx`: its GDT's name plus `x`), else as the catalog
+/// would name it.
+pub fn name_for(store: &AssetStore, root: &Path, path: &Path) -> String {
+    let (gdt_path, suffix) = if is_sidecar(path) {
+        let text = path.to_string_lossy();
+        (PathBuf::from(&text[..text.len() - 1]), "x")
+    } else {
+        (path.to_path_buf(), "")
+    };
+    let known = store.gdts().find(|(_, g)| g.path().is_some_and(|p| same_path(p, &gdt_path)));
+    let name = known.map_or_else(|| relative(root, &gdt_path), |(_, g)| g.name().to_owned());
+    format!("{name}{suffix}")
+}
+
+/// What the store takes from a burst: Apex's own writes left out (same hash as it wrote), names as the store has
+/// them. Returns the changes and the deleted names.
+pub fn to_disk_batch(
+    store: &AssetStore,
+    root: &Path,
+    batch: &Reread,
+    own_writes: &std::collections::HashMap<String, u128>,
+) -> (Vec<DiskChange>, Vec<String>) {
+    let changes = batch
+        .changed
+        .iter()
+        .filter(|r| own_writes.get(&path_key(&r.path)) != Some(&r.stamp.content.hash))
+        .map(|r| DiskChange {
+            name: name_for(store, root, &r.path),
+            path: r.path.clone(),
+            stamp: Some(r.stamp.content),
+            assets: r.assets.clone(),
+        })
+        .collect();
+    let deleted = batch.deleted.iter().map(|p| name_for(store, root, p)).collect();
+    (changes, deleted)
+}
+
+impl Persist {
+    /// Watches the install's GDT roots (started off the UI thread: the first snapshot of a root reads it).
+    pub(super) fn start_watcher(&mut self, root: PathBuf, enc: GdtEncoding, cx: &mut Context<Self>) {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Reread>();
+        let started = cx.guarded_spawn(move || {
+            let watcher = GdtWatcher::new(move |batch| {
+                let mut out = Reread::default();
+                for c in &batch.changed {
+                    reread_into(&mut out, &c.path, enc);
+                }
+                out.deleted.extend(batch.deleted);
+                tx.unbounded_send(out).ok();
+            });
+            watcher.watch_all(&ap_files::gdt_roots_in(&root));
+            watcher
+        });
+        self.watch.task = Some(cx.spawn(async move |this, cx| {
+            let watcher = started.await;
+            if this.update(cx, |p, _| p.watch.watcher = watcher).is_err() {
+                return;
+            }
+            while let Some(batch) = rx.next().await {
+                if this.update(cx, |p, cx| p.on_disk_batch(batch, cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn on_disk_batch(&mut self, batch: Reread, cx: &mut Context<Self>) {
+        if self.save.busy {
+            self.watch.pending.push(batch);
+            return;
+        }
+        self.apply_disk(batch, true, cx);
+    }
+
+    /// Batches held back by a save, now it's done.
+    pub(super) fn after_save(&mut self, cx: &mut Context<Self>) {
+        for batch in std::mem::take(&mut self.watch.pending) {
+            self.apply_disk(batch, true, cx);
+        }
+    }
+
+    fn apply_disk(&mut self, batch: Reread, skip_own: bool, cx: &mut Context<Self>) {
+        if let Some(w) = &self.watch.watcher {
+            for p in &batch.unreadable {
+                w.retry(p);
+            }
+        }
+        let Some(document) = self.document.clone() else { return };
+        let Some(root) = document.read(cx).root.clone() else { return };
+        for r in &batch.changed {
+            self.save.last_write.insert(r.path.clone(), r.stamp.last_write);
+        }
+        let none = std::collections::HashMap::new();
+        let own = if skip_own { &self.save.own_writes } else { &none };
+        let (changes, deleted) = to_disk_batch(&document.read(cx).store, &root, &batch, own);
+        if changes.is_empty() && deleted.is_empty() {
+            return;
+        }
+        if let Some(bodies) = document.read(cx).bodies.clone() {
+            for c in &changes {
+                bodies.invalidate(&c.path);
+            }
+            for p in &batch.deleted {
+                bodies.invalidate(p);
+            }
+        }
+        let status = document.update(cx, |d, cx| {
+            let report = d.store.apply_disk_batch(changes, &deleted);
+            cx.notify();
+            report.status(|g| d.store.gdt(g).assets().len())
+        });
+        self.drain_store_events(cx);
+        if let Some(line) = status {
+            self.note(line, cx);
+        }
+    }
+
+    /// Re-reads GDTs (and their `.gdtx`) as the watcher would, off the UI thread.
+    pub(super) fn reload_task(&self, gdts: Vec<GdtId>, cx: &mut Context<Self>) -> Task<Option<Reread>> {
+        let Some(document) = &self.document else { return Task::ready(None) };
+        let store = &document.read(cx).store;
+        let enc = store.encoding();
+        let mut paths: Vec<(PathBuf, bool)> = Vec::new();
+        for g in gdts {
+            let gdt = store.gdt(g);
+            if let Some(p) = gdt.path() {
+                paths.push((p.to_path_buf(), false));
+                let had_sidecar = gdt.sidecar().is_some_and(|x| x.path().is_some());
+                paths.push((ap_model::sidecar::path_for(p), had_sidecar));
+            }
+        }
+        cx.guarded_spawn(move || {
+            let mut out = Reread::default();
+            for (path, report_missing) in paths {
+                let mut one = Reread::default();
+                reread_into(&mut one, &path, enc);
+                out.changed.extend(one.changed);
+                out.unreadable.extend(one.unreadable);
+                // A GDT gone, or a .gdtx the session had that is gone, is a deletion; a .gdtx that never was is not.
+                if is_sidecar(&path) && !report_missing {
+                    continue;
+                }
+                out.deleted.extend(one.deleted);
+            }
+            out
+        })
+    }
+
+    /// Applies a re-read made by [`Persist::reload_task`] (a resolved conflict, a restored backup): not filtered as
+    /// Apex's own write.
+    pub(super) fn apply_reindexed(&mut self, reread: Option<Reread>, cx: &mut Context<Self>) {
+        if let Some(r) = reread {
+            self.apply_disk(r, false, cx);
+        }
+    }
+
+    /// Keeps a reload's task until the next one replaces it.
+    pub(super) fn watch_reload(&mut self, task: Task<()>) {
+        self.watch.reload = Some(task);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_data_31_relative_names_use_forward_slashes() {
+        assert_eq!(relative(Path::new(r"C:\bo3"), Path::new(r"C:\bo3\source_data\a.gdt")), "source_data/a.gdt");
+        assert_eq!(relative(Path::new(r"C:\bo3"), Path::new(r"D:\x\a.gdt")), r"D:\x\a.gdt");
+    }
+
+    #[test]
+    fn ap_save_fix_a_restored_backup_is_not_reloaded_as_another_programs_change() {
+        use ap_files::{FileResult, GdtStamp, SaveResult, SaveStatus};
+        let store = crate::persist::test_store::store();
+        let root = Path::new(r"C:\bo3");
+        let path = PathBuf::from(r"C:\bo3\source_data\a.gdt");
+        let stamp = GdtStamp::of(b"{\r\n}\r\n", std::time::SystemTime::UNIX_EPOCH);
+        // Restore previous version writes the backup through the save: its result is one more of Apex's own writes.
+        let restored = SaveResult {
+            files: vec![FileResult {
+                path: path.clone(),
+                status: SaveStatus::Saved,
+                message: String::new(),
+                detail: None,
+                stamp: Some(stamp),
+                backup_path: None,
+                replaced: true,
+                removed: false,
+                changed_on_disk: false,
+                conflicts: Vec::new(),
+                problems: Vec::new(),
+                splice: None,
+            }],
+        };
+        let own: std::collections::HashMap<String, u128> =
+            crate::persist::save::own_writes_of(&restored).into_iter().collect();
+        let seen = Reread { changed: vec![Reindexed { path: path.clone(), stamp, assets: Vec::new() }], ..Reread::default() };
+        let (changes, deleted) = to_disk_batch(&store, root, &seen, &own);
+        assert!(changes.is_empty() && deleted.is_empty(), "the watcher would reload it over the status line");
+        // Another program's write to the same file still reloads, under the GDT's own name.
+        let theirs = GdtStamp::of(b"{\r\n}\r\n\r\n", std::time::SystemTime::UNIX_EPOCH);
+        let other = Reread { changed: vec![Reindexed { path, stamp: theirs, assets: Vec::new() }], ..Reread::default() };
+        let (changes, _) = to_disk_batch(&store, root, &other, &own);
+        assert_eq!(changes[0].name, "source_data/a.gdt");
+    }
+}

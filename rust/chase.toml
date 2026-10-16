@@ -5,3 +5,20 @@
 [app]
 exe = "Apex"
 build = ["cargo", "build", "-q", "-p", "apex", "-p", "chase", "--features", "apex/chase"]
+
+# Apex never runs under Chase against a real install: every run gets a scratch copy of one (deffiles, the GDT
+# folder list and a few GDTs, copied from $env:APEX_TEST_BO3 by xtask/fake-install/make.ps1), and every folder Apex
+# writes is inside it. APEX_WRITE_ROOT makes the save path refuse anything outside it. `chase launch app` makes the
+# copy when it isn't there yet (`--fresh` remakes it); `chase check` makes a fresh one per scenario.
+[data]
+env = "APEX_FIXTURE_DIR"
+fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "xtask/fake-install/make.ps1", "-Data", "{dir}"]
+
+[env]
+APEX_BO3_ROOT = '{data}\install'
+APEX_WRITE_ROOT = '{data}'
+APEX_DATA_DIR = '{data}\data'
+APEX_SETTINGS_DIR = '{data}\settings'
+APEX_SESSION_DIR = '{data}\session'
+APEX_BACKUP_DIR = '{data}\backups'
+APEX_TOOLSGFX_CACHE_DIR = '{data}\toolsgfx'

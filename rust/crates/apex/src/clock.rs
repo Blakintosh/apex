@@ -17,3 +17,9 @@ pub fn now() -> Timestamp {
     let start = *START.get_or_init(Instant::now);
     Timestamp(u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX))
 }
+
+/// The wall clock: what recents are stamped with and a backup's time is read against. The app's one read of it.
+#[allow(clippy::disallowed_methods, reason = "the one place the app reads the wall clock")]
+pub fn wall_now() -> std::time::SystemTime {
+    std::time::SystemTime::now()
+}

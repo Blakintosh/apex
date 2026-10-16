@@ -17,6 +17,8 @@ use crate::explorer::Explorer;
 use crate::guard::GuardedSpawn as _;
 use crate::tabs::Tabs;
 
+mod persisted;
+
 /// Where finding and loading the install stands.
 pub enum Install {
     Loading,
@@ -61,6 +63,9 @@ pub struct Workbench {
     _load: Option<Task<()>>,
     /// The asset commands' work in flight (dialogs/).
     pub(crate) ops: crate::dialogs::Ops,
+    // ── Persistence (persist/): saving, the session journal, the watcher, settings ──
+    persist: Entity<crate::persist::Persist>,
+    _persist: Vec<Subscription>,
 }
 
 impl Workbench {
@@ -74,7 +79,10 @@ impl Workbench {
             this.run_asset_command(act.command, Some(aim), window, cx);
         });
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
+        let (persist, persist_links) = Self::make_persist(window, cx);
         let mut bench = Workbench {
+            persist,
+            _persist: persist_links,
             _explorer_opens: explorer_opens,
             _explorer_acts: explorer_acts,
             install: Install::Loading,
@@ -85,7 +93,7 @@ impl Workbench {
             menu_bar: MenuBarState::new(cx),
             tabs: Tabs::default(),
             editors: HashMap::new(),
-            inspector: true,
+            inspector: crate::persist::settings::snapshot(cx).inspector_visible,
             note: None,
             _note_clear: None,
             _editor_events: HashMap::new(),
@@ -100,11 +108,12 @@ impl Workbench {
     /// Finds the install, indexes every GDT it lists and interprets its deffiles, off the UI thread.
     fn load(&mut self, cx: &mut Context<Self>) {
         let enc = self.enc;
+        let remembered = crate::persist::settings::snapshot(cx).bo3_root.clone();
         let task = cx.guarded_spawn(move || -> Option<Loaded> {
             let started = crate::clock::now();
             let inputs = ap_files::DetectInputs::from_system();
             let probe: Arc<dyn ap_files::Probe> = Arc::new(ap_files::FsProbe);
-            let env = ap_files::GameEnvironment::detect(&inputs, None, &probe);
+            let env = ap_files::GameEnvironment::detect(&inputs, remembered.as_deref(), &probe);
             let root = env.bo3_root()?.to_path_buf();
             let sources = ap_files::enumerate_gdts(&env);
             let guard = ap_files::WriteGuard::from_system();
@@ -129,7 +138,8 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let mut store = AssetStore::new(Arc::new(ap_files::sources::DiskBodies::default()), self.enc);
+        let bodies = Arc::new(ap_files::sources::DiskBodies::default());
+        let mut store = AssetStore::new(bodies.clone(), self.enc);
         store.add_gdts(loaded.gdts);
         store.resolve_types();
         let types = loaded.schemas.len();
@@ -144,6 +154,7 @@ impl Workbench {
             document.runtime = loaded.runtime;
             document.root = Some(loaded.root);
             document.shipped = loaded.shipped;
+            document.bodies = Some(bodies);
             document
         });
         // Every view follows the document: the tabs' change dots, the Explorer's marks.
@@ -154,6 +165,7 @@ impl Workbench {
         })
         .detach(); // detach: lives as long as the document, which lives as long as the window
         self.explorer.update(cx, |e, cx| e.set_document(document.clone(), cx));
+        self.persist.update(cx, |p, cx| p.attach(document.clone(), cx));
         self.document = Some(document);
         cx.notify();
     }
@@ -262,6 +274,9 @@ impl Workbench {
 
     /// Runs a command from a key, a menu or the palette.
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if self.persist.update(cx, |p, cx| p.run(command, window, cx)) {
+            return;
+        }
         if self.run_asset_command(command, None, window, cx) {
             cx.notify();
             return;
@@ -427,7 +442,7 @@ impl Workbench {
             .menu("Tools", vec![
                 item(Command::Components),
                 item(Command::StockSounds),
-                item(Command::SyncWithRadiant),
+                item(Command::SyncWithRadiant).checked(self.persist.read(cx).radiant_enabled(cx)),
                 MenuEntry::Separator,
                 item(Command::CheckForUpdates),
             ])
@@ -543,14 +558,20 @@ impl Render for Workbench {
         scope.child(
             panel(Surface::Base)
                 .fill()
-                .child(TitleBar::new().left(self.menus(cx)))
+                .child(TitleBar::new().left(self.menus(cx)).right(crate::persist::Persist::render_title(&self.persist, cx)))
                 .child(
                     hstack()
                         .grow()
                         .gap(Space::S2)
                         .pad_x(Space::S2)
                         .child(self.render_explorer(cx))
-                        .child(vstack().grow().children(tabs).child(self.render_editor())),
+                        .child(
+                            vstack()
+                                .grow()
+                                .children(tabs)
+                                .child(self.render_editor())
+                                .children(crate::persist::Persist::render_alerts(&self.persist, cx)),
+                        ),
                 )
                 .child(StatusBar::new().message(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()))),
         )

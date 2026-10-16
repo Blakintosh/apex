@@ -22,6 +22,8 @@ pub struct Document {
     pub shipped: Arc<ap_files::shipped::ShippedSet>,
     /// Recents, pins, the last GDT used and what Copy set aside (AP-BRW-13, AP-BRW-47).
     pub nav: crate::nav::Nav,
+    /// The store's body reader over the install's files: told when Apex writes or the watcher sees a file change.
+    pub bodies: Option<Arc<ap_files::sources::DiskBodies>>,
 }
 
 impl Document {
@@ -33,6 +35,7 @@ impl Document {
             root: None,
             shipped: Arc::default(),
             nav: crate::nav::Nav::default(),
+            bodies: None,
         }
     }
 

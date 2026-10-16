@@ -18,6 +18,8 @@ ap-gdf.workspace = true
 ap-files.workspace = true
 ap-model.workspace = true
 anyhow.workspace = true
+# Channels from the watcher's and the journal's threads to the UI thread.
+futures = { version = "0.3", default-features = false, features = ["std"] }
 chase = { workspace = true, optional = true, features = ["inspect"] }
 
 [build-dependencies]

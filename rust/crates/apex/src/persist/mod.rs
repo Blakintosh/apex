@@ -1,0 +1,345 @@
+//! Apex's persistence, wired into the window: Save all and its conflict dialog, Restore previous version and Discard
+//! all ([`save`], [`conflicts`]), the session journal that keeps unsaved edits across restarts ([`session`],
+//! [`journal_map`], [`restore`]), the GDT watcher ([`watch`]), Radiant sync ([`radiant`]), `ui.json` ([`settings`]),
+//! and what they say: the status line, the banners ([`alerts`]) and the title bar's session chip and Save button.
+//!
+//! One entity, [`Persist`], made by the workbench. It follows the document (every store change schedules the journal
+//! and Radiant; the store's events close tabs and move recents) and the workbench (tabs, the active asset, the
+//! Inspector), and tells the workbench what to do through [`PersistEvent`].
+
+mod alerts;
+mod conflicts;
+mod journal_map;
+mod radiant;
+mod restore;
+mod save;
+mod save_text;
+mod session;
+pub mod settings;
+#[cfg(test)]
+mod test_store;
+mod watch;
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use ap_model::record::RecordId;
+use ap_model::store::StoreEvent;
+use titanium::prelude::*;
+
+pub use alerts::AlertAction;
+
+use crate::commands::Command;
+use crate::document::Document;
+
+/// What the workbench is asked to do.
+#[derive(Clone, Debug)]
+pub enum PersistEvent {
+    /// A status line that clears itself (AP-SHELL-10).
+    Note(SharedString),
+    /// A progress line that stays until the next line ("Saving…").
+    Progress(SharedString),
+    /// Reopen last session's tabs (AP-SESS-12).
+    OpenTabs { tabs: Vec<(RecordId, bool)>, active: Option<RecordId> },
+    /// These assets left the session: close their tabs.
+    Close(Vec<RecordId>),
+    /// List the changed assets (the chip, Review).
+    ShowChanged,
+}
+
+impl EventEmitter<PersistEvent> for Persist {}
+
+/// What of the workbench the session keeps.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BenchState {
+    pub tabs: Vec<(RecordId, bool)>,
+    pub active: Option<usize>,
+    pub inspector: bool,
+}
+
+impl BenchState {
+    fn active_id(&self) -> Option<RecordId> {
+        self.active.and_then(|i| self.tabs.get(i)).map(|t| t.0)
+    }
+}
+
+pub struct Persist {
+    document: Option<Entity<Document>>,
+    bench: BenchState,
+    revision: u64,
+    save: save::SaveState,
+    conflicts: Option<conflicts::ConflictState>,
+    session: session::SessionState,
+    watch: watch::WatchState,
+    radiant: radiant::RadiantState,
+    alerts: alerts::Alerts,
+    alert_timers: HashMap<u64, Task<()>>,
+    /// The user chose to close and lose an unkeepable session.
+    allow_close: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Persist {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut subscriptions = vec![
+            // The window reopens where it was (AP-WIN-12); writes are debounced.
+            cx.observe_window_bounds(window, |_, window, cx| {
+                let now = settings::saved_placement(placement(window));
+                if let Some(s) = settings::get(cx) {
+                    s.update(cx, |s, _| s.update(|u| u.main_window = Some(now)));
+                }
+            }),
+        ];
+        subscriptions.push(cx.on_app_quit(|p, cx| {
+            p.shutdown(cx);
+            async {}
+        }));
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |p, cx| p.may_close(window, cx)).unwrap_or(true)
+        });
+        Persist {
+            document: None,
+            bench: BenchState::default(),
+            revision: 0,
+            save: save::SaveState::default(),
+            conflicts: None,
+            session: session::SessionState::default(),
+            watch: watch::WatchState::default(),
+            radiant: radiant::RadiantState::default(),
+            alerts: alerts::Alerts::default(),
+            alert_timers: HashMap::new(),
+            allow_close: false,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The install is loaded: open its journal (and put last session back), watch its GDTs, start Radiant sync.
+    pub fn attach(&mut self, document: Entity<Document>, cx: &mut Context<Self>) {
+        let (root, enc, paths) = {
+            let d = document.read(cx);
+            let paths: Vec<std::path::PathBuf> = d.store.gdts().filter_map(|(_, g)| g.path().map(Into::into)).collect();
+            (d.root.clone(), d.store.encoding(), paths)
+        };
+        self.revision = document.read(cx).store.revision();
+        let saved = settings::snapshot(cx);
+        document.update(cx, |d, _| settings::seed_nav(&mut d.nav, &saved));
+        self._subscriptions.push(cx.observe(&document, |p, _, cx| p.document_changed(cx)));
+        self.document = Some(document);
+        self.save.service = save::service(enc);
+        let Some(root) = root else { return };
+        // The stamps a save expects carry each file's last-write time, as the load saw it.
+        let times = crate::guard::GuardedSpawn::guarded_spawn(&**cx, move || ap_files::sources::last_writes(&paths));
+        self.save.running = Some(cx.spawn(async move |this, cx| {
+            if let Some(times) = times.await {
+                this.update(cx, |p, _| {
+                    for (path, t) in times {
+                        p.save.last_write.entry(path).or_insert(t);
+                    }
+                })
+                .ok();
+            }
+        }));
+        self.start_radiant(&root, cx);
+        self.start_watcher(root.clone(), enc, cx);
+        self.open_session(root, cx);
+    }
+
+    fn document_changed(&mut self, cx: &mut Context<Self>) {
+        self.drain_store_events(cx);
+        let Some(document) = &self.document else { return };
+        // Recents and pins are kept in `ui.json` as the Explorer keeps them (AP-SET-13, AP-BRW-13).
+        let nav = document.read(cx).nav.clone();
+        if let Some(s) = settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| settings::keep_nav(u, &nav, crate::clock::wall_now())));
+        }
+        let revision = document.read(cx).store.revision();
+        if revision != self.revision {
+            self.revision = revision;
+            self.schedule_flush(cx);
+            self.schedule_radiant(cx);
+            cx.notify();
+        }
+    }
+
+    /// What views holding names must follow: removed assets' tabs close, renamed ones' pins and recents move.
+    fn drain_store_events(&mut self, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else { return };
+        let events = document.update(cx, |d, _| d.store.take_events());
+        let mut closed = Vec::new();
+        for e in events {
+            match e {
+                StoreEvent::Removed { record } => closed.push(record),
+                StoreEvent::Renamed { from, to, .. } => {
+                    document.update(cx, |d, _| d.nav.rename(&from, &to));
+                    if let Some(s) = settings::get(cx) {
+                        s.update(cx, |s, _| s.update(|u| settings::follow_rename(u, &from, &to)));
+                    }
+                }
+                StoreEvent::Restored { .. } | StoreEvent::GdtRemoved { .. } => {}
+            }
+        }
+        if !closed.is_empty() {
+            cx.emit(PersistEvent::Close(closed));
+        }
+    }
+
+    /// The workbench changed: tabs are journaled, an asset made active goes first in Recent, the Inspector's
+    /// visibility is kept.
+    pub fn bench_changed(&mut self, state: BenchState, cx: &mut Context<Self>) {
+        if state == self.bench {
+            return;
+        }
+        let opened = state.active_id().filter(|id| Some(*id) != self.bench.active_id());
+        let inspector = (state.inspector != self.bench.inspector).then_some(state.inspector);
+        self.bench = state;
+        self.schedule_flush(cx);
+        if let (Some(id), Some(document)) = (opened, self.document.clone()) {
+            document.update(cx, |d, cx| {
+                let name = d.store.record(id).name().to_owned();
+                d.nav.add_recent(&name);
+                cx.notify();
+            });
+        }
+        if let (Some(shown), Some(s)) = (inspector, settings::get(cx)) {
+            s.update(cx, |s, _| s.update(|u| u.inspector_visible = shown));
+        }
+    }
+
+    fn active_record(&self) -> Option<RecordId> {
+        self.bench.active_id()
+    }
+
+    /// Runs the commands this owns; true when it did. A theme choice is noted (the workbench applies it).
+    pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match command {
+            Command::SaveAll => self.save_all(Vec::new(), window, cx),
+            Command::RestorePrevious => self.restore_previous(window, cx),
+            Command::DiscardAll => self.discard_all(window, cx),
+            Command::SyncWithRadiant => self.toggle_radiant(cx),
+            _ => {
+                if let (Some(name), Some(s)) = (settings::theme_name(command), settings::get(cx)) {
+                    s.update(cx, |s, _| s.update(|u| u.theme = name.to_owned()));
+                }
+                return false;
+            }
+        }
+        true
+    }
+
+    // ── What it says ────────────────────────────────────────────────────────────────────────────────────────────
+
+    fn note(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        cx.emit(PersistEvent::Note(text.into()));
+    }
+
+    fn alert(&mut self, text: String, detail: String, error: bool, action: Option<AlertAction>, cx: &mut Context<Self>) {
+        let id = self.alerts.push(text, detail, error, action);
+        if !error {
+            self.alert_timers.insert(
+                id,
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs(alerts::NOTICE_SECONDS)).await;
+                    this.update(cx, |p, cx| {
+                        p.alerts.dismiss(id);
+                        cx.notify();
+                    })
+                    .ok();
+                }),
+            );
+        }
+        cx.notify();
+    }
+
+    fn alert_action(&mut self, id: u64, action: Option<AlertAction>, window: &mut Window, cx: &mut Context<Self>) {
+        self.alerts.dismiss(id);
+        self.alert_timers.remove(&id);
+        match action {
+            Some(AlertAction::RetrySave) => self.save_all(Vec::new(), window, cx),
+            Some(AlertAction::Review) => cx.emit(PersistEvent::ShowChanged),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    /// The banners for the foot of the editor column.
+    pub fn render_alerts(this: &Entity<Self>, cx: &App) -> Option<AnyElement> {
+        let target = this.clone();
+        alerts::render(&this.read(cx).alerts, move |id, action, window, cx| {
+            target.update(cx, |p, cx| p.alert_action(id, action, window, cx));
+        })
+    }
+
+    /// The title bar's session chip ("No changes" / "N unsaved") and, with changes, the Save button (AP-SHELL-18).
+    pub fn render_title(this: &Entity<Self>, cx: &App) -> AnyElement {
+        let p = this.read(cx);
+        let count = p.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
+        let kept = p.is_session_kept();
+        let tip = if kept {
+            "Changes not saved to the GDTs yet (Ctrl+S saves them). Apex keeps them across restarts until then. Click to list the changed assets."
+        } else {
+            "Changes not saved to the GDTs yet (Ctrl+S saves them). They are held in memory only. Click to list the changed assets."
+        };
+        let label = if count == 0 { "No changes".to_owned() } else { format!("{} unsaved", ap_model::query::group_thousands(count)) };
+        let intent = (count > 0).then_some(Intent::Caution);
+        let show = this.clone();
+        let mut chip = UpdateChip::new("session-chip", label).glyph(Icon::CircleDashed, intent).tooltip(tip);
+        if count > 0 {
+            chip = chip.on_click(move |_, cx| show.update(cx, |_, cx| cx.emit(PersistEvent::ShowChanged)));
+        }
+        let mut row = hstack().gap(Space::S2).align(Align::Center).child(chip);
+        if count > 0 {
+            let save = this.clone();
+            let mut button = Button::new("title-save", "Save")
+                .kind(ButtonKind::Primary)
+                .size(ControlSize::Compact)
+                .tooltip("Save all (Ctrl+S)")
+                .on_click(move |_, window, cx| save.update(cx, |p, cx| p.save_all(Vec::new(), window, cx)));
+            if p.is_save_running() {
+                button = button.disabled("Saving…");
+            }
+            row = row.child(button);
+        }
+        row.into_any_element()
+    }
+
+    // ── Closing (AP-SHELL-32, AP-SESS-13) ──────────────────────────────────────────────────────────────────────
+
+    /// Whether the window may close now: always while the session is kept on disk (or there's nothing to lose);
+    /// otherwise it asks first.
+    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.flush_journal(cx);
+        // TODO(ap-stock): once the Stock Library's copies run in the app, a copy still writing asks "Stock files are
+        // still being written" / "Close anyway" here (AP-SHELL-32). Nothing can be writing yet.
+        let count = self.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
+        if self.allow_close || count == 0 || self.is_session_kept() {
+            return true;
+        }
+        let this = cx.entity().downgrade();
+        let plural = if count == 1 { "" } else { "s" };
+        titanium::overlay::confirm(
+            window,
+            cx,
+            "Close and lose this session's edits?",
+            format!(
+                "Apex couldn't keep this session on disk, so closing loses the {} unsaved change{plural}. Save them to the GDTs first with Ctrl+S.",
+                ap_model::query::group_thousands(count)
+            ),
+            Verb::new("Close and lose them"),
+            true,
+            move |window, cx| {
+                this.update(cx, |p, _| p.allow_close = true).ok();
+                window.remove_window();
+            },
+        );
+        false
+    }
+
+    /// Apex is quitting: settings flushed, the journal closed with `bye`.
+    fn shutdown(&mut self, cx: &mut Context<Self>) {
+        self.close_session(cx);
+        if let Some(s) = settings::get(cx) {
+            s.read(cx).flush();
+        }
+    }
+}

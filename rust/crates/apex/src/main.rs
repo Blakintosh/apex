@@ -9,6 +9,7 @@ mod explorer;
 mod guard;
 mod nav;
 mod palette;
+mod persist;
 mod tabs;
 mod workbench;
 
@@ -18,7 +19,10 @@ fn main() {
     // Before anything loads a DLL: never resolve native DLLs from the current folder or the BO3 install.
     winx::dll_dirs::harden_dll_search().ok();
     titanium::app::application().run(|cx: &mut App| {
-        let theme = if titanium::theme::system_is_dark(cx) { ThemeId::Graphite } else { ThemeId::Light };
+        // ui.json first: the theme and where the window was come from it (AP-SET-08, AP-WIN-12).
+        persist::settings::load(cx);
+        let saved = persist::settings::snapshot(cx);
+        let theme = persist::settings::theme_for(&saved.theme, titanium::theme::system_is_dark(cx));
         titanium::init(theme, cx);
         commands::bind(cx);
         titanium::app::set_app_mark(
@@ -26,7 +30,7 @@ fn main() {
             include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),
             cx,
         );
-        let opened = titanium::app::open_window(window_options(false, None, cx), cx, |window, cx| {
+        let opened = titanium::app::open_window(window_options(false, persist::settings::placement(&saved), cx), cx, |window, cx| {
             cx.new(|cx| workbench::Workbench::new(window, cx))
         });
         // Closing the last window ends the app.
