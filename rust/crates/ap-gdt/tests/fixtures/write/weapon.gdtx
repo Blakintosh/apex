@@ -1,0 +1,15 @@
+{
+	"ar_foo_zm" ( "weapon-tech" )
+	{
+		"wtEnabled" "1"
+		"wtKick1" "0.5"
+	}
+	"ar_foo_zm" ( "other-ext" )
+	{
+		"oxPath" "a\\b\c"
+	}
+	"ghost_gun" ( "weapon-tech" )
+	{
+		"wtKick1" "0.9"
+	}
+}

@@ -86,7 +86,9 @@ impl<'a> Iterator for PropertyReader<'a> {
 /// Case-insensitive ASCII substring test over raw bytes; `needle_lower` must already be lowercase ASCII.
 pub fn ascii_contains_ignore_case(haystack: &[u8], needle_lower: &[u8]) -> bool {
     needle_lower.is_empty()
-        || haystack.windows(needle_lower.len()).any(|w| w.iter().zip(needle_lower).all(|(h, n)| h.to_ascii_lowercase() == *n))
+        || haystack
+            .windows(needle_lower.len())
+            .any(|w| w.iter().zip(needle_lower).all(|(h, n)| h.to_ascii_lowercase() == *n))
 }
 
 #[cfg(test)]

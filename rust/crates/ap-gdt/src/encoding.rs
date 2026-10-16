@@ -22,6 +22,12 @@ impl GdtEncoding {
         GdtEncoding(WINDOWS_1252)
     }
 
+    /// The code page's name for messages, as C# shows `Encoding.WebName` (`windows-1252`). encoding_rs names differ
+    /// from .NET's for a few East Asian code pages (949 is `EUC-KR`, not `ks_c_5601-1987`).
+    pub fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
     /// Decodes a quoted-string body. Never fails: a byte with no character becomes U+FFFD. ASCII is borrowed as is.
     pub fn decode<'a>(&self, bytes: &'a [u8]) -> Cow<'a, str> {
         if bytes.is_ascii() {

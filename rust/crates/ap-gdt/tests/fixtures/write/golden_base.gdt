@@ -1,0 +1,18 @@
+{
+	"base_gun" ( "bulletweapon.gdf" )
+	{
+		"ammoName" "base"
+		"clipSize" "30"
+		"damage" "40"
+	}
+	"base_gun_up" [ "base_gun" ]
+	{
+		"damage" "80"
+	}
+	"other" ( "xmodel.gdf" )
+	{
+		"filename" "a\\b\c.xmodel_bin"
+		"type" "rigid"
+		"weapon" "base_gun"
+	}
+}
