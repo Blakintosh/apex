@@ -71,5 +71,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
+# The crates edited all day build unoptimised: a one-line change rebuilds in seconds (Blackbird: 7.5 s → 2.8 s).
+# Dependencies stay at 2 so GPUI and the data crates run at speed.
+[profile.dev.package.apex]
+opt-level = 0
+
+[profile.dev.package.titanium]
+opt-level = 0
+
 [profile.release]
 debug = "line-tables-only"
