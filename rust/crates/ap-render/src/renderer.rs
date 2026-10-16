@@ -242,9 +242,7 @@ impl PreviewRenderer {
         builder.sun_pitch_override = self.sun_pitch;
         builder.sun_yaw_override = self.sun_yaw;
         builder.time = scene_time(self.time_override.unwrap_or(frame.time));
-        if pose_applies && let Some(p) = &self.pose {
-            builder.siege_time = p.seconds();
-        }
+        builder.siege_time = siege_time(self.pose.as_deref(), pose_applies);
         let (main, setup) = builder.build();
         let views = setup.as_ref().map(|s| sun_shadow_views(&main, s));
         let origin = ap_render_data::assets::math::Vec3::new(camera.position[0], camera.position[1], camera.position[2]);
@@ -390,5 +388,69 @@ impl Drop for PreviewRenderer {
         if let (Some(dev), Some((_, g))) = (&self.dev, self.gpu_model.take()) {
             dev.release(g);
         }
+    }
+}
+
+/// cb9 `siegeTime` for a frame: the pose's seconds while it poses the shown model, else 0. 0.4.4 documented it as the
+/// playing xanim's time but never set it, so siege-animated materials stood still under a playing clip.
+fn siege_time(pose: Option<&dyn PreviewPose>, applies: bool) -> f32 {
+    pose.filter(|_| applies).map_or(0.0, PreviewPose::seconds)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use super::siege_time;
+    use crate::assets::{ModelOptions, PreparedModel, PreviewPose};
+    use crate::scene::builder::tests::morning;
+    use crate::scene::{PreviewCamera, SceneConstantsBuilder};
+
+    struct Playing {
+        model: Arc<PreparedModel>,
+        time: f32,
+        duration: f32,
+    }
+
+    impl PreviewPose for Playing {
+        fn model(&self) -> &Arc<PreparedModel> {
+            &self.model
+        }
+        fn bones(&mut self, _: usize, _: usize) -> Option<Rc<[u8]>> {
+            None
+        }
+        fn time(&self) -> f32 {
+            self.time
+        }
+        fn set_time(&mut self, t: f32) {
+            self.time = t;
+        }
+        fn seconds(&self) -> f32 {
+            self.time * self.duration
+        }
+    }
+
+    #[test]
+    fn ap_rnd_fix_siege_time_follows_the_playing_clip() {
+        let model = Arc::new(PreparedModel {
+            name: "m".into(),
+            options: ModelOptions::default(),
+            lods: Vec::new(),
+            overrides: HashMap::new(),
+            materials: HashMap::new(),
+            defaulted: HashSet::new(),
+            warnings: Vec::new(),
+        });
+        let pose = Playing { model, time: 0.5, duration: 3.0 };
+        assert_eq!(siege_time(Some(&pose), true), 1.5);
+        // A pose of another model, or none: 0, as before.
+        assert_eq!(siege_time(Some(&pose), false), 0.0);
+        assert_eq!(siege_time(None, true), 0.0);
+        // And it reaches cb9.
+        let mut b = SceneConstantsBuilder::new(PreviewCamera::default(), 64, 64, morning());
+        b.siege_time = siege_time(Some(&pose), true);
+        assert_eq!(b.build().0.siege_time, 1.5);
     }
 }

@@ -28,8 +28,11 @@ windows = { version = "0.62.2", features = [
 
 [dev-dependencies]
 tempfile = "3"
+png = "0.18"
 gpui-kit.workspace = true
 titanium.workspace = true
+winx.workspace = true
+chase = { workspace = true, features = ["inspect"] }
 
 [lints]
 workspace = true

@@ -1,0 +1,16 @@
+# The renders the oracle makes and ap-render's test compares (tests/oracle.rs). One per line:
+#   model    <xmodel>   <state> <size>
+#   material <material> <state> <size>        (on the preview sphere, with the decal underlay)
+#   anim     <xanim>    <state> <size> <t>     (the clip on its model, at normalised time t)
+# Names are assets of the install the oracle runs against.
+model ach_debris_burned_04 Morning 384
+model ach_debris_burned_04 Night 384
+model ach_debris_burned_04 Sunset 256
+model ach_debris_burned_04 Day 256
+model wpn_t7_zmb_perk_bottle_phd_world Morning 384
+material pent_art_carpet_grey01 Morning 256
+material tbd_crack1 Morning 256
+material karelia_water_stream Morning 256
+model t9_plaguehound Morning 384
+anim ai_zombie_plaguehound_idle Morning 384 0
+anim ai_zombie_plaguehound_idle Morning 384 0.5

@@ -300,11 +300,11 @@ pub fn scene_2d(scene: &SceneConsts) -> SceneConsts {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The C#'s capture-matched Morning preset.
-    pub fn morning() -> LightingPreset {
+    pub(crate) fn morning() -> LightingPreset {
         LightingPreset {
             name: "Morning".into(),
             ssi_asset: "default_morning".into(),

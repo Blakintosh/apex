@@ -1,10 +1,12 @@
 //! Models, materials and poses: prepared on the CPU from the install's data, made into GPU objects on the device.
 
+pub mod anim;
 pub mod gpu_model;
 pub mod kick;
 pub mod material;
 pub mod pose;
 pub mod prepare;
+pub mod shapes;
 
 pub use gpu_model::{GpuModel, LodBones, main_lod, shadow_lod};
 pub use kick::Kick;
