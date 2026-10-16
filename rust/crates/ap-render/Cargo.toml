@@ -14,8 +14,10 @@ viewport.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 rayon = "1"
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+winx.workspace = true
 windows = { version = "0.62.2", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",

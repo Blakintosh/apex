@@ -5,9 +5,11 @@
 //! - [`reuse`]: prepared models kept while nothing they were built from changed (AP-PREV-50).
 //! - [`compose`]: a model, a material's sphere and an anim's viewmodel, prepared (AP-PREV-13, -19, -21 to -23).
 //! - [`raw_anim`] and [`weapons`]: an anim's export file, and the weapon that plays it; [`files`]: GDT path values to files.
+//! - [`auto_lod`]: missing auto LODs made by Dragon (AP-PREV-20).
 //! - [`load`]: one preview's load on a worker thread, with the messages when it can't be drawn.
 //! - [`playback`]: the anim's clock, advanced on the render thread (AP-PREV-29).
 
+pub mod auto_lod;
 pub mod compose;
 pub mod files;
 pub mod load;

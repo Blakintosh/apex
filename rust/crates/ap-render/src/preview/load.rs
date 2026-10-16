@@ -15,12 +15,13 @@ use ap_render_data::animation::{AnimClip, AnimRig, AnimSkeleton};
 use ap_render_data::assets::gdt::GdtLookup as _;
 use ap_render_data::assets::math::Vec3;
 
+use super::auto_lod::{self, Dragon};
 use super::compose::{self, CancelFlag, Cancelled, PreviewData, ViewmodelChoice, model_options};
 use super::files::{ANIM_EXTENSIONS, MODEL_EXTENSIONS, resolve_file};
 use super::raw_anim;
 use super::reuse::Prepared;
 use crate::assets::pose::find_view_tag;
-use crate::assets::{ClipPose, PreparedModel, PreviewPose as _, RigPose};
+use crate::assets::{ClipPose, ModelOptions, PreparedModel, PreviewPose as _, RigPose};
 
 /// Why a preview shows no render.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,12 +64,31 @@ pub struct ModelReady {
     pub prepared: Prepared,
 }
 
-/// An xmodel (`model_file` is its model-file value, inherited, raw).
+/// An xmodel (`model_file` is its model-file value, inherited, raw), with APE's autogen caches for its auto LODs.
 pub fn load_model(pd: &PreviewData, name: &str, model_file: &str) -> Outcome<ModelReady> {
+    load_model_auto(pd, name, model_file, None, &|| {}, &CancelFlag::default()).0
+}
+
+/// [`load_model`] with the install's Dragon (AP-PREV-20): its auto LODs, made first when missing (`generating` is
+/// called just before Dragon runs: the pane shows [`auto_lod::GENERATING_TEXT`]). The note is for the stats line once
+/// the model is ready ("auto LODs by Dragon (<algo>)", or why Dragon couldn't make them and APE's are shown).
+pub fn load_model_auto(
+    pd: &PreviewData,
+    name: &str,
+    model_file: &str,
+    dragon: Option<&Dragon>,
+    generating: &dyn Fn(),
+    cancel: &CancelFlag,
+) -> (Outcome<ModelReady>, Option<String>) {
     if model_file.trim().is_empty() {
-        return Outcome::Failed(Failure::plain("No model filename set."));
+        return (Outcome::Failed(Failure::plain("No model filename set.")), None);
     }
-    match pd.prepare_model(name, &model_options()) {
+    let Ok((algo, note)) = auto_lod::prepare_auto_lods(pd, name, dragon, generating, cancel) else { return (Outcome::Cancelled, None) };
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return (Outcome::Cancelled, None);
+    }
+    let options = ModelOptions { auto_lod: algo, ..model_options() };
+    let outcome = match pd.prepare_model(name, &options) {
         Ok(p) => match undrawable(&p.model) {
             Some(reason) => Outcome::Failed(Failure { error: reason.clone(), reason: Some(reason) }),
             None => Outcome::Ready(ModelReady { prepared: p }),
@@ -83,7 +103,8 @@ pub fn load_model(pd: &PreviewData, name: &str, model_file: &str) -> Outcome<Mod
             };
             Outcome::Failed(Failure { error, reason: Some(reason) })
         }
-    }
+    };
+    (outcome, note)
 }
 
 /// A material on APE's sphere.

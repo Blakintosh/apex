@@ -293,6 +293,7 @@ dependencies = [
  "gpui-kit",
  "png 0.18.1",
  "rayon",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "titanium",
