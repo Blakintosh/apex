@@ -1,0 +1,351 @@
+//! Where assets live and what they inherit (AP-BRW-37..41): Duplicate, Duplicate to…, Move to…, Cut, Copy and Paste,
+//! Derive, Underive and Delete, plus Pin, Copy name and Reveal in Explorer. Each is one of the store's operations, so
+//! it is one undo step where the store makes it one, and every status line is the store's own.
+
+use std::rc::Rc;
+
+use ap_model::query;
+use ap_model::record::{GdtId, RecordId};
+use titanium::message::Choice;
+use titanium::prelude::*;
+
+use super::what;
+use crate::clock;
+use crate::commands::Command;
+use crate::nav::Clip;
+use crate::palette::{self, GdtPick, GdtPicked, Kind};
+use crate::workbench::Workbench;
+
+/// The clipboard text with line endings and padding the system may have changed.
+fn normalized(text: &str) -> String {
+    text.replace("\r\n", "\n").trim().to_owned()
+}
+
+impl Workbench {
+    /// Remembers `gdt` as the last place an asset went; New asset and the GDT picker offer it first.
+    pub(crate) fn remember_gdt(&mut self, gdt: GdtId, cx: &mut Context<Self>) {
+        let Some(doc) = self.document.clone() else { return };
+        doc.update(cx, |d, _| d.nav.last_gdt = Some(d.store.gdt(gdt).name().to_owned()));
+    }
+
+    fn live_ids(&self, ids: &[RecordId], cx: &App) -> Vec<RecordId> {
+        let Some(doc) = &self.document else { return Vec::new() };
+        let store = &doc.read(cx).store;
+        ids.iter().copied().filter(|&i| store.record(i).is_live()).collect()
+    }
+
+    // ── Duplicate, Duplicate to…, Move to… ──────────────────────────────────
+
+    pub(crate) fn duplicate_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.document.as_ref().map(|d| d.read(cx).store.record(id).name().to_owned()).unwrap_or_default();
+        match self.edit(cx, |s| s.duplicate(id)) {
+            Some(Ok(copy)) => {
+                self.follow_store(cx);
+                self.open_asset(copy, false, window, cx);
+                let name =
+                    self.document.as_ref().map(|d| d.read(cx).store.record(copy).name().to_owned()).unwrap_or_default();
+                self.set_note(format!("Duplicated {from} → {name}").into(), cx);
+            }
+            Some(Err(text)) => self.alert("Can't duplicate", text, window, cx),
+            None => {}
+        }
+    }
+
+    /// Duplicate to… / Move to…: pick the GDT in the palette.
+    pub(crate) fn pick_gdt_for(&mut self, ids: Vec<RecordId>, mv: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.live_ids(&ids, cx);
+        let Some(doc) = self.document.clone() else { return };
+        if ids.is_empty() {
+            return;
+        }
+        let store = &doc.read(cx).store;
+        let w = what(store, &ids);
+        let title = if mv { format!("Move {w} to") } else { format!("Duplicate {w} to") };
+        let mut homes: Vec<GdtId> = ids.iter().map(|&i| store.record(i).gdt()).collect();
+        homes.dedup();
+        let exclude = if mv && homes.len() == 1 { homes.first().copied() } else { None };
+        let bench = cx.entity();
+        let me = bench.clone();
+        let pick: GdtPicked = Rc::new(move |gdt, window, cx| {
+            let ids = ids.clone();
+            bench.update(
+                cx,
+                |b, cx| if mv { b.move_into(ids, gdt, window, cx) } else { b.copy_into(ids, gdt, window, cx) },
+            );
+        });
+        palette::open(
+            Kind::Gdt(GdtPick { title, verb: if mv { "move" } else { "duplicate" }, exclude, pick }),
+            &me,
+            window,
+            cx,
+        );
+    }
+
+    /// Copies of `ids` in `gdt` (one undo step); the first opens as the preview tab.
+    pub(crate) fn copy_into(&mut self, ids: Vec<RecordId>, gdt: GdtId, window: &mut Window, cx: &mut Context<Self>) {
+        let now = clock::now();
+        let Some((copies, text)) = self.edit(cx, |s| s.copy_into(&ids, gdt, now)) else { return };
+        let Some(&first) = copies.first() else { return };
+        self.remember_gdt(gdt, cx);
+        self.follow_store(cx);
+        self.open_asset(first, true, window, cx);
+        self.set_note(text.into(), cx);
+    }
+
+    /// Moves `ids` into `gdt` under the same names (one undo step). Clears the clipboard when it was a Cut.
+    pub(crate) fn move_into(&mut self, ids: Vec<RecordId>, gdt: GdtId, window: &mut Window, cx: &mut Context<Self>) {
+        let now = clock::now();
+        match self.edit(cx, |s| s.move_into(&ids, gdt, now)) {
+            Some(Ok(text)) => {
+                self.remember_gdt(gdt, cx);
+                if let Some(doc) = self.document.clone() {
+                    doc.update(cx, |d, _| {
+                        if d.nav.clip.as_ref().is_some_and(|c| c.cut) {
+                            d.nav.clip = None;
+                        }
+                    });
+                }
+                self.follow_store(cx);
+                self.set_note(text.into(), cx);
+            }
+            // "Can't move X: …" is a refusal to read; "X is already in Y" is news for the status line.
+            Some(Err(text)) if text.starts_with("Can't move") => self.alert("Can't move", text, window, cx),
+            Some(Err(text)) => self.set_note(text.into(), cx),
+            None => {}
+        }
+    }
+
+    // ── Cut, Copy, Paste ────────────────────────────────────────────────────
+
+    /// Ctrl+C / Ctrl+X on asset rows: Paste copies or moves them. Their names also go to the system clipboard.
+    pub(crate) fn clip_assets(&mut self, ids: Vec<RecordId>, cut: bool, cx: &mut Context<Self>) {
+        let ids = self.live_ids(&ids, cx);
+        let Some(doc) = self.document.clone() else { return };
+        if ids.is_empty() {
+            return;
+        }
+        let (names, w) = {
+            let store = &doc.read(cx).store;
+            (ids.iter().map(|&i| store.record(i).name().to_owned()).collect::<Vec<_>>(), what(store, &ids))
+        };
+        let text = names.join("\n");
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        let one = ids.len() == 1;
+        doc.update(cx, |d, _| d.nav.clip = Some(Clip { ids, cut, text }));
+        let paste = Command::PasteAssets.gesture_text();
+        let status = if cut {
+            format!("Cut {w}. Select a GDT and press {paste} to move {} there.", if one { "it" } else { "them" })
+        } else {
+            format!("Copied {w}. Select a GDT and press {paste} to paste {}.", if one { "a copy" } else { "copies" })
+        };
+        self.set_note(status.into(), cx);
+    }
+
+    /// Ctrl+V: cut assets move into `gdt`, copied ones are copied into it. Only while the system clipboard still holds
+    /// what Apex put there. From the palette there is no row to paste onto, so it asks where.
+    pub(crate) fn paste_assets(&mut self, gdt: Option<GdtId>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.document.clone() else { return };
+        let Some(clip) = doc.read(cx).nav.clip.clone() else { return };
+        match cx.read_from_clipboard().and_then(|c| c.text()) {
+            None => {
+                self.set_note("Couldn't read the clipboard (another program may have it open). Try again.".into(), cx);
+                return;
+            }
+            Some(now) if normalized(&now) != normalized(&clip.text) => {
+                doc.update(cx, |d, _| d.nav.clip = None);
+                self.set_note(
+                    "The clipboard holds something else now. Copy or cut the assets again to paste them.".into(),
+                    cx,
+                );
+                return;
+            }
+            Some(_) => {}
+        }
+        let ids = self.live_ids(&clip.ids, cx);
+        if ids.is_empty() {
+            return;
+        }
+        let target = gdt.or_else(|| self.explorer.read(cx).paste_target(cx));
+        match target {
+            Some(g) if clip.cut => self.move_into(ids, g, window, cx),
+            Some(g) => self.copy_into(ids, g, window, cx),
+            None => {
+                let w = what(&doc.read(cx).store, &ids);
+                let bench = cx.entity();
+                let me = bench.clone();
+                let cut = clip.cut;
+                let pick: GdtPicked = Rc::new(move |g, window, cx| {
+                    let ids = ids.clone();
+                    bench.update(cx, |b, cx| {
+                        if cut { b.move_into(ids, g, window, cx) } else { b.copy_into(ids, g, window, cx) }
+                    });
+                });
+                let verb = if cut { "move" } else { "paste" };
+                palette::open(
+                    Kind::Gdt(GdtPick { title: format!("Paste {w} into"), verb, exclude: None, pick }),
+                    &me,
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    // ── Derive, Underive, Delete ────────────────────────────────────────────
+
+    pub(crate) fn derive_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let now = clock::now();
+        match self.edit(cx, |s| s.derive(id, now)) {
+            Some(Ok((derived, text))) => {
+                self.follow_store(cx);
+                self.open_asset(derived, false, window, cx);
+                if let Some(editor) = self.editors.get(&derived).cloned() {
+                    editor.update(cx, |e, cx| e.show_overrides(cx));
+                }
+                self.set_note(text.into(), cx);
+            }
+            Some(Err(text)) if !text.is_empty() => self.alert("Can't derive", text, window, cx),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn underive_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let now = clock::now();
+        match self.edit(cx, |s| s.underive(id, now)) {
+            Some(Ok(text)) => {
+                self.follow_store(cx);
+                self.set_note(text.into(), cx);
+            }
+            Some(Err(text)) if !text.is_empty() => self.alert("Can't underive", text, window, cx),
+            _ => {}
+        }
+    }
+
+    /// Deletes `id` once nothing references it: refused at once when a deriver or an open asset does, otherwise after
+    /// the corpus scan (its line only past 150 ms). The asset stays where it is until then.
+    pub(crate) fn delete_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.document.clone() else { return };
+        if !doc.read(cx).store.record(id).is_live() || self.ops.deletes.contains_key(&id) {
+            return;
+        }
+        let (name, known, job) = {
+            let store = &doc.read(cx).store;
+            let name = store.record(id).name().to_owned();
+            (name.clone(), store.references_to(&name, Some(id)), store.reference_job(&name, Some(id)))
+        };
+        if !known.is_empty() {
+            self.delete_blocked(&name, &known, window, cx);
+            return;
+        }
+        let said = name.clone();
+        let check = super::ReferenceCheck::start(
+            job,
+            window,
+            cx,
+            move |this: &mut Workbench, _, cx| this.set_note(format!("Checking what references {said}…").into(), cx),
+            move |this: &mut Workbench, found, window, cx| {
+                this.ops.deletes.remove(&id);
+                if found.is_empty() {
+                    this.delete_now(id, window, cx);
+                } else {
+                    // A reference turned up in a GDT nobody has opened: the delete is off.
+                    this.delete_blocked(&name, &found, window, cx);
+                }
+            },
+        );
+        self.ops.deletes.insert(id, check);
+    }
+
+    fn delete_now(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let now = clock::now();
+        match self.edit(cx, |s| s.delete(id, now)) {
+            Some(Ok(text)) => {
+                self.follow_store(cx);
+                self.set_note(text.into(), cx);
+            }
+            Some(Err(text)) if !text.is_empty() => self.alert("Can't delete", text, window, cx),
+            _ => {}
+        }
+    }
+
+    /// A refusal that offers the referrer, so the user can get to what is blocking them.
+    fn delete_blocked(&mut self, name: &str, referrers: &[RecordId], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.document.clone() else { return };
+        let Some(&first) = referrers.first() else { return };
+        let first_name = doc.read(cx).store.record(first).name().to_owned();
+        let text = if referrers.len() == 1 {
+            format!("Can't delete {name}: {first_name} still references it.")
+        } else {
+            format!(
+                "Can't delete {name}: {} assets still reference it. The Inspector's “Used by” list has all of them.",
+                query::group_thousands(referrers.len())
+            )
+        };
+        let bench = cx.entity();
+        titanium::message::Message::new("Can't delete", text).choose(format!("Open {first_name}"), None).open(
+            window,
+            cx,
+            move |choice, window, cx| {
+                if choice == Choice::Primary {
+                    bench.update(cx, |b, cx| b.open_asset(first, true, window, cx));
+                }
+            },
+        );
+    }
+
+    // ── Pin, Copy name, Reveal ──────────────────────────────────────────────
+
+    pub(crate) fn toggle_pin(&mut self, id: RecordId, cx: &mut Context<Self>) {
+        let Some(doc) = self.document.clone() else { return };
+        let name = doc.read(cx).store.record(id).name().to_owned();
+        let pinned = doc.update(cx, |d, cx| {
+            let on = d.nav.toggle_pinned(&name);
+            cx.notify();
+            on
+        });
+        self.explorer.update(cx, |e, cx| e.refresh(cx));
+        let text = if pinned { format!("Pinned {name} to Explorer") } else { format!("Unpinned {name} from Explorer") };
+        self.set_note(text.into(), cx);
+    }
+
+    pub(crate) fn toggle_gdt_pin(&mut self, gdt: GdtId, cx: &mut Context<Self>) {
+        let Some(doc) = self.document.clone() else { return };
+        let (full, short) = {
+            let g = doc.read(cx).store.gdt(gdt);
+            (g.name().to_owned(), query::short_gdt(g.name()).to_owned())
+        };
+        let pinned = doc.update(cx, |d, cx| {
+            let on = d.nav.toggle_gdt_pinned(&full);
+            cx.notify();
+            on
+        });
+        self.explorer.update(cx, |e, cx| e.refresh(cx));
+        let text =
+            if pinned { format!("Pinned {short} to the top of the Explorer") } else { format!("Unpinned {short}") };
+        self.set_note(text.into(), cx);
+    }
+
+    /// Copy name: the names of `ids`, one per line, on the clipboard.
+    pub(crate) fn copy_names(&mut self, ids: &[RecordId], cx: &mut Context<Self>) {
+        let ids = self.live_ids(ids, cx);
+        let Some(doc) = &self.document else { return };
+        let store = &doc.read(cx).store;
+        let names: Vec<&str> = ids.iter().map(|&i| store.record(i).name()).collect();
+        if !names.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(names.join("\n")));
+        }
+    }
+
+    /// Reveal in Explorer (Alt+F1): the groups holding the asset open, its row is selected and scrolled to.
+    pub(crate) fn reveal_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.document.as_ref().map(|d| d.read(cx).store.record(id).name().to_owned()).unwrap_or_default();
+        let (row, cleared) = self.explorer.update(cx, |e, cx| e.reveal(id, window, cx));
+        if let Some(row) = row {
+            self.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
+        }
+        if cleared {
+            self.set_note(format!("Cleared the search to show {name}").into(), cx);
+        }
+        cx.notify();
+    }
+}

@@ -222,6 +222,62 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys(bindings());
 }
 
+/// A GPUI keystroke as the user reads it (AP-CMD-02): "ctrl-shift-p" is "Ctrl+Shift+P", order Ctrl, Shift, Alt;
+/// arrows are ←→↑↓, "escape" is "Esc", "enter" is "Enter"; a single letter is upper case.
+pub fn key_text(keystroke: &str) -> String {
+    let (mut ctrl, mut shift, mut alt) = (false, false, false);
+    let mut key = "";
+    for part in keystroke.split('-') {
+        match part {
+            "ctrl" | "control" | "secondary" | "cmd" => ctrl = true,
+            "shift" => shift = true,
+            "alt" => alt = true,
+            "" => key = "-",
+            other => key = other,
+        }
+    }
+    let key = match key {
+        "left" => "←".to_owned(),
+        "right" => "→".to_owned(),
+        "up" => "↑".to_owned(),
+        "down" => "↓".to_owned(),
+        "escape" => "Esc".to_owned(),
+        "enter" => "Enter".to_owned(),
+        k if k.chars().count() == 1 => k.to_uppercase(),
+        k => {
+            let mut c = k.chars();
+            c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+        }
+    };
+    let mut out = String::new();
+    for (on, name) in [(ctrl, "Ctrl"), (shift, "Shift"), (alt, "Alt")] {
+        if on {
+            out.push_str(name);
+            out.push('+');
+        }
+    }
+    out.push_str(&key);
+    out
+}
+
+impl Command {
+    /// The key a menu or the palette shows ("Ctrl+Shift+P"), or "" for a command with none.
+    pub fn gesture_text(self) -> String {
+        self.info().keys.last().map(|k| key_text(k)).unwrap_or_default()
+    }
+
+    /// "Rename… (F2)": the name, then every key (C# `TipFor`).
+    #[cfg(test)]
+    pub fn tip(self) -> String {
+        let info = self.info();
+        if info.keys.is_empty() {
+            return info.name.to_owned();
+        }
+        let keys: Vec<String> = info.keys.iter().map(|k| key_text(k)).collect();
+        format!("{} ({})", info.name, keys.join(" or "))
+    }
+}
+
 /// A menu item for `command`, showing its key, calling `run` when chosen.
 pub fn item(command: Command, run: impl Fn(Command, &mut Window, &mut App) + 'static) -> MenuEntry {
     let info = command.info();
@@ -261,6 +317,20 @@ mod tests {
         ] {
             assert!(command.info().keys.contains(&key), "{command:?} lost {key}");
         }
+    }
+
+    #[test]
+    fn ap_cmd_02_key_text_reads_like_windows_writes_it() {
+        assert_eq!(key_text("ctrl-shift-p"), "Ctrl+Shift+P");
+        assert_eq!(key_text("alt-1"), "Alt+1");
+        assert_eq!(key_text("alt-left"), "Alt+←");
+        assert_eq!(key_text("f2"), "F2");
+        assert_eq!(key_text("ctrl-tab"), "Ctrl+Tab");
+        assert_eq!(key_text("escape"), "Esc");
+        assert_eq!(Command::Redo.tip(), "Redo (Ctrl+Shift+Z or Ctrl+Y)");
+        assert_eq!(Command::Redo.gesture_text(), "Ctrl+Y");
+        assert_eq!(Command::Back.tip(), "Back (Alt+←)");
+        assert_eq!(Command::About.tip(), "About Apex");
     }
 
     #[test]

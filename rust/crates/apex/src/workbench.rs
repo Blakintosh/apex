@@ -40,24 +40,27 @@ const NOTE_SECONDS: u64 = 6;
 
 pub struct Workbench {
     install: Install,
-    document: Option<Entity<Document>>,
+    pub(crate) document: Option<Entity<Document>>,
     enc: GdtEncoding,
-    explorer: Entity<Explorer>,
-    tree_scroll: UniformListScrollHandle,
+    pub(crate) explorer: Entity<Explorer>,
+    pub(crate) tree_scroll: UniformListScrollHandle,
     menu_bar: Entity<MenuBarState>,
-    tabs: Tabs,
+    pub(crate) tabs: Tabs,
     // ── Asset editor ──
     /// Each open tab's editor, made when it's first opened.
-    editors: HashMap<RecordId, Entity<AssetEditor>>,
+    pub(crate) editors: HashMap<RecordId, Entity<AssetEditor>>,
     /// The Inspector column (Ctrl+Shift+B).
-    inspector: bool,
+    pub(crate) inspector: bool,
     /// The status line's news, cleared after a few seconds; the install summary shows otherwise.
     note: Option<SharedString>,
     _note_clear: Option<Task<()>>,
     _editor_events: HashMap<RecordId, Subscription>,
     _explorer_opens: Subscription,
+    _explorer_acts: Subscription,
     focus: titanium::actions::FocusHandle,
     _load: Option<Task<()>>,
+    /// The asset commands' work in flight (dialogs/).
+    pub(crate) ops: crate::dialogs::Ops,
 }
 
 impl Workbench {
@@ -66,9 +69,14 @@ impl Workbench {
         let explorer_opens = cx.subscribe_in(&explorer, window, |this: &mut Self, _, open: &crate::explorer::Open, window, cx| {
             this.open_asset(open.id, open.preview, window, cx);
         });
+        let explorer_acts = cx.subscribe_in(&explorer, window, |this: &mut Self, _, act: &crate::explorer::Act, window, cx| {
+            let aim = crate::dialogs::Aim { ids: act.ids.clone(), gdt: act.gdt };
+            this.run_asset_command(act.command, Some(aim), window, cx);
+        });
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
         let mut bench = Workbench {
             _explorer_opens: explorer_opens,
+            _explorer_acts: explorer_acts,
             install: Install::Loading,
             document: None,
             enc,
@@ -83,6 +91,7 @@ impl Workbench {
             _editor_events: HashMap::new(),
             focus: cx.focus_handle(),
             _load: None,
+            ops: Default::default(),
         };
         bench.load(cx);
         bench
@@ -149,7 +158,13 @@ impl Workbench {
         cx.notify();
     }
 
-    fn open_asset(&mut self, id: RecordId, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_asset(&mut self, id: RecordId, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(document) = self.document.clone() {
+            document.update(cx, |d, _| {
+                let name = d.store.record(id).name().to_owned();
+                d.nav.add_recent(&name);
+            });
+        }
         self.tabs.open(id, preview);
         self.ensure_editor(id, window, cx);
         self.forget_closed();
@@ -157,7 +172,12 @@ impl Workbench {
     }
 
     /// Drops the editors of closed tabs.
-    fn forget_closed(&mut self) {
+    /// Gives the keyboard back to the window's keys after a palette or dialog closed.
+    pub(crate) fn refocus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+    }
+
+    pub(crate) fn forget_closed(&mut self) {
         let open: Vec<RecordId> = self.tabs.open.iter().map(|t| t.id).collect();
         self.editors.retain(|id, _| open.contains(id));
         self._editor_events.retain(|id, _| open.contains(id));
@@ -177,6 +197,8 @@ impl Workbench {
                 this.tabs.pin_active();
                 cx.notify();
             }
+            // An undo or redo put assets back or took them away: tabs and the Explorer follow.
+            EditorEvent::Restructured => this.follow_store(cx),
             EditorEvent::Status(text) => this.set_note(text.clone(), cx),
             EditorEvent::Open(id) => this.open_asset(*id, true, window, cx),
             EditorEvent::Run(command) => this.run(*command, window, cx),
@@ -185,12 +207,12 @@ impl Workbench {
         self._editor_events.insert(id, events);
     }
 
-    fn active_editor(&self) -> Option<Entity<AssetEditor>> {
+    pub(crate) fn active_editor(&self) -> Option<Entity<AssetEditor>> {
         self.tabs.active_id().and_then(|id| self.editors.get(&id)).cloned()
     }
 
     /// A line for the status bar that clears itself after a few seconds (AP-SHELL-10).
-    fn set_note(&mut self, text: SharedString, cx: &mut Context<Self>) {
+    pub(crate) fn set_note(&mut self, text: SharedString, cx: &mut Context<Self>) {
         self.note = Some(text);
         self._note_clear = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_secs(NOTE_SECONDS)).await;
@@ -240,6 +262,10 @@ impl Workbench {
 
     /// Runs a command from a key, a menu or the palette.
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if self.run_asset_command(command, None, window, cx) {
+            cx.notify();
+            return;
+        }
         if self.run_in_editor(command, window, cx) {
             cx.notify();
             return;
@@ -298,12 +324,23 @@ impl Workbench {
     }
 
 
+    /// A menu row for `command`: greyed with the reason when it can't run now, checked when a toggle is on (AP-CMD-05,
+    /// AP-CMD-06).
+    fn menu_item(&self, command: Command, bench: &Entity<Self>, cx: &App) -> MenuEntry {
+        let bench = bench.clone();
+        let mut entry = commands::item(command, move |c, window, cx| bench.update(cx, |b, cx| b.run(c, window, cx)));
+        if let Some(reason) = crate::dialogs::reason(self, command, cx) {
+            entry = entry.disabled(Some(reason));
+        }
+        if let Some(on) = crate::dialogs::checked(self, command, cx) {
+            entry = entry.checked(on);
+        }
+        entry
+    }
+
     fn menus(&self, cx: &mut Context<Self>) -> MenuBar {
         let bench = cx.entity();
-        let item = |c: Command| {
-            let bench = bench.clone();
-            commands::item(c, move |c, window, cx| bench.update(cx, |b, cx| b.run(c, window, cx)))
-        };
+        let item = |c: Command| self.menu_item(c, &bench, cx);
         let themes = vec![
             item(Command::ThemeSystem),
             item(Command::ThemeGraphite),
@@ -412,6 +449,7 @@ impl Workbench {
         let chips_target = self.explorer.clone();
         let bench = cx.entity();
         let e = self.explorer.read(cx);
+        let grouped_by_type = e.grouping() == crate::explorer::Grouping::Type;
         let search = ChipSearchField::new("explorer-search", "Search assets", &e.input, e.chips())
             .placeholder(format!("Search {}", e.count_line))
             .on_event(move |event, window, cx| chips_target.update(cx, |e, cx| e.chip_event(event, window, cx)));
@@ -427,9 +465,11 @@ impl Workbench {
             )
             .child(
                 TreeTable::new("explorer", "Explorer", &self.explorer, &self.tree_scroll, Columns {
-                    first: "GDT files".into(),
+                    first: if grouped_by_type { "Types" } else { "GDT files" }.into(),
                     rest: vec![],
                 })
+                // Ctrl+C, X, V, Delete and Ctrl+← are bound in this context (AP-BRW-32).
+                .key_context("Explorer")
                 .on_event(move |event, window, cx| {
                     if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
                         bench.update(cx, |b, cx| b.open_asset(open.0, open.1, window, cx));

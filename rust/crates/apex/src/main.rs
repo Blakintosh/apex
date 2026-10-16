@@ -2,10 +2,13 @@
 
 mod clock;
 mod commands;
+mod dialogs;
 mod document;
 mod editor;
 mod explorer;
 mod guard;
+mod nav;
+mod palette;
 mod tabs;
 mod workbench;
 

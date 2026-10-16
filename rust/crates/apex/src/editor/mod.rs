@@ -7,6 +7,7 @@
 //! paths), `widgets` (the value editors and their events), `render` (header, view tabs, rail, form) and `inspector`.
 
 mod form;
+mod goto;
 mod inspector;
 mod number;
 mod picker;
@@ -32,6 +33,8 @@ use crate::document::Document;
 use form::{Counts, Filter, Form, Line, PropState, StateInputs, View};
 use widgets::Widget;
 
+pub use goto::PropertyChoice;
+
 /// What an editor tells the workbench.
 #[derive(Clone, Debug)]
 pub enum EditorEvent {
@@ -43,6 +46,8 @@ pub enum EditorEvent {
     Open(RecordId),
     /// Run a command from the catalogue (the ⋯ menu, Compare).
     Run(Command),
+    /// An undo or redo put assets back or took them away (a copy, a move, a delete): tabs and the Explorer follow.
+    Restructured,
 }
 
 impl EventEmitter<EditorEvent> for AssetEditor {}
@@ -443,6 +448,9 @@ impl AssetEditor {
             self.refresh(window, cx);
             self.document.update(cx, |_, cx| cx.notify());
             cx.emit(EditorEvent::Edited);
+            if matches!(stepped, Stepped::Placement { .. } | Stepped::Dropped(_)) {
+                cx.emit(EditorEvent::Restructured);
+            }
         }
         if let Some(text) = text {
             cx.emit(EditorEvent::Status(text.into()));

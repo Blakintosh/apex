@@ -1018,7 +1018,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7c1250e315df3b7f5bbd90c6a40eadd2f09f7839#7c1250e315df3b7f5bbd90c6a40eadd2f09f7839"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a#1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7231,7 +7231,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7c1250e315df3b7f5bbd90c6a40eadd2f09f7839#7c1250e315df3b7f5bbd90c6a40eadd2f09f7839"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a#1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7684,7 +7684,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "viewport"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7c1250e315df3b7f5bbd90c6a40eadd2f09f7839#7c1250e315df3b7f5bbd90c6a40eadd2f09f7839"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a#1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8895,7 +8895,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7c1250e315df3b7f5bbd90c6a40eadd2f09f7839#7c1250e315df3b7f5bbd90c6a40eadd2f09f7839"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a#1c34c6ece5d5a5f4a1ed7d0aac2e0ec5f4490f4a"
 dependencies = [
  "windows 0.62.2",
 ]

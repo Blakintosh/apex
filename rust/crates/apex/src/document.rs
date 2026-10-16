@@ -20,6 +20,8 @@ pub struct Document {
     pub root: Option<PathBuf>,
     /// What the game ships: a reference to one is no missing asset (AP-PROP-67).
     pub shipped: Arc<ap_files::shipped::ShippedSet>,
+    /// Recents, pins, the last GDT used and what Copy set aside (AP-BRW-13, AP-BRW-47).
+    pub nav: crate::nav::Nav,
 }
 
 impl Document {
@@ -30,6 +32,7 @@ impl Document {
             runtime: Arc::new(GdfRuntime::new(None)),
             root: None,
             shipped: Arc::default(),
+            nav: crate::nav::Nav::default(),
         }
     }
 
