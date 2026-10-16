@@ -17,7 +17,7 @@ use viewport::{Frame, Gpu, Renderer};
 use crate::assets::pose::MemberBones;
 use crate::assets::{GpuModel, Kick, PreparedModel, PreviewPose};
 use crate::constants::M4;
-use crate::device::DeviceResources;
+use crate::device::{Acquired, DeviceResources};
 use crate::environment::Environment;
 use crate::passes::lighting::SceneLighting;
 use crate::passes::overlay::LineOverlayPass;
@@ -47,6 +47,8 @@ pub struct PreviewStats {
     pub animates: bool,
     /// The model's GPU copy is drawn (not still being made, or failed).
     pub model_ready: bool,
+    /// The model's GPU copy is being made on a worker (the previous model, if any, stays drawn meanwhile).
+    pub model_loading: bool,
     pub sky_ready: bool,
 }
 
@@ -54,6 +56,12 @@ pub type SharedStats = Arc<Mutex<PreviewStats>>;
 
 /// Wakes the host when something the frame waited for (a skybox) became ready.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// Hears each pass's marker name as a frame is drawn (C# `PassCompleted`); while one is set the full APE sequence runs.
+pub type PassListener = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// A frame's GPU time is polled this long after it, and again while any timing query is pending (C#: 30 ms).
+pub const GPU_TIME_POLL: Duration = Duration::from_millis(30);
 
 pub struct PreviewRenderer {
     env: Arc<Environment>,
@@ -76,10 +84,14 @@ pub struct PreviewRenderer {
     pub stats: SharedStats,
     /// Called when a skybox becomes ready; without it the sky loads on the render thread, blocking that frame.
     pub waker: Option<Waker>,
+    /// Diagnostics: told each pass as it completes.
+    pub on_pass: Option<PassListener>,
     dev: Option<Rc<DeviceResources>>,
     targets: Option<TargetSet>,
     gpu_model: Option<(Arc<PreparedModel>, Rc<GpuModel>)>,
     attached: HashMap<usize, (Arc<PreparedModel>, Rc<GpuModel>)>,
+    /// Models whose GPU copy failed, so a frame doesn't try again.
+    failed: Vec<usize>,
     overlay: Option<LineOverlayPass>,
     timer: Option<GpuTimer>,
     sky_requested: Vec<PreviewLightState>,
@@ -102,10 +114,12 @@ impl PreviewRenderer {
             time_override: None,
             stats: SharedStats::default(),
             waker: None,
+            on_pass: None,
             dev: None,
             targets: None,
             gpu_model: None,
             attached: HashMap::new(),
+            failed: Vec::new(),
             overlay: None,
             timer: None,
             sky_requested: Vec::new(),
@@ -121,7 +135,20 @@ impl PreviewRenderer {
         f(&mut self.stats.lock().unwrap_or_else(PoisonError::into_inner));
     }
 
-    /// The GPU copy of the current model (made now when it changed).
+    /// The GPU copy of `model`: on the device already, or (with a waker) made on a worker and picked up when it is
+    /// ready, else made now.
+    fn acquire(&self, dev: &DeviceResources, model: &Arc<PreparedModel>) -> Acquired {
+        match &self.waker {
+            Some(wake) => dev.acquire_later(model, wake),
+            None => match dev.acquire(model) {
+                Ok(g) => Acquired::Ready(g),
+                Err(e) => Acquired::Failed(format!("{e:#}")),
+            },
+        }
+    }
+
+    /// The GPU copy of the current model. A new model is made off this thread; the previous one stays drawn until it
+    /// is ready, and a failure empties the view and says why.
     fn sync_model(&mut self, dev: &DeviceResources) {
         let current = self.gpu_model.as_ref().map(|(p, _)| p.clone());
         let same = match (&current, &self.model) {
@@ -130,28 +157,46 @@ impl PreviewRenderer {
             _ => false,
         };
         if same {
+            self.with_stats(|s| s.model_loading = false);
             return;
-        }
-        if let Some((_, g)) = self.gpu_model.take() {
-            dev.release(g);
         }
         let Some(model) = self.model.clone() else {
-            self.with_stats(|s| s.model_ready = false);
+            if let Some((_, g)) = self.gpu_model.take() {
+                dev.release(g);
+            }
+            self.failed.clear();
+            self.with_stats(|s| {
+                s.model_ready = false;
+                s.model_loading = false;
+                s.model_error = None;
+            });
             return;
         };
-        match dev.acquire(&model) {
-            Ok(g) => {
-                self.gpu_model = Some((model, g));
+        let key = Arc::as_ptr(&model) as usize;
+        if self.failed.contains(&key) {
+            return;
+        }
+        match self.acquire(dev, &model) {
+            Acquired::Ready(g) => {
+                if let Some((_, old)) = self.gpu_model.replace((model, g)) {
+                    dev.release(old);
+                }
                 self.with_stats(|s| {
                     s.model_error = None;
                     s.model_ready = true;
+                    s.model_loading = false;
                 });
             }
-            Err(e) => {
-                let e = format!("{e:#}");
+            Acquired::Pending => self.with_stats(|s| s.model_loading = true),
+            Acquired::Failed(e) => {
+                self.failed.push(key);
+                if let Some((_, old)) = self.gpu_model.take() {
+                    dev.release(old);
+                }
                 self.with_stats(|s| {
                     s.model_error = Some(e);
                     s.model_ready = false;
+                    s.model_loading = false;
                 });
             }
         }
@@ -168,15 +213,17 @@ impl PreviewRenderer {
             }
         }
         for (m, k) in wanted.into_iter().zip(keys) {
-            if self.attached.contains_key(&k) {
+            if self.attached.contains_key(&k) || self.failed.contains(&k) {
                 continue;
             }
-            match dev.acquire(&m) {
-                Ok(g) => {
+            match self.acquire(dev, &m) {
+                Acquired::Ready(g) => {
                     self.attached.insert(k, (m, g));
                 }
-                Err(e) => {
-                    let e = format!("{}: {e:#}", m.name);
+                Acquired::Pending => {}
+                Acquired::Failed(e) => {
+                    self.failed.push(k);
+                    let e = format!("{}: {e}", m.name);
                     self.with_stats(|s| s.model_error = Some(e));
                 }
             }
@@ -286,6 +333,13 @@ impl PreviewRenderer {
         if let Some(t) = &mut self.timer {
             t.begin(gpu.context());
         }
+        let listener = self.on_pass.clone();
+        let mut heard = |name: &str| {
+            if let Some(f) = &listener {
+                f(name);
+            }
+        };
+        let diagnostics: Option<&mut dyn FnMut(&str)> = if listener.is_some() { Some(&mut heard) } else { None };
         dev.frame.render(
             rc,
             targets,
@@ -298,7 +352,7 @@ impl PreviewRenderer {
                 output: frame.target,
                 depth_to_alpha: self.depth_to_alpha,
             },
-            None,
+            diagnostics,
         )?;
         if pose_applies
             && let Some(mut overlay) = self.pose.as_mut().and_then(|p| p.overlay())
@@ -315,6 +369,10 @@ impl PreviewRenderer {
             Some(t) => {
                 t.end(gpu.context());
                 t.poll(gpu.context());
+                // The result usually lands a frame or two later: look again in 30 ms, without drawing.
+                if t.has_pending() {
+                    frame.poll_after(GPU_TIME_POLL);
+                }
                 t.last_ms
             }
             None => f64::NAN,
@@ -373,6 +431,7 @@ impl Renderer for PreviewRenderer {
         // Everything device-side goes; the prepared models (CPU) stay, so the next device remakes them.
         self.gpu_model = None;
         self.attached.clear();
+        self.failed.clear();
         self.targets = None;
         self.overlay = None;
         self.timer = None;
@@ -382,6 +441,15 @@ impl Renderer for PreviewRenderer {
 
     fn render(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> Result<()> {
         self.draw(gpu, frame)
+    }
+
+    fn poll(&mut self, gpu: &Gpu) -> Option<Duration> {
+        let t = self.timer.as_mut()?;
+        if t.poll(gpu.context()) {
+            let ms = t.last_ms;
+            self.with_stats(|s| s.gpu_ms = ms);
+        }
+        self.timer.as_ref().is_some_and(GpuTimer::has_pending).then_some(GPU_TIME_POLL)
     }
 }
 

@@ -106,7 +106,49 @@ fn unpack(bits: u32, mantissa_bits: u32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
+
+
+    fn image(format: DXGI_FORMAT, width: u32, data: Vec<u8>) -> ReadbackImage {
+        let row_pitch = data.len() as u32;
+        ReadbackImage { format, width, height: 1, row_pitch, data }
+    }
+
+    #[test]
+    fn ap_rnd_41_rgba_is_copied_and_bgra_is_swapped_to_rgba() {
+        let rgba = image(DXGI_FORMAT_R8G8B8A8_UNORM, 2, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(to_rgba8(&rgba, 1.0).unwrap(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        let bgra = image(DXGI_FORMAT_B8G8R8A8_UNORM, 2, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(to_rgba8(&bgra, 1.0).unwrap(), [3, 2, 1, 4, 7, 6, 5, 8]);
+    }
+
+    #[test]
+    fn ap_rnd_41_r8_is_grey_and_opaque() {
+        let r8 = image(DXGI_FORMAT_R8_UNORM, 2, vec![0, 200]);
+        assert_eq!(to_rgba8(&r8, 1.0).unwrap(), [0, 0, 0, 255, 200, 200, 200, 255]);
+    }
+
+    #[test]
+    fn ap_rnd_41_hdr_is_scaled_clamped_and_opaque() {
+        let pack = |r: u32, g: u32, b: u32| r | (g << 11) | (b << 22);
+        // 0.5 = exponent 14, 1.0 = exponent 15, 2.0 = exponent 16 (11-bit channels have 6 mantissa bits, 10-bit 5).
+        let texel = pack(14 << 6, 15 << 6, 16 << 5);
+        let img = image(DXGI_FORMAT_R11G11B10_FLOAT, 1, texel.to_le_bytes().to_vec());
+        assert_eq!(to_rgba8(&img, 1.0).unwrap(), [128, 255, 255, 255], "2.0 clamps to white");
+        // A scale below 1 brings the over-range value back.
+        assert_eq!(to_rgba8(&img, 0.5).unwrap(), [64, 128, 255, 255]);
+        let black = image(DXGI_FORMAT_R11G11B10_FLOAT, 1, 0u32.to_le_bytes().to_vec());
+        assert_eq!(to_rgba8(&black, 1.0).unwrap(), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn ap_rnd_41_other_formats_are_refused_and_rows_are_read_by_their_pitch() {
+        assert!(to_rgba8(&image(DXGI_FORMAT_R32_FLOAT, 1, vec![0; 4]), 1.0).is_err());
+        // A row pitch wider than the pixels (padding) is skipped over.
+        let padded = ReadbackImage { format: DXGI_FORMAT_R8G8B8A8_UNORM, width: 1, height: 2, row_pitch: 8, data: vec![1, 2, 3, 4, 9, 9, 9, 9, 5, 6, 7, 8, 9, 9, 9, 9] };
+        assert_eq!(to_rgba8(&padded, 1.0).unwrap(), [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
 
     #[test]
     fn packed_floats_unpack() {

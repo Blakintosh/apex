@@ -12,7 +12,9 @@ use anyhow::Result;
 use ap_render_data::lighting::PreviewLightState;
 use viewport::Gpu;
 
+use crate::assets::background::Pending;
 use crate::assets::{DeviceImages, GpuModel, PreparedModel};
+use crate::renderer::Waker;
 use crate::environment::Environment;
 use crate::passes::lighting::{LightingResources, UnusedInputs};
 use crate::passes::{FrameRenderer, RenderContext};
@@ -30,6 +32,16 @@ pub struct DeviceResources {
     skies: RefCell<HashMap<usize, Option<Rc<GpuModel>>>>,
     models: RefCell<Vec<(Weak<PreparedModel>, std::rc::Weak<GpuModel>)>>,
     idle: RefCell<VecDeque<Rc<GpuModel>>>,
+    /// Models being made on workers.
+    making: RefCell<Vec<(Arc<PreparedModel>, Pending<GpuModel>)>>,
+}
+
+/// What asking for a model's GPU copy without waiting for it gives.
+pub enum Acquired {
+    Ready(Rc<GpuModel>),
+    /// Being made on a worker; the waker is called when it is done.
+    Pending,
+    Failed(String),
 }
 
 /// Every environment's resources on one device.
@@ -54,6 +66,7 @@ impl DeviceResources {
             skies: RefCell::default(),
             models: RefCell::default(),
             idle: RefCell::default(),
+            making: RefCell::default(),
         });
         let mut list = all.0.borrow_mut();
         list.retain(|(w, _)| w.strong_count() > 0);
@@ -89,18 +102,69 @@ impl DeviceResources {
     /// The GPU copy of `prepared`: the one already on this device, else made now. Hand it back with
     /// [`DeviceResources::release`] when done with it.
     pub fn acquire(&self, prepared: &Arc<PreparedModel>) -> Result<Rc<GpuModel>> {
-        let found = self.models.borrow().iter().find_map(|(p, g)| p.upgrade().filter(|p| Arc::ptr_eq(p, prepared)).and_then(|_| g.upgrade()));
-        if let Some(g) = found {
-            self.idle.borrow_mut().retain(|i| !Rc::ptr_eq(i, &g));
+        if let Some(g) = self.resident(prepared) {
             return Ok(g);
         }
         let g = Rc::new(GpuModel::create(&self.rc, &self.images, &self.env.data, prepared)?);
         // After the first upload the image data (the bulk of a prepared model) goes; a later device re-reads it.
         prepared.release_image_data();
+        self.register(prepared, &g);
+        Ok(g)
+    }
+
+    /// [`DeviceResources::acquire`] without waiting (AP-RND-36): a model not on this device yet is made on a worker
+    /// (device only, never the immediate context) and handed over here when ready; ask again after `wake` is called.
+    pub fn acquire_later(&self, prepared: &Arc<PreparedModel>, wake: &Waker) -> Acquired {
+        if let Some(g) = self.resident(prepared) {
+            return Acquired::Ready(g);
+        }
+        let mut making = self.making.borrow_mut();
+        // A finished copy nobody asks for any more (its model was replaced meanwhile) is dropped.
+        making.retain(|(p, job)| !job.is_done() || Arc::strong_count(p) > 1);
+        let Some(at) = making.iter().position(|(p, _)| Arc::ptr_eq(p, prepared)) else {
+            let (device, data, model) = (self.rc.device.clone(), self.env.data.clone(), prepared.clone());
+            let job = Pending::spawn(
+                move || {
+                    let g = GpuModel::create_detached(&device, &data, &model)?;
+                    model.release_image_data();
+                    Ok(g)
+                },
+                Some(wake.clone()),
+            );
+            making.push((prepared.clone(), job));
+            return Acquired::Pending;
+        };
+        match making[at].1.take() {
+            None => Acquired::Pending,
+            Some(result) => {
+                making.remove(at);
+                match result {
+                    Ok(g) => {
+                        let g = Rc::new(g);
+                        self.register(prepared, &g);
+                        Acquired::Ready(g)
+                    }
+                    Err(e) => Acquired::Failed(e),
+                }
+            }
+        }
+    }
+
+    /// Whether a model is being made on a worker now.
+    pub fn making(&self) -> usize {
+        self.making.borrow().iter().filter(|(_, j)| !j.is_done()).count()
+    }
+
+    fn resident(&self, prepared: &Arc<PreparedModel>) -> Option<Rc<GpuModel>> {
+        let found = self.models.borrow().iter().find_map(|(p, g)| p.upgrade().filter(|p| Arc::ptr_eq(p, prepared)).and_then(|_| g.upgrade()))?;
+        self.idle.borrow_mut().retain(|i| !Rc::ptr_eq(i, &found));
+        Some(found)
+    }
+
+    fn register(&self, prepared: &Arc<PreparedModel>, g: &Rc<GpuModel>) {
         let mut models = self.models.borrow_mut();
         models.retain(|(p, g)| p.strong_count() > 0 && g.strong_count() > 0);
-        models.push((Arc::downgrade(prepared), Rc::downgrade(&g)));
-        Ok(g)
+        models.push((Arc::downgrade(prepared), Rc::downgrade(g)));
     }
 
     /// A model no longer drawn: kept resident while it is among the most recently released.

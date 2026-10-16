@@ -19,8 +19,8 @@ use crate::constants::{SCENE_TIME_OFFSET, names};
 use crate::data::RenderData;
 use crate::gpu::{GpuBuffer, GpuTexture};
 use crate::passes::lighting::upload_image;
-use crate::passes::{MaterialPass, MaterialState, RenderContext};
-use crate::shaders::{ShaderBindings, Stage};
+use crate::passes::{MaterialPass, MaterialState};
+use crate::shaders::{ProgramCache, ShaderBindings, Stage};
 
 /// An image of a prepared pass: the binding it goes to and the loaded image (`None` when unresolved, or after its data
 /// was released once it reached the GPU; then a later create reads it again).
@@ -127,7 +127,9 @@ impl DeviceImages {
 
 /// Makes material passes on one device.
 pub struct MaterialFactory<'a> {
-    pub rc: &'a RenderContext,
+    /// Free-threaded: a worker may make materials with its own cache (nothing here touches the immediate context).
+    pub device: &'a ID3D11Device,
+    pub programs: &'a ProgramCache,
     pub images: &'a DeviceImages,
     pub data: &'a RenderData,
 }
@@ -135,21 +137,20 @@ pub struct MaterialFactory<'a> {
 impl MaterialFactory<'_> {
     /// GPU objects for a prepared pass.
     pub fn create(&self, prepared: &PreparedPass) -> Result<MaterialPass> {
-        let rc = self.rc;
         let technique = &prepared.technique;
         let (mut vs, mut ps) = (None, None);
         let mut globals: Vec<(Stage, GpuBuffer)> = Vec::new();
         let mut samplers: Vec<(String, ID3D11SamplerState)> = Vec::new();
         for st in &prepared.stages {
             let key = format!("{}/{}/{}", st.binary.key.cache_folder(), st.binary.key.entry_point(), st.binary.code_key);
-            let program = rc.programs.add(&rc.device, &key, &st.binary.dxbc)?;
+            let program = self.programs.add(self.device, &key, &st.binary.dxbc)?;
             match st.stage.stage {
                 ShaderStage::Vertex => vs = Some(program.clone()),
                 ShaderStage::Pixel => ps = Some(program.clone()),
                 other => bail!("{}: a {other:?} stage isn't drawn by the preview", technique.name),
             }
             if let Some(bytes) = &st.material_constants {
-                globals.push((program.stage, GpuBuffer::immutable_constant(&rc.device, bytes, &format!("{} {:?} $Globals", technique.name, program.stage))?));
+                globals.push((program.stage, GpuBuffer::immutable_constant(self.device, bytes, &format!("{} {:?} $Globals", technique.name, program.stage))?));
             }
             for s in &st.samplers {
                 samplers.push((s.binding.name.clone(), self.sampler(&s.sampler.description)?));
@@ -170,7 +171,7 @@ impl MaterialFactory<'_> {
         let mut textures = Vec::new();
         for (img, loaded) in prepared.images.iter().zip(reloaded) {
             if let Some(image) = loaded {
-                let t = self.images.get(&rc.device, &image, &img.texture.image_name)?;
+                let t = self.images.get(self.device, &image, &img.texture.image_name)?;
                 bindings.try_set_resource(&img.binding_name, t.srv.as_ref())?;
                 textures.push(t);
             }
@@ -197,7 +198,7 @@ impl MaterialFactory<'_> {
         };
         let mut s = None;
         // SAFETY: a valid descriptor (the data layer's enums carry D3D11's values).
-        unsafe { self.rc.device.CreateSamplerState(&desc, Some(&mut s)) }?;
+        unsafe { self.device.CreateSamplerState(&desc, Some(&mut s)) }?;
         s.context("no sampler")
     }
 
@@ -246,7 +247,7 @@ impl MaterialFactory<'_> {
             MultisampleEnable: r.multisample_enable.into(),
             AntialiasedLineEnable: r.antialiased_line_enable.into(),
         };
-        let device = &self.rc.device;
+        let device = self.device;
         let (mut b, mut z, mut ra) = (None, None, None);
         // SAFETY: valid descriptors (the data layer's enums carry D3D11's values).
         unsafe {

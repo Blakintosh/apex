@@ -195,3 +195,61 @@ pub fn build(size: (u32, u32), wtc: &M4, segments: &[V3], joints: &[V3], thickne
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IDENTITY: M4 = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+    /// `w` = the point's z, as a perspective projection has it.
+    const W_IS_Z: M4 = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 1.], [0., 0., 0., 0.]];
+
+    fn xs(v: &[[f32; 8]]) -> Vec<f32> {
+        v.iter().map(|p| p[0]).collect()
+    }
+
+    fn ys(v: &[[f32; 8]]) -> Vec<f32> {
+        v.iter().map(|p| p[1]).collect()
+    }
+
+    #[test]
+    fn ap_rnd_19_a_segment_becomes_one_screen_quad_of_two_triangles_in_the_line_colour() {
+        // 100x100 pixels: one pixel is 0.02 of clip space; 2 px thick is 0.01 either side of the line... half of it.
+        let v = build((100, 100), &IDENTITY, &[[-0.5, 0., 0.], [0.5, 0., 0.]], &[], 2.0, 2.5);
+        assert_eq!(v.len(), 6);
+        assert!(v.iter().all(|p| p[4..] == LINE_COLOR && p[2] == 0.0 && p[3] == 1.0));
+        assert!(xs(&v).iter().all(|x| x.abs() == 0.5), "{:?}", xs(&v));
+        assert!(ys(&v).iter().all(|y| (y.abs() - 0.02).abs() < 1e-6), "{:?}", ys(&v));
+    }
+
+    #[test]
+    fn ap_rnd_19_a_joint_is_a_square_of_the_marker_size_and_a_degenerate_segment_is_dropped() {
+        let v = build((200, 100), &IDENTITY, &[[0.1, 0.1, 0.], [0.1, 0.1, 0.]], &[[0., 0., 0.]], 1.5, 5.0);
+        // The zero-length segment draws nothing; the joint is 5 px each way: 0.05 wide, 0.1 tall in clip space.
+        assert_eq!(v.len(), 6);
+        assert!(v.iter().all(|p| p[4..] == JOINT_COLOR));
+        assert!(xs(&v).iter().all(|x| (x.abs() - 0.05).abs() < 1e-6));
+        assert!(ys(&v).iter().all(|y| (y.abs() - 0.1).abs() < 1e-6));
+    }
+
+    #[test]
+    fn ap_rnd_19_what_is_behind_the_near_plane_is_dropped_and_a_crossing_segment_is_clipped_to_it() {
+        // Both ends behind the camera (w < 0.5), and a joint behind it: nothing.
+        let behind = build((100, 100), &W_IS_Z, &[[0., 1., 0.1], [0., 2., 0.2]], &[[0., 0., 0.2]], 2.0, 2.5);
+        assert!(behind.is_empty());
+        // One end at z=0 (behind), one at z=2: the near end is cut where w = 0.5 (a quarter of the way), where y = 1,
+        // so on screen y = 1 / 0.5 = 2, and the far end is at 1 / 2.
+        let v = build((100, 100), &W_IS_Z, &[[0., 1., 0.], [0., 1., 2.]], &[], 2.0, 2.5);
+        assert_eq!(v.len(), 6);
+        let mut y = ys(&v);
+        y.sort_by(f32::total_cmp);
+        assert!((y[0] - 0.5).abs() < 0.03 && (y[5] - 2.0).abs() < 0.03, "{y:?}");
+    }
+
+    #[test]
+    fn ap_rnd_19_nothing_to_draw_builds_nothing() {
+        assert!(build((64, 64), &IDENTITY, &[], &[], 1.5, 2.5).is_empty());
+        // An odd trailing point has no partner.
+        assert!(build((64, 64), &IDENTITY, &[[0., 0., 0.]], &[], 1.5, 2.5).is_empty());
+    }
+}

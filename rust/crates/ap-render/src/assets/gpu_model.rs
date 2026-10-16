@@ -17,7 +17,8 @@ use crate::data::RenderData;
 use crate::gpu::GpuBuffer;
 use crate::passes::draw::INDEX_FORMAT;
 use crate::passes::{DrawItem, DrawRange, MeshGeometry, PassSet, RenderContext, Technique};
-use crate::shaders::{GENERIC_STRIDE, VertexDecl};
+use crate::shaders::{GENERIC_STRIDE, ProgramCache, VertexDecl};
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 
 /// `lod[i] = G0 · T0 / Ti`: G0 = the geometric mean of LOD0's triangle areas (each ≥ 1e-4), T = triangles.
 pub fn lod_metrics(lods: &[GpuMesh]) -> Vec<f32> {
@@ -116,9 +117,22 @@ impl GpuModel {
         (self.bounds_max - self.bounds_min).length() * 0.5
     }
 
-    /// GPU buffers and material passes for `prepared` (the render thread).
+    /// GPU buffers and material passes for `prepared` (the render thread), sharing the device's programs and images.
     pub fn create(rc: &RenderContext, images: &DeviceImages, data: &RenderData, prepared: &PreparedModel) -> Result<GpuModel> {
-        let factory = MaterialFactory { rc, images, data };
+        GpuModel::create_on(&rc.device, &rc.programs, images, data, prepared)
+    }
+
+    /// [`GpuModel::create`] for a worker (AP-RND-36): only the (free-threaded) device is used, never the immediate
+    /// context, with programs and images of its own that go before the model is handed over. The result is meant for
+    /// [`super::background::Pending`].
+    pub fn create_detached(device: &ID3D11Device, data: &RenderData, prepared: &PreparedModel) -> Result<GpuModel> {
+        let programs = ProgramCache::default();
+        let images = DeviceImages::default();
+        GpuModel::create_on(device, &programs, &images, data, prepared)
+    }
+
+    fn create_on(device: &ID3D11Device, programs: &ProgramCache, images: &DeviceImages, data: &RenderData, prepared: &PreparedModel) -> Result<GpuModel> {
+        let factory = MaterialFactory { device, programs, images, data };
         let mut obj = ObjectConsts::IDENTITY;
         obj.world_matrix = prepared.options.world;
         obj.sort_depth = prepared.options.sort_depth;
@@ -154,8 +168,8 @@ impl GpuModel {
             let mut items = Vec::new();
             if !vb.is_empty() && !ib.is_empty() {
                 let geometry = Rc::new(MeshGeometry {
-                    vertex_buffer: GpuBuffer::vertex(&rc.device, &vb, GENERIC_STRIDE as usize, &format!("{} LOD{lod} VB", prepared.name))?,
-                    index_buffer: GpuBuffer::index(&rc.device, &ib, 2, &format!("{} LOD{lod} IB", prepared.name))?,
+                    vertex_buffer: GpuBuffer::vertex(device, &vb, GENERIC_STRIDE as usize, &format!("{} LOD{lod} VB", prepared.name))?,
+                    index_buffer: GpuBuffer::index(device, &ib, 2, &format!("{} LOD{lod} IB", prepared.name))?,
                     index_format: INDEX_FORMAT,
                     decl: VertexDecl::Generic,
                 });
@@ -254,5 +268,53 @@ impl GpuModel {
     /// Whether any of its draws has `technique`.
     pub fn has(&self, technique: Technique) -> bool {
         self.lod_items.iter().flatten().any(|i| i.passes[technique as usize].is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A view of `w` x `h` pixels whose projection scale (`_11 * _22`) is 1: X = (w/2) * (h/2).
+    fn view(w: u32, h: u32) -> SceneConsts {
+        let mut s = SceneConsts::default();
+        s.transforms.cam_to_clp[0][0] = 1.0;
+        s.transforms.cam_to_clp[1][1] = 1.0;
+        s.render_target_width = w;
+        s.render_target_height = h;
+        s
+    }
+
+    #[test]
+    fn ap_rnd_34_the_view_scale_is_p11_p22_and_half_the_target_each_way() {
+        assert_eq!(view_scale(&view(64, 64).transforms.cam_to_clp, 64, 64), 1024.0);
+        // Odd sizes shift down first: (65 >> 1) = 32 and (33 >> 1) = 16.
+        assert_eq!(view_scale(&view(64, 64).transforms.cam_to_clp, 65, 33), 32.0 * 16.0);
+    }
+
+    #[test]
+    fn ap_rnd_34_the_main_view_counts_the_leading_lods_that_are_close_enough() {
+        // Q = sqrt(X/4 + 1/pi) = sqrt(256.318) = 16.01 for X = 1024; a LOD leads while sqrt(metric) * Q <= d.
+        let metrics = [1.0, 4.0, 100.0];
+        let scene = view(64, 64);
+        let at = |distance: f32| main_lod(&metrics, Vec3::new(0., 0., 0.), 1.0, Vec3::new(distance + 1.0, 0., 0.), &scene);
+        assert_eq!(at(-1.0), 0, "inside the bounds: LOD 0");
+        assert_eq!(at(0.0), 0);
+        assert_eq!(at(15.0), 0, "LOD 0 leads only from d = 16.01");
+        assert_eq!(at(20.0), 1, "16.01 <= 20 < 32.02");
+        assert_eq!(at(40.0), 2);
+        assert_eq!(at(1000.0), 2, "clamped to the last LOD");
+        assert_eq!(main_lod(&[], Vec3::new(0., 0., 0.), 1.0, Vec3::new(50., 0., 0.), &scene), 0, "no LODs");
+    }
+
+    #[test]
+    fn ap_rnd_34_a_sun_cascade_culls_what_is_under_a_pixel_and_counts_the_leading_lods_otherwise() {
+        // P = sqrt(X) = 32 for a 64 x 64 ortho view: culled when radius * P < 1.
+        let scene = view(64, 64);
+        assert_eq!(shadow_lod(&[1e-4, 4e-4, 1.0], 0.01, &scene), -1);
+        // sqrt(1e-4) * 32 = 0.32 and sqrt(4e-4) * 32 = 0.64 are both <= 1; sqrt(1) * 32 is not: the first two lead.
+        assert_eq!(shadow_lod(&[1e-4, 4e-4, 1.0], 1.0, &scene), 2);
+        assert_eq!(shadow_lod(&[1.0, 4.0], 1.0, &scene), 0, "none lead: LOD 0");
+        assert_eq!(shadow_lod(&[1e-6, 1e-6], 1.0, &scene), 1, "clamped to the last");
     }
 }
