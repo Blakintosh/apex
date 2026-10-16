@@ -514,6 +514,11 @@ impl Hub {
                             DataState::Loading(w, _) => w,
                             _ => Vec::new(),
                         };
+                        if let Ok(ready) = &loaded
+                            && let Some(library) = h.stock_library(cx)
+                        {
+                            data::watch_stock_caches(&library, &ready.pd.data);
+                        }
                         h.sync_overlay(cx);
                         for w in waiters {
                             w(&loaded, cx);

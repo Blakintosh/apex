@@ -14,6 +14,7 @@ use ap_render::preview::lookup::OverlayLookup;
 use ap_render::preview::reuse::PreparedCache;
 use ap_render::preview::weapons::WeaponLookup;
 use ap_render_data::assets::gdt::GdtEntry;
+use ap_stock::{StockEvent, StockLibrary};
 use ap_render_data::lighting::PreviewLightState;
 
 /// Everything a preview draws with.
@@ -63,6 +64,19 @@ pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLig
         pd: PreviewData { data, lookup, cache: Arc::new(PreparedCache::default()), weapons: Arc::new(WeaponLookup::default()) },
         env: Arc::new(env),
     })
+}
+
+/// Drops the data's image index whenever the stock helper writes preview caches (AP-DATA-82): a by-name lookup
+/// would not see the new files otherwise. The listener holds the data weakly, so a load that is replaced is freed.
+pub fn watch_stock_caches(library: &StockLibrary, data: &Arc<RenderData>) {
+    let data = Arc::downgrade(data);
+    library.subscribe(move |event| {
+        if event == StockEvent::CachesChanged
+            && let Some(data) = data.upgrade()
+        {
+            data.images.invalidate_index();
+        }
+    });
 }
 
 /// The overlay's entries: every asset the session changed or made, and the ones derived from them (their merged
