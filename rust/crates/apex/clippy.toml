@@ -1,0 +1,79 @@
+# The UI app tier, copied from Blackbird's (rust/clippy.toml there): screens compose Titanium, never raw GPUI elements.
+# Tier: UI app (crates/apex).
+# These lints are denied through [workspace.lints.clippy]; see workspace-lints.toml.
+# Paths verified against gpui-pre 0.3.9 and clippy 1.95. Globs aren't supported, so every method is listed.
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+too-many-lines-threshold = 100
+
+disallowed-methods = [
+  # GPUI element constructors. Screens compose Titanium, never raw elements.
+  { path = "gpui::div",          reason = "use titanium::vstack/hstack/panel" },
+  { path = "gpui::img",          reason = "use titanium::Thumbnail" },
+  { path = "gpui::svg",          reason = "use titanium::icon" },
+  { path = "gpui::canvas",       reason = "custom drawing belongs in Titanium" },
+  { path = "gpui::uniform_list", reason = "use titanium::VirtualList" },
+  { path = "gpui::list",         reason = "use titanium::VirtualList" },
+  { path = "gpui::anchored",     reason = "use titanium::Popover" },
+  { path = "gpui::deferred",     reason = "use Titanium overlays" },
+
+  # Colour and length literals. Tokens only.
+  { path = "gpui::rgb",               reason = "colours come from Titanium tokens" },
+  { path = "gpui::rgba",              reason = "colours come from Titanium tokens" },
+  { path = "gpui::hsla",              reason = "colours come from Titanium tokens" },
+  { path = "gpui::black",             reason = "colours come from Titanium tokens" },
+  { path = "gpui::white",             reason = "colours come from Titanium tokens" },
+  { path = "gpui::red",               reason = "colours come from Titanium tokens" },
+  { path = "gpui::green",             reason = "colours come from Titanium tokens" },
+  { path = "gpui::blue",              reason = "colours come from Titanium tokens" },
+  { path = "gpui::yellow",            reason = "colours come from Titanium tokens" },
+  { path = "gpui::opaque_grey",       reason = "colours come from Titanium tokens" },
+  { path = "gpui::transparent_black", reason = "colours come from Titanium tokens" },
+  { path = "gpui::linear_gradient",   reason = "Titanium is matte: no gradients" },
+  { path = "gpui::px",                reason = "use Space, Width or ControlSize tokens" },
+  { path = "gpui::rems",              reason = "use Space, Width or ControlSize tokens" },
+  { path = "gpui::relative",          reason = "use Width tokens or .fill()" },
+
+  # The Styled surface. Defence in depth: app code should never hold a Styled value at all.
+  { path = "gpui::Styled::style",        reason = "no raw style writes" },
+  { path = "gpui::Styled::bg",           reason = "use Surface tokens" },
+  { path = "gpui::Styled::text_color",   reason = "use Fg tokens" },
+  { path = "gpui::Styled::border_color", reason = "use Border tokens" },
+  { path = "gpui::Styled::text_size",    reason = "use Text tokens" },
+  { path = "gpui::Styled::font_family",  reason = "fonts are fixed by Titanium" },
+  { path = "gpui::Styled::font_weight",  reason = "use Text tokens" },
+  { path = "gpui::Styled::opacity",      reason = "states are drawn by components" },
+  { path = "gpui::Styled::p_4",          reason = "use Space tokens (sample entry; gen-clippy emits the full set)" },
+  { path = "gpui::Styled::gap_2",        reason = "use Space tokens (sample entry; gen-clippy emits the full set)" },
+  { path = "gpui::Styled::rounded_md",   reason = "use Radius tokens (sample entry; gen-clippy emits the full set)" },
+  # gen-clippy appends every p_*, m_*, gap_*, w_*, h_*, size_*, min/max_*, rounded_*, border_*, inset/top/left/right/bottom,
+  # shadow_* and text_xs..text_3xl method from gpui-pre-macros/src/styles.rs for the pinned version.
+
+  # IO and blocking. The UI crate never touches the disk, processes or the network.
+  { path = "std::fs::read",              reason = "go through ap-files on a background task" },
+  { path = "std::fs::read_to_string",    reason = "go through ap-files on a background task" },
+  { path = "std::fs::write",             reason = "go through ap-files on a background task" },
+  { path = "std::fs::metadata",          reason = "go through ap-files on a background task" },
+  { path = "std::fs::read_dir",          reason = "go through ap-files on a background task" },
+  { path = "std::fs::File::open",        reason = "go through ap-files on a background task" },
+  { path = "std::fs::File::create",      reason = "go through ap-files on a background task" },
+  { path = "std::path::Path::exists",    reason = "existence checks are IO; ask bb-services" },
+  { path = "std::path::Path::is_file",   reason = "existence checks are IO; ask bb-services" },
+  { path = "std::path::Path::is_dir",    reason = "existence checks are IO; ask bb-services" },
+  { path = "std::process::Command::new", reason = "processes run in ap-files" },
+  { path = "std::thread::sleep",         reason = "never block the UI thread; use timers" },
+  { path = "std::time::Instant::now",    reason = "use the Clock service so stories and tests are deterministic" },
+  { path = "std::time::SystemTime::now", reason = "use the Clock service" },
+  { path = "gpui::AppContext::background_spawn", reason = "use guard::GuardedSpawn::guarded_spawn: a panic in plain background work ends the app (BB-BOOT-04)" },
+  { path = "gpui::BackgroundExecutor::spawn", reason = "use guard::GuardedSpawn::guarded_spawn (BB-BOOT-04)" },
+]
+
+disallowed-types = [
+  { path = "gpui::Div",         reason = "screens hold Titanium types" },
+  { path = "gpui::Hsla",        reason = "colours are tokens" },
+  { path = "gpui::Rgba",        reason = "colours are tokens" },
+  { path = "gpui::Pixels",      reason = "lengths are tokens" },
+  { path = "std::sync::Mutex",  reason = "UI state lives in entities; no locks in the UI crate" },
+  { path = "std::sync::RwLock", reason = "UI state lives in entities; no locks in the UI crate" },
+]

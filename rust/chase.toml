@@ -1,0 +1,7 @@
+# How Chase (from titanium-kit) builds and starts Apex. From rust/:
+#   cargo build -p apex -p chase --features apex/chase
+#   target/debug/chase launch app      then click, key, shot, capture (the window with its 3D preview)
+
+[app]
+exe = "Apex"
+build = ["cargo", "build", "-q", "-p", "apex", "-p", "chase", "--features", "apex/chase"]

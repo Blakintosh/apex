@@ -237,7 +237,6 @@ dependencies = [
  "ap-files",
  "ap-gdf",
  "ap-gdt",
- "ap-model",
  "chase",
  "embed-resource",
  "titanium",
@@ -913,7 +912,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=c490d1352ca8af482ec4663a6dbecedef33f819c#c490d1352ca8af482ec4663a6dbecedef33f819c"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=0bfa2638ee6378b4fa305b13db2fb56d92c12760#0bfa2638ee6378b4fa305b13db2fb56d92c12760"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -6908,7 +6907,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=c490d1352ca8af482ec4663a6dbecedef33f819c#c490d1352ca8af482ec4663a6dbecedef33f819c"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=0bfa2638ee6378b4fa305b13db2fb56d92c12760#0bfa2638ee6378b4fa305b13db2fb56d92c12760"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8467,7 +8466,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=c490d1352ca8af482ec4663a6dbecedef33f819c#c490d1352ca8af482ec4663a6dbecedef33f819c"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=0bfa2638ee6378b4fa305b13db2fb56d92c12760#0bfa2638ee6378b4fa305b13db2fb56d92c12760"
 dependencies = [
  "windows 0.62.2",
 ]

@@ -1,0 +1,26 @@
+//! Embeds the C# app's `apex.ico` as icon resource 1: Explorer shows it for the exe, and GPUI loads that resource for
+//! the window class, so the taskbar, Alt+Tab and the window menu show it too.
+
+use std::path::PathBuf;
+
+// allow: a build script, not the app; the app tier's IO rule doesn't apply here.
+#[allow(clippy::disallowed_methods)]
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let icon = manifest.join("../../../Apex.Editor/Assets/apex.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let Some(out) = std::env::var_os("OUT_DIR").map(PathBuf::from) else {
+        return;
+    };
+    // The script names the icon by absolute path, so it's written beside the build output rather than kept in the tree.
+    let icon = icon.canonicalize().unwrap_or(icon);
+    let script = out.join("apex.rc");
+    let line = format!("1 ICON \"{}\"\n", icon.display().to_string().trim_start_matches(r"\\?\").replace('\\', "\\\\"));
+    if std::fs::write(&script, line).is_err() {
+        println!("cargo:warning=couldn't write {}; the exe will have no icon", script.display());
+        return;
+    }
+    if let Err(error) = embed_resource::compile(&script, embed_resource::NONE).manifest_optional() {
+        println!("cargo:warning=couldn't embed the app icon: {error}");
+    }
+}

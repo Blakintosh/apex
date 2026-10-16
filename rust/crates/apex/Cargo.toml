@@ -1,0 +1,31 @@
+[package]
+name = "apex"
+description = "Apex, the BO3 asset editor: the GPUI app. Composes Titanium and the ap-* crates."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "Apex"
+path = "src/main.rs"
+
+[dependencies]
+titanium.workspace = true
+winx.workspace = true
+ap-gdt.workspace = true
+ap-gdf.workspace = true
+ap-files.workspace = true
+anyhow.workspace = true
+chase = { workspace = true, optional = true, features = ["inspect"] }
+
+[build-dependencies]
+# The exe's icon (resource 1), which GPUI also loads for the window's taskbar and title-bar icon.
+embed-resource = "3"
+
+[features]
+# Debug builds for agents: the Chase probe with tree, shots and input.
+chase = ["dep:chase"]
+
+[lints]
+workspace = true
