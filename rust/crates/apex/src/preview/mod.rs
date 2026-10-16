@@ -14,6 +14,7 @@ mod anim;
 mod data;
 mod dock;
 mod input;
+pub mod notes;
 mod pane;
 mod pane_view;
 pub mod subjects;

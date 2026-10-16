@@ -816,7 +816,7 @@ impl Pane {
     }
 
     /// A user move to `frame` (slider, keys): a whole frame; plays the markers it lands on or passes.
-    fn move_to(&mut self, frame: f64, cx: &mut Context<Self>) {
+    pub(super) fn move_to(&mut self, frame: f64, cx: &mut Context<Self>) {
         let Some(a) = &mut self.anim else { return };
         let frame = frame.round().clamp(0.0, f64::from(a.last_frame));
         a.frame = frame;
