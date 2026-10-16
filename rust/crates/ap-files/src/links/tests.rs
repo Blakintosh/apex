@@ -2,7 +2,10 @@
 //! name no other test or process uses; nothing touches a real Apex's `Apex.Links.<user>.<session>`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "tests")]
 
-use std::io::Cursor;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{self, Receiver};
 
@@ -43,12 +46,6 @@ fn connect(name: &str) -> std::fs::File {
     panic!("couldn't connect to {path}");
 }
 
-fn read_all(bytes: &[u8]) -> Vec<String> {
-    let mut links = Vec::new();
-    read_links(Cursor::new(bytes), |l| links.push(l));
-    links
-}
-
 // ── names ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 #[test]
@@ -62,80 +59,6 @@ fn ap_boot_01_a_links_line_breaks_become_spaces() {
     assert_eq!(sanitize("asset://a\r\nb.t"), "asset://a  b.t");
     assert_eq!(sanitize("a\rb\nc"), "a b c");
     assert_eq!(sanitize("plain"), "plain");
-}
-
-// ── the reader ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-#[test]
-fn ap_boot_04_lines_end_at_cr_lf_or_crlf_and_empty_lines_are_ignored() {
-    assert_eq!(read_all(b"a\rb\r\nc\n\n\nd\r\r\ne"), ["a", "b", "c", "d", "e"]);
-    assert_eq!(read_all(b""), Vec::<String>::new());
-    assert_eq!(read_all(b"\n\r\n\r"), Vec::<String>::new());
-}
-
-#[test]
-fn ap_boot_04_a_last_line_without_a_line_ending_still_counts() {
-    assert_eq!(read_all(b"asset://a.b\nasset://c.d"), ["asset://a.b", "asset://c.d"]);
-}
-
-#[test]
-fn ap_boot_04_a_crlf_split_across_two_reads_is_one_ending() {
-    // A one-byte buffer puts CR and LF in different fills.
-    let mut links = Vec::new();
-    read_links(BufReader::with_capacity(1, Cursor::new(b"a\r\nb\r\n\r\nc".to_vec())), |l| links.push(l));
-    assert_eq!(links, ["a", "b", "c"]);
-}
-
-#[test]
-fn ap_boot_04_at_most_64_lines_are_read_and_empty_ones_count() {
-    let many: String = (0..70).map(|i| format!("l{i}\n")).collect();
-    let read = read_all(many.as_bytes());
-    assert_eq!(read.len(), MAX_LINES);
-    assert_eq!(read.last().map(String::as_str), Some("l63"));
-    let padded = format!("{}after\n", "\n".repeat(MAX_LINES));
-    assert!(read_all(padded.as_bytes()).is_empty(), "64 empty lines use the allowance up");
-    let padded = format!("{}last\nnot\n", "\n".repeat(MAX_LINES - 1));
-    assert_eq!(read_all(padded.as_bytes()), ["last"]);
-}
-
-#[test]
-fn ap_boot_04_invalid_utf8_is_replaced_and_a_leading_byte_order_mark_skipped() {
-    assert_eq!(read_all(b"a\xFFb\n"), ["a\u{fffd}b"]);
-    assert_eq!(read_all("\u{feff}asset://x.y\n\u{feff}z".as_bytes()), ["asset://x.y", "\u{feff}z"]);
-    assert_eq!(read_all("caf\u{e9}\n".as_bytes()), ["caf\u{e9}"]);
-}
-
-#[test]
-fn ap_boot_fix_a_line_over_the_cap_is_dropped_and_the_next_one_still_read() {
-    let exactly = "a".repeat(MAX_LINE_BYTES);
-    let over = "b".repeat(MAX_LINE_BYTES + 1);
-    let huge = "c".repeat(8 * 1024 * 1024);
-    let input = format!("{exactly}\n{over}\n{huge}\nafter\n{over}");
-    let read = read_all(input.as_bytes());
-    assert_eq!(read.len(), 2, "the three long lines and the unfinished one are gone");
-    assert_eq!(read[0].len(), MAX_LINE_BYTES);
-    assert_eq!(read[1], "after");
-}
-
-#[test]
-fn ap_boot_fix_a_line_over_the_cap_is_never_kept_whole() {
-    // A long line arriving in small pieces must not grow a buffer past the cap while it is skipped.
-    struct Endless(u64);
-    impl std::io::Read for Endless {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.0 == 0 {
-                return Ok(0);
-            }
-            let n = buf.len().min(usize::try_from(self.0).unwrap());
-            buf[..n].fill(b'x');
-            self.0 -= n as u64;
-            Ok(n)
-        }
-    }
-    let mut lines = Lines { reader: BufReader::with_capacity(1024, Endless(64 * 1024 * 1024)), skip_lf: false };
-    let line = lines.next_line().unwrap();
-    assert!(line.overlong);
-    assert!(line.bytes.is_empty(), "nothing of it is kept");
 }
 
 // ── the pipe ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -227,18 +150,6 @@ fn ap_boot_04_a_listener_is_stopped_by_dropping_it() {
 }
 
 #[test]
-fn ap_boot_04_at_most_64_lines_are_taken_from_one_connection() {
-    let name = unique("limit");
-    let (_listener, rx) = listening(&name);
-    let links: Vec<String> = (0..70).map(|i| format!("asset://l{i}.t")).collect();
-    assert!(try_forward(&links, &name, || {}));
-    for i in 0..MAX_LINES {
-        assert_eq!(got(&rx), format!("asset://l{i}.t"));
-    }
-    nothing_more(&rx);
-}
-
-#[test]
 fn ap_boot_04_empty_lines_are_ignored() {
     let name = unique("empty");
     let (_listener, rx) = listening(&name);
@@ -251,21 +162,61 @@ fn ap_boot_04_empty_lines_are_ignored() {
 }
 
 #[test]
-fn ap_boot_fix_an_endless_line_does_not_stop_the_next_sender() {
+fn ap_boot_fix_an_endless_line_is_cut_off_and_does_not_stop_the_next_sender() {
     let name = unique("endless");
     let (_listener, rx) = listening(&name);
     let mut sender = connect(&name);
-    // 3 MiB of one line, then a real link on the same connection.
+    // 3 MiB of one line with no ending: the server hangs up on it rather than keep it.
     let chunk = vec![b'z'; 64 * 1024];
+    let mut cut_off = false;
     for _ in 0..48 {
-        sender.write_all(&chunk).unwrap();
+        if sender.write_all(&chunk).is_err() {
+            cut_off = true;
+            break;
+        }
     }
-    sender.write_all(b"\nasset://after.long\n").unwrap();
+    let _ = sender.write_all(b"
+asset://after.long
+");
     drop(sender);
-    assert_eq!(got(&rx), "asset://after.long", "the long line is gone, the link after it is not");
+    assert!(cut_off || rx.recv_timeout(Duration::from_millis(300)).is_err(), "nothing of the long line reaches the window");
     nothing_more(&rx);
     assert!(try_forward(&["asset://next.sender".into()], &name, || {}));
     assert_eq!(got(&rx), "asset://next.sender");
+}
+
+#[test]
+fn ap_boot_fix_a_line_over_the_cap_is_dropped_and_the_next_one_still_read() {
+    let name = unique("overlong");
+    let (_listener, rx) = listening(&name);
+    let over = "b".repeat(MAX_LINE_BYTES + 1);
+    let exactly = "a".repeat(MAX_LINE_BYTES);
+    let mut sender = connect(&name);
+    sender.write_all(format!("{exactly}
+{over}
+asset://after.over
+").as_bytes()).unwrap();
+    drop(sender);
+    assert_eq!(got(&rx).len(), MAX_LINE_BYTES);
+    assert_eq!(got(&rx), "asset://after.over");
+    nothing_more(&rx);
+}
+
+#[test]
+fn ap_boot_fix_a_sender_that_says_nothing_does_not_hold_up_the_next() {
+    let name = unique("silent");
+    let (_listener, rx) = listening(&name);
+    let _silent = connect(&name);
+    let started = Instant::now();
+    assert!(try_forward(&["asset://through.the.other".into()], &name, || {}));
+    assert_eq!(got(&rx), "asset://through.the.other");
+    assert!(started.elapsed() < Duration::from_secs(1), "the second instance served it");
+}
+
+#[test]
+fn ap_boot_01_a_pipe_a_listener_does_not_own_is_not_sent_to() {
+    // No listener of this user: connect_verified has nothing to verify and the sender gives up at the timeout.
+    assert!(!try_forward(&["asset://a.b".into()], &unique("stranger"), || panic!("connected")));
 }
 
 #[test]
