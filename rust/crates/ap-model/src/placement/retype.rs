@@ -114,6 +114,20 @@ impl AssetStore {
             }
             _ => Vec::new(),
         };
+        self.commit_retype(root, to, keep, family, changed)
+    }
+
+    /// Gives `family` the class `to`, the members in `changed` (`(position in family, new values)`) their new values,
+    /// and records the op.
+    fn commit_retype(
+        &mut self,
+        root: RecordId,
+        to: &str,
+        keep: bool,
+        family: Vec<RecordId>,
+        changed: Vec<(usize, Values)>,
+    ) -> (Vec<RecordId>, OpId) {
+        let from = self.records[root.index()].type_name.to_string();
         let mut old_values = Vec::new();
         for (at, new) in changed {
             let id = family[at];
@@ -139,6 +153,38 @@ impl AssetStore {
             old_values,
         });
         (family, op)
+    }
+
+    /// `cls` at launch (C# `Replay`, `ReplayedValues`, `RetypeOp`): the family of `name` in `gdt_name` takes class
+    /// `to`; unless `keep`, a key the new class has no field for is dropped from the members that hold one (the other
+    /// values come back with the replayed `set`s, like any edit). `None` when the asset isn't loaded, isn't a root, or
+    /// the class has no deffile: the journal keeps the record. No undo history (AP-UNDO-21).
+    pub fn replay_retype(&mut self, gdt_name: &str, name: &str, to: &str, keep: bool) -> Option<RecordId> {
+        let gdt = self.find_gdt(gdt_name)?;
+        let root = self.find_in_gdt(gdt, name)?;
+        if self.records[root.index()].parent.is_some() {
+            return None;
+        }
+        let schema = self.schema(to)?.clone();
+        let family = self.family_of(root);
+        let mut changed = Vec::new();
+        if !keep {
+            for (at, &id) in family.iter().enumerate() {
+                let values = self.values(id).clone();
+                let orphans: Vec<String> =
+                    values.iter().filter(|(k, _)| schema.find(k).is_none()).map(|(k, _)| k.to_owned()).collect();
+                if !orphans.is_empty() {
+                    let mut kept = values;
+                    for key in &orphans {
+                        kept.remove(key);
+                    }
+                    changed.push((at, kept));
+                }
+            }
+        }
+        let (family, _) = self.commit_retype(root, to, keep, family, changed);
+        self.touch();
+        Some(family[0])
     }
 
     /// Puts a retyped family's class (and the values the change replaced) back.

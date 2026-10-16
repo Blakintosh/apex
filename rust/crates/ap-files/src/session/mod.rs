@@ -62,7 +62,7 @@ impl SessionEnv {
         let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
         Self {
             session_dir: var(SESSION_DIR_VARIABLE).map(PathBuf::from),
-            force_mock: var(FORCE_MOCK_VARIABLE).is_some_and(|v| v == "1"),
+            force_mock: crate::settings::mock_forced(),
             local_app_data: var("LOCALAPPDATA").map(PathBuf::from),
         }
     }

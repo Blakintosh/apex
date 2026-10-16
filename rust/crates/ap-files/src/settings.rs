@@ -32,6 +32,7 @@ pub use model::{
 };
 pub use paths::{
     DATA_DIR_VARIABLE, DataEnv, DataFolders, FILE_NAME, FORCE_MOCK_VARIABLE, NO_PERSIST_VARIABLE, SETTINGS_DIR_VARIABLE,
+    args_ask_for_mock, mock_forced, request_mock,
 };
 pub use writer::{DEBOUNCE, SaveError, SettingsWriter, WriteEvent, write_atomic};
 

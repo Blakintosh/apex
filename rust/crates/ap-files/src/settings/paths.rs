@@ -15,6 +15,27 @@ pub const FORCE_MOCK_VARIABLE: &str = "APEX_FORCE_MOCK";
 /// Set to `1`, the real-install perf gates neither read nor overwrite the user's file.
 pub const NO_PERSIST_VARIABLE: &str = "APEX_NO_PERSIST";
 
+static MOCK_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--mock` was on the command line (any case): from here on this process counts as `APEX_FORCE_MOCK=1` for every
+/// reader of the environment in Apex (settings, the session journal, install detection). The C# sets the variable
+/// itself; this does the same without writing to the environment.
+pub fn request_mock() {
+    MOCK_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether `args` (the command line after the program name) ask for sample data.
+#[must_use]
+pub fn args_ask_for_mock<S: AsRef<str>>(args: impl IntoIterator<Item = S>) -> bool {
+    args.into_iter().any(|a| a.as_ref().eq_ignore_ascii_case("--mock"))
+}
+
+/// Whether this process runs on sample data: `APEX_FORCE_MOCK=1`, or [`request_mock`] was called.
+#[must_use]
+pub fn mock_forced() -> bool {
+    MOCK_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) || std::env::var(FORCE_MOCK_VARIABLE).is_ok_and(|v| v == "1")
+}
+
 /// The settings file's name.
 pub const FILE_NAME: &str = "ui.json";
 
@@ -62,7 +83,7 @@ impl DataEnv {
         Self {
             data_dir: var(DATA_DIR_VARIABLE).map(PathBuf::from),
             settings_dir: var(SETTINGS_DIR_VARIABLE).map(PathBuf::from),
-            force_mock: flag(FORCE_MOCK_VARIABLE),
+            force_mock: mock_forced(),
             no_persist: flag(NO_PERSIST_VARIABLE),
             app_data: var("APPDATA").map(PathBuf::from),
             local_app_data: var("LOCALAPPDATA").map(PathBuf::from),

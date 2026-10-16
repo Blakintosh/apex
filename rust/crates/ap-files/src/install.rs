@@ -76,7 +76,7 @@ impl DetectInputs {
             apex_bo3_root: var("APEX_BO3_ROOT"),
             ta_tools_path: var("TA_TOOLS_PATH"),
             registry: SteamRegistry::from_system(),
-            force_mock: flag("APEX_FORCE_MOCK"),
+            force_mock: crate::settings::mock_forced(),
             simulate_no_install: flag("APEX_SIMULATE_NO_INSTALL"),
             probe_timeout: PROBE_TIMEOUT,
         }
