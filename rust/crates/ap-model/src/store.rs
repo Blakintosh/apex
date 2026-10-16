@@ -19,6 +19,7 @@ mod ops;
 mod refactor;
 mod reload;
 mod replay;
+mod resolve;
 
 use std::borrow::Cow;
 use std::collections::HashMap;

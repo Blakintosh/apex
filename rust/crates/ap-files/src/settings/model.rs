@@ -242,6 +242,10 @@ pub struct UiSettings {
     pub last_seen_version: Option<String>,
     /// Tell Radiant and other tools about changes (APE's "Sync changes with Radiant and other applications").
     pub sync_with_radiant: bool,
+    /// Where the main window was when it closed (AP-WIN-12, new in the port: 0.4.4 always opened it 1600 × 1000
+    /// centred). Written only once there is one, so a default file is 0.4.4's byte for byte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_window: Option<WindowPlacement>,
     /// The schema the file was written with (0: 0.4.4's, which wrote none). Written as at least [`SCHEMA_VERSION`].
     pub schema_version: u32,
     /// Keys this version doesn't know, written back as they were.
@@ -274,6 +278,7 @@ impl Default for UiSettings {
             last_update_check_utc: None,
             last_seen_version: None,
             sync_with_radiant: true,
+            main_window: None,
             schema_version: 0,
             extra: Map::new(),
         }

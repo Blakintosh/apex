@@ -191,6 +191,14 @@ impl RadiantSync {
     /// These records' values may have changed: append a line for each key whose value differs from what was last sent
     /// (the first time, from the record's value before the session's first edit of it).
     pub fn changed(&mut self, records: &[RadiantRecord<'_>]) {
+        let value_of = std::mem::replace(&mut self.value_of, Box::new(|_, _| String::new()));
+        self.changed_with(records, &*value_of);
+        self.value_of = value_of;
+    }
+
+    /// [`changed`](Self::changed) with what a key a record doesn't set reads as given for this call, for a caller
+    /// whose records can't be reached from another thread (the app's store lives on the UI thread).
+    pub fn changed_with(&mut self, records: &[RadiantRecord<'_>], value_of: &dyn Fn(u64, &str) -> String) {
         if !self.enabled() {
             return;
         }
@@ -223,7 +231,7 @@ impl RadiantSync {
             gone.sort();
             for (_, packed) in gone {
                 let Some((lower, orig)) = packed.split_once('\u{0}') else { continue };
-                let value = (self.value_of)(r.id, orig);
+                let value = value_of(r.id, orig);
                 if sent.keys.get(lower).is_some_and(|(_, _, was)| *was != value) {
                     push_line(&mut lines, &self.sender, r, orig, &value);
                 }

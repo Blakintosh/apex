@@ -31,7 +31,7 @@ mod wait;
 #[cfg(windows)]
 pub mod watcher;
 
-pub use backup::{BackupStore, DEFAULT_KEEP, SIDECAR_EXTENSION, StoreError};
+pub use backup::{BackupStore, DEFAULT_KEEP, NewestBackup, SIDECAR_EXTENSION, StoreError};
 pub use catalog::{DEFAULT_DIRS, DIR_LIST_FILE, GdtSource, enumerate_gdts, enumerate_gdts_in, gdt_roots, gdt_roots_in};
 pub use guard::{WRITE_ROOT_VARIABLE, WriteGuard, WriteOutsideRoot};
 pub use install::{

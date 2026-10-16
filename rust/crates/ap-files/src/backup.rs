@@ -130,6 +130,18 @@ impl BackupStore {
         newest_first(&folder, extension_of(gdt_path))
     }
 
+    /// The newest backup of `gdt_path` with its bytes and when it was written, for Restore previous version
+    /// (AP-SAVE-19); `Ok(None)` when there is none.
+    ///
+    /// # Errors
+    /// The newest backup exists but can't be read.
+    pub fn read_newest(&self, gdt_path: &Path) -> std::io::Result<Option<NewestBackup>> {
+        let Some(path) = self.list(gdt_path).into_iter().next() else { return Ok(None) };
+        let bytes = fs::read(&path)?;
+        let written = fs::metadata(&path)?.modified()?;
+        Ok(Some(NewestBackup { path, bytes, written }))
+    }
+
     fn prune(&self, folder: &Path, ext: &str) -> Result<(), StoreError> {
         for old in newest_first(folder, ext).into_iter().skip(self.keep) {
             self.guard.check(&old)?;
@@ -137,6 +149,23 @@ impl BackupStore {
             let _kept = fs::remove_file(&old);
         }
         Ok(())
+    }
+}
+
+/// A file's newest backup, read.
+#[derive(Clone, Debug)]
+pub struct NewestBackup {
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+    /// When the backup was written (the save before it), for "before the save at HH:mm".
+    pub written: SystemTime,
+}
+
+impl NewestBackup {
+    /// `HH:mm` of [`NewestBackup::written`] in the machine's time zone (C# `{when:HH:mm}` of `GetLastWriteTime`).
+    #[must_use]
+    pub fn written_hh_mm(&self) -> String {
+        chrono::DateTime::<chrono::Local>::from(self.written).format("%H:%M").to_string()
     }
 }
 

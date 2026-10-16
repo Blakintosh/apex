@@ -75,6 +75,32 @@ impl BodySource for DiskBodies {
     }
 }
 
+/// A `.gdt` or `.gdtx` read again for a reload (the watcher's batch, a conflict being resolved, a restored backup).
+#[derive(Clone, Debug)]
+pub struct Reindexed {
+    pub path: PathBuf,
+    pub stamp: GdtStamp,
+    pub assets: Vec<ap_gdt::index::IndexedAsset>,
+}
+
+/// Reads and indexes one file, never locking it.
+///
+/// # Errors
+/// The file is gone (`NotFound`) or can't be read yet (another program is still writing it).
+pub fn reindex(path: &Path, enc: GdtEncoding) -> std::io::Result<Reindexed> {
+    let (stamp, bytes) = GdtStamp::read(path)?;
+    Ok(Reindexed { path: path.to_path_buf(), stamp, assets: index(&bytes, enc) })
+}
+
+/// When each file was last written, as the load saw it (the `last_write` of the stamps a save expects, which C# kept
+/// for its messages). Files that can't be read are left out.
+pub fn last_writes(paths: &[PathBuf]) -> Vec<(PathBuf, std::time::SystemTime)> {
+    paths
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok().map(|t| (p.clone(), t)))
+        .collect()
+}
+
 /// The install's `deffiles` folder, for `ap_gdf::load_all`.
 pub struct DeffileDir(pub PathBuf);
 
