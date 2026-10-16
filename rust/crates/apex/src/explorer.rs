@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use ap_model::record::RecordId;
 use titanium::prelude::*;
 
 /// One GDT as the Explorer lists it.
@@ -11,8 +12,8 @@ pub struct GdtGroup {
     pub short: SharedString,
     /// Relative to the install, `source_data/zm_weapons.gdt`.
     pub name: SharedString,
-    /// Asset names and their types, in file order.
-    pub assets: Vec<(SharedString, SharedString)>,
+    /// Records with their names and types, in file order.
+    pub assets: Vec<(RecordId, SharedString, SharedString)>,
 }
 
 /// What a row points at.
@@ -28,6 +29,7 @@ pub struct Explorer {
     expanded: HashSet<usize>,
     rows: Vec<RowRef>,
     pub selected: Option<(usize, usize)>,
+
 }
 
 impl Explorer {
@@ -53,7 +55,7 @@ impl Explorer {
     }
 
     /// Applies a tree event; returns the asset to open when one was activated or selected.
-    pub fn handle(&mut self, event: TreeEvent, cx: &mut Context<Self>) -> Option<(usize, usize)> {
+    pub fn handle(&mut self, event: TreeEvent, cx: &mut Context<Self>) -> Option<RecordId> {
         let opened = match event {
             TreeEvent::ToggleGroup { index } | TreeEvent::Activate { index } | TreeEvent::Select { index, .. }
                 if matches!(self.rows.get(index), Some(RowRef::Group(_))) =>
@@ -69,7 +71,7 @@ impl Explorer {
             TreeEvent::Select { index, .. } | TreeEvent::Activate { index } => match self.rows.get(index) {
                 Some(RowRef::Asset(g, a)) => {
                     self.selected = Some((*g, *a));
-                    self.selected
+                    self.groups.get(*g).and_then(|group| group.assets.get(*a)).map(|(id, _, _)| *id)
                 }
                 _ => None,
             },
@@ -92,7 +94,7 @@ impl TreeSource for Explorer {
                 Some(TreeRow::Header { label: group.short.clone(), count: group.assets.len(), collapsed: !self.expanded.contains(&g) })
             }
             RowRef::Asset(g, a) => {
-                let (name, kind) = self.groups.get(g)?.assets.get(a)?;
+                let (_, name, kind) = self.groups.get(g)?.assets.get(a)?;
                 Some(TreeRow::Item {
                     key: format!("{g}:{a}").into(),
                     title: name.clone(),

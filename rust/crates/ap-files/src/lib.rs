@@ -11,6 +11,8 @@ mod guard;
 mod install;
 #[cfg(windows)]
 pub mod load;
+#[cfg(windows)]
+pub mod sources;
 mod probe;
 #[cfg(windows)]
 mod save;

@@ -16,6 +16,7 @@ winx.workspace = true
 ap-gdt.workspace = true
 ap-gdf.workspace = true
 ap-files.workspace = true
+ap-model.workspace = true
 anyhow.workspace = true
 chase = { workspace = true, optional = true, features = ["inspect"] }
 

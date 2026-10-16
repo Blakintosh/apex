@@ -191,7 +191,9 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "ap-files"
 version = "0.1.0"
 dependencies = [
+ "ap-gdf",
  "ap-gdt",
+ "ap-model",
  "crc32fast",
  "serde",
  "serde_json",
@@ -250,6 +252,7 @@ dependencies = [
  "ap-files",
  "ap-gdf",
  "ap-gdt",
+ "ap-model",
  "chase",
  "embed-resource",
  "titanium",

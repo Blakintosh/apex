@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 ap-gdt.workspace = true
+ap-gdf.workspace = true
+ap-model.workspace = true
 crc32fast = "1"
 serde.workspace = true
 serde_json.workspace = true
