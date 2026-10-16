@@ -1,0 +1,29 @@
+[package]
+name = "ap-stock"
+description = "Apex's stock library: Black Ops III's shipped assets, through the stocklib helper and its stock.db."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# A stand-in for stocklib.exe that speaks its JSON-lines protocol from a script (fake.json beside it); the tests copy it
+# into a temp folder as stocklib.exe. It is not part of the product.
+[[bin]]
+name = "fake-stocklib"
+path = "tests/fakes/fake_stocklib.rs"
+test = false
+doc = false
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winx.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

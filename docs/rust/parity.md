@@ -31,6 +31,10 @@ behaviour is inventoried here; the interop isn't.
 
 ### Fixed from 0.4.4
 
+- **Sound: one audio output (AP-SND).** 0.4.4 opened one output for notetrack sounds in the preview and another for
+  Stock sounds. The port shares one `ap_audio::SoundOutput`, which opens one device; each user takes a handle whose
+  stop silences only its own sounds. Test: `ap_snd_fix_one_output` in `crates/ap-audio`.
+
 - **Save: a replace that moved the original away (AP-SAVE, AP-DATA save rows).** When `ReplaceFileW` fails with
   1176/1177 it has already moved the original out of the way. 0.4.4 then deleted the staged file and said "The file is
   unchanged", so the GDT survived only in the backup. The port moves the staged file into place; if it can't, the save
