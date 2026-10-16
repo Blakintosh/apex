@@ -11,6 +11,11 @@ pub fn upper_char(c: char) -> char {
     if c.is_ascii() {
         return c.to_ascii_uppercase();
     }
+    // .NET's ordinal casing keeps dotless ı and long ſ as they are: they're the only non-ASCII letters whose simple
+    // upper case is an ASCII letter, and OrdinalIgnoreCase never folds non-ASCII onto ASCII.
+    if matches!(c, '\u{131}' | '\u{17F}') {
+        return c;
+    }
     let mut up = c.to_uppercase();
     match (up.next(), up.next()) {
         (Some(u), None) => u,
@@ -202,5 +207,18 @@ mod tests {
         assert_eq!(upper_char('é'), 'É');
         assert!(eq_ignore_case("Straße", "STRAßE"));
         assert_eq!(cmp_ignore_case("abc", "ABD"), Ordering::Less);
+    }
+}
+
+#[cfg(test)]
+mod fix_tests {
+    use super::*;
+
+    #[test]
+    fn ap_gdf_fix_dotless_i_and_long_s_are_not_ascii_letters() {
+        assert!(!eq_ignore_case("\u{131}d", "id"));
+        assert!(!eq_ignore_case("\u{17F}tep", "step"));
+        assert!(eq_ignore_case("\u{E9}t\u{E9}", "\u{C9}T\u{C9}"));
+        assert_ne!(fold("\u{131}"), fold("i"));
     }
 }
