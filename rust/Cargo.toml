@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio"]
+members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext"]
 default-members = ["crates/apex"]
 exclude = ["spikes"]
 
@@ -32,6 +32,7 @@ ap-model = { path = "crates/ap-model" }
 ap-render-data = { path = "crates/ap-render-data" }
 ap-stock = { path = "crates/ap-stock" }
 ap-audio = { path = "crates/ap-audio" }
+ap-ext = { path = "crates/ap-ext" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
