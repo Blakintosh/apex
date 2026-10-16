@@ -324,6 +324,7 @@ impl AssetStore {
                 self.undo_move_op(record, from, ghost.and_then(|g| g.disk), blocks);
             }
             kind @ OpKind::Underive { .. } => self.undo_underive(&kind),
+            kind @ OpKind::Retype { .. } => self.undo_retype(&kind),
         }
     }
 }

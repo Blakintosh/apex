@@ -277,6 +277,7 @@ impl AssetStore {
                         let r = self.record(*record);
                         r.disk.as_ref().is_some_and(|d| d.parent == r.parent)
                     }
+                    OpKind::Retype { record, .. } => !self.record(*record).type_changed(),
                     OpKind::NewGdt { gdt } => committed.contains(gdt),
                     OpKind::Add { record, .. } => {
                         let r = self.record(*record);

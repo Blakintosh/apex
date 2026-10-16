@@ -14,6 +14,7 @@
 
 mod actions;
 mod moves;
+mod retype;
 
 use crate::record::{GdtId, RecordId, Timestamp};
 use crate::sidecar::ExtensionValues;
@@ -67,6 +68,15 @@ enum StepKind {
         record: RecordId,
         gdt: GdtId,
         name: String,
+        op: Option<OpId>,
+    },
+    /// Change weapon class: the root of a family, what it was and became, and the user's picks for a redo.
+    Retype {
+        root: RecordId,
+        from: String,
+        to: String,
+        picks: Vec<crate::weapon_class::Pick>,
+        keep: bool,
         op: Option<OpId>,
     },
 }
@@ -234,6 +244,7 @@ impl AssetStore {
                     None
                 }
             }
+            StepKind::Retype { root, to, op, .. } => self.retype_gone(*root, to, *op),
             StepKind::Delete { gdt, name, op, .. } => {
                 if !self.gdts[gdt.index()].live {
                     Some(format!("Nothing to restore: {} is no longer loaded.", short(&self.gdts[gdt.index()].name)))
@@ -297,6 +308,7 @@ impl AssetStore {
                 }
                 vec![*record]
             }
+            StepKind::Retype { root, to, op, .. } => self.undo_retype_step(*root, to, op),
             StepKind::Delete { record, op, name, .. } => {
                 if self.find(name).is_none()
                     && let Some(o) = op.take()
@@ -361,6 +373,9 @@ impl AssetStore {
                 }
                 vec![*record]
             }
+            StepKind::Retype { root, from, to, picks, keep, op } => {
+                self.redo_retype_step(*root, (from, to), (picks, *keep), op)
+            }
             StepKind::Delete { record, gdt, op, .. } => {
                 if self.is_live(*record) && self.gdts[gdt.index()].live {
                     *op = Some(self.delete_op(*record));
@@ -391,6 +406,7 @@ impl AssetStore {
                 StepKind::Copy { gdt, .. } | StepKind::Derive { gdt, .. } | StepKind::Delete { gdt, .. } => vec![*gdt],
                 StepKind::Move { to, from, .. } => from.iter().copied().chain([*to]).collect(),
                 StepKind::Underive { record, .. } => vec![store.records[record.index()].gdt],
+                StepKind::Retype { root, .. } => vec![store.records[root.index()].gdt],
             };
             gdts.iter().any(|g| written.contains(g))
         };
@@ -398,9 +414,10 @@ impl AssetStore {
             match &step.kind {
                 StepKind::Copy { ops, .. } => ops.iter().any(|o| !store.has_op(*o)),
                 StepKind::Move { backs, .. } => backs.iter().any(|b| b.op().is_some_and(|o| !store.has_op(o))),
-                StepKind::Derive { op, .. } | StepKind::Underive { op, .. } | StepKind::Delete { op, .. } => {
-                    !store.op_live(*op)
-                }
+                StepKind::Derive { op, .. }
+                | StepKind::Underive { op, .. }
+                | StepKind::Delete { op, .. }
+                | StepKind::Retype { op, .. } => !store.op_live(*op),
             }
         };
         let undo = std::mem::take(&mut self.placement.undo);

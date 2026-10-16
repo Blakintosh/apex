@@ -60,6 +60,17 @@ pub enum OpKind {
     },
     /// `flat`: an underive, with the parent and own values it had.
     Underive { record: RecordId, gdt_name: String, old_parent: String, old_values: Values, flat: Values },
+    /// `cls`: a weapon class change on the family of `record` (its root): the class it had and took, whether the keys
+    /// the new class lacks were kept, the family (root first) and the values the change replaced.
+    Retype {
+        record: RecordId,
+        gdt_name: String,
+        from: String,
+        to: String,
+        keep: bool,
+        family: Vec<RecordId>,
+        old_values: Vec<(RecordId, Values)>,
+    },
 }
 
 /// One structural edit in the session.
@@ -78,7 +89,8 @@ impl SessionOp {
             | OpKind::Rename { record, .. }
             | OpKind::Delete { record, .. }
             | OpKind::Move { record, .. }
-            | OpKind::Underive { record, .. } => Some(*record),
+            | OpKind::Underive { record, .. }
+            | OpKind::Retype { record, .. } => Some(*record),
         }
     }
 
@@ -91,6 +103,7 @@ impl SessionOp {
             OpKind::Delete { .. } => "del",
             OpKind::Move { .. } => "mov",
             OpKind::Underive { .. } => "flat",
+            OpKind::Retype { .. } => "cls",
         }
     }
 
@@ -100,7 +113,8 @@ impl SessionOp {
             OpKind::Add { gdt_name, .. }
             | OpKind::Rename { gdt_name, .. }
             | OpKind::Delete { gdt_name, .. }
-            | OpKind::Underive { gdt_name, .. } => Some(gdt_name),
+            | OpKind::Underive { gdt_name, .. }
+            | OpKind::Retype { gdt_name, .. } => Some(gdt_name),
             OpKind::Move { from_name, .. } => Some(from_name),
             OpKind::NewGdt { .. } => None,
         }
