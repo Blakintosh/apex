@@ -781,6 +781,25 @@ pub fn kind_of(type_name: &str) -> Option<Kind> {
     }
 }
 
+/// The asset type's glyph in the palette (C# `TypeStyles.Glyph`, AP-PAL-05); "◈" for a type it doesn't name.
+pub fn glyph_of(type_name: &str) -> &'static str {
+    match type_name.to_ascii_lowercase().as_str() {
+        "weapon" | "bulletweapon" | "projectileweapon" | "grenadeweapon" | "gasweapon" | "riotshieldweapon" | "meleeweapon" => "⌖",
+        "attachment" | "attachmentunique" | "attachment_unique" => "⊕",
+        "weaponcamo" => "◒",
+        "xmodel" | "xmodelalias" => "◇",
+        "material" => "▨",
+        "image" => "▦",
+        "xanim" => "⌁",
+        "fx" => "✺",
+        "sound" => "◉",
+        "character" => "♟",
+        "vehicle" => "⬢",
+        "zbarrier" => "▤",
+        _ => "◈",
+    }
+}
+
 /// Open this asset: as the preview tab, or kept (AP-EDT).
 pub struct Open {
     pub id: RecordId,

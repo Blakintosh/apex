@@ -357,6 +357,8 @@ impl Workbench {
             Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
                 .kind(ButtonKind::Ghost)
                 .icon(Icon::Search)
+                .width(Width::FieldMedium)
+                .hint(Command::QuickOpen.gesture_text())
                 .tooltip(crate::commands::PALETTE_SENTENCE)
                 .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
         });

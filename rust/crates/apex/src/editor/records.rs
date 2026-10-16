@@ -59,6 +59,13 @@ pub fn column_width(def: &PropertyDef, values: &[String], title: &str) -> f32 {
 /// The status when Ctrl+V finds a bare value and no text field to put it in (AP-TBL-48).
 const PASTE_HINT: &str = "Ctrl+V here pastes rows: one per line, fields separated by commas or tabs.";
 const CLIPBOARD_EMPTY: &str = "The clipboard holds no text to paste.";
+const CLIPBOARD_HELD: &str = "Apex couldn't read the clipboard: another program has it open. Try again.";
+
+/// Why a clipboard read gave no text (AP-WIN-19): another program holds it open when Windows says text is on it;
+/// otherwise there's none.
+fn unread(has_text: bool) -> &'static str {
+    if has_text { CLIPBOARD_HELD } else { CLIPBOARD_EMPTY }
+}
 
 impl AssetEditor {
     /// The record list form row `p` is, when it is one.
@@ -317,10 +324,14 @@ impl AssetEditor {
                 true
             }
             RecordKey::Paste => {
-                let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()).filter(|t| !t.is_empty()) else {
-                    cx.emit(EditorEvent::Status(CLIPBOARD_EMPTY.into()));
+                let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+                    cx.emit(EditorEvent::Status(unread(winx::clipboard::has_text()).into()));
                     return true;
                 };
+                if text.is_empty() {
+                    cx.emit(EditorEvent::Status(CLIPBOARD_EMPTY.into()));
+                    return true;
+                }
                 if !table::is_rows(&text) {
                     let in_text = self.records.get(&p).and_then(|s| s.cells.get(&(r, c))).is_some_and(|b| matches!(b.cell, Cell::Text(_)));
                     if in_text {
@@ -368,6 +379,12 @@ impl AssetEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_win_19_a_clipboard_held_open_says_it_couldnt_be_read() {
+        assert_eq!(unread(true), CLIPBOARD_HELD);
+        assert_eq!(unread(false), CLIPBOARD_EMPTY);
+    }
 
     fn def(kind: PropertyKind) -> PropertyDef {
         PropertyDef::new("k", "K", "S", kind, "")

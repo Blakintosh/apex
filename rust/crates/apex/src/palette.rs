@@ -23,6 +23,10 @@ const LIMIT: usize = 12;
 const COMMAND_LIMIT: usize = 60;
 const PROPERTY_LIMIT: usize = 40;
 
+/// The glyphs of a property row and a GDT row (AP-PAL-05; commands carry their own, assets their type's).
+const PROPERTY_GLYPH: &str = "≡";
+const GDT_GLYPH: &str = "▣";
+
 const ASSET_HINT: &str = "↑↓ navigate · ⏎ open · > commands · @ property · Esc dismiss";
 const NEW_TAB_HINT: &str = "New tab · type to search · ⏎ opens it in its own tab";
 
@@ -172,6 +176,8 @@ impl Palette {
             title: rec.name().to_owned().into(),
             detail: format!("{} · {gdt}", rec.type_name()).into(),
             mono: true,
+            glyph: Some(crate::explorer::glyph_of(rec.type_name()).into()),
+            glyph_kind: crate::explorer::kind_of(rec.type_name()),
             ..Default::default()
         }
     }
@@ -259,6 +265,7 @@ impl Palette {
                 shortcut: (info.scope == Scope::Window && !info.keys.is_empty())
                     .then(|| info.command.gesture_text().into()),
                 detail: command_detail(info, self.snap.checked.get(&info.command).copied()).into(),
+                glyph: Some(info.glyph.into()),
                 ..Default::default()
             })
             .collect()
@@ -289,6 +296,7 @@ impl Palette {
             .map(|(_, _, p)| PaletteItem {
                 title: p.label.clone().into(),
                 detail: format!("{} · {}", p.key, p.section).into(),
+                glyph: Some(PROPERTY_GLYPH.into()),
                 ..Default::default()
             })
             .collect()
@@ -337,6 +345,7 @@ impl Palette {
                 PaletteItem {
                     title: query::short_gdt(store.gdt(g).name()).to_owned().into(),
                     detail: detail.into(),
+                    glyph: Some(GDT_GLYPH.into()),
                     ..Default::default()
                 }
             })
@@ -549,6 +558,19 @@ mod tests {
         assert_eq!(command_detail(Command::GroupByGdt.info(), Some(true)), "On");
         assert_eq!(command_detail(Command::GroupByType.info(), Some(false)), "Off");
         assert_eq!(command_detail(Command::Rename.info(), None), "");
+    }
+
+    #[test]
+    fn ap_pal_05_every_listed_command_has_a_glyph_and_asset_glyphs_follow_their_type() {
+        for info in commands::ALL.iter().filter(|i| wired(i.command) && !i.name.starts_with("Open the ")) {
+            assert!(!info.glyph.is_empty(), "{:?} has no glyph", info.command);
+        }
+        assert_eq!(Command::QuickOpen.info().glyph, "⌕");
+        assert_eq!(Command::Rename.info().glyph, "✎");
+        assert_eq!(crate::explorer::glyph_of("BulletWeapon"), "⌖");
+        assert_eq!(crate::explorer::glyph_of("xmodel"), "◇");
+        assert_eq!(crate::explorer::glyph_of("aitype"), "◈");
+        assert_eq!((PROPERTY_GLYPH, GDT_GLYPH), ("≡", "▣"));
     }
 
     #[test]

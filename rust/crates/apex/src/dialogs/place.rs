@@ -146,7 +146,9 @@ impl Workbench {
     pub(crate) fn paste_assets(&mut self, gdt: Option<GdtId>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.document.clone() else { return };
         let Some(clip) = doc.read(cx).nav.clip.clone() else { return };
-        match cx.read_from_clipboard().and_then(|c| c.text()) {
+        // No text read: held open by another program when Windows says text is on it (AP-WIN-19), else none at all.
+        let read = cx.read_from_clipboard().and_then(|c| c.text()).or_else(|| (!winx::clipboard::has_text()).then(String::new));
+        match read {
             None => {
                 self.set_note("Couldn't read the clipboard (another program may have it open). Try again.".into(), cx);
                 return;

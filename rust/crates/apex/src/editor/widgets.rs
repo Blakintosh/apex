@@ -65,9 +65,9 @@ pub enum Widget {
     Toggle,
 }
 
-/// The Asset kind's dot for a reference field.
-pub(crate) fn kind_dot(type_name: &str) -> Kind {
-    crate::explorer::kind_of(type_name).unwrap_or(Kind::A)
+/// The Asset kind's dot for a reference field: the type's family, or none (a grey dot) for a type without one.
+pub(crate) fn kind_dot(type_name: &str) -> Option<Kind> {
+    crate::explorer::kind_of(type_name)
 }
 
 /// A line list's items as the editor lists them: lines, or skinOverride's pairs.
