@@ -314,10 +314,10 @@ impl Workbench {
                 // The Explorer's selection compares when it holds two or more (AP-DOCK-02); one asset is the open tab
                 // (AP-DOCK-01), as in the C#, where Ctrl+D always takes the tab.
                 if from_menu || aim.ids.len() > 1 {
-                    self.open_compare(&aim.ids, true, window, cx);
+                    self.open_compare(&aim.ids, window, cx);
                 } else {
                     let tab: Vec<RecordId> = self.tabs.active_id().into_iter().collect();
-                    self.open_compare(&tab, false, window, cx);
+                    self.open_compare(&tab, window, cx);
                 }
             }
             Command::OpenAsTable => {
