@@ -1,0 +1,317 @@
+use super::*;
+
+use ap_gdf::runtime::PropertyRule;
+
+fn def(key: &str, category: &str, kind: PropertyKind) -> PropertyDef {
+    PropertyDef::new(key, &prettify(key), category, kind, "")
+}
+
+fn values(pairs: &[(&str, &str)]) -> Values {
+    let mut v = Values::new();
+    for (k, x) in pairs {
+        v.insert(*k, (*x).to_owned());
+    }
+    v
+}
+
+fn no_check(_: &PropertyDef, _: &str, _: Option<&[String]>) -> Option<String> {
+    None
+}
+
+fn state(form: &Form, own: &Values, rules: &HashMap<&str, PropertyRule>, problems: &[&str]) -> Vec<PropState> {
+    form.props
+        .iter()
+        .map(|p| {
+            let rule = rules.get(p.def.key.as_str());
+            let o = own.get(&p.def.key).map(String::as_str);
+            let inputs = StateInputs { own: o, parent: None, change: None, unowned: &p.def.default, rule };
+            let mut st = state_of(p, &inputs, &no_check);
+            if problems.contains(&p.def.key.as_str()) {
+                st.problem = Some("bad".into());
+            }
+            st
+        })
+        .collect()
+}
+
+#[test]
+fn ap_edt_11_keys_read_as_labels() {
+    assert_eq!(prettify("fooBarBaz"), "Foo Bar Baz");
+    assert_eq!(prettify("lod4File"), "Lod 4 File");
+    assert_eq!(prettify("fire_time"), "Fire time");
+    assert_eq!(prettify("ADSZoomFov"), "ADSZoom Fov");
+    assert_eq!(prettify(""), "");
+}
+
+#[test]
+fn ap_edt_10_sections_group_in_first_seen_order_and_other_keys_follow_sorted() {
+    let schema = AssetSchema::new(
+        "weapon",
+        "weapon.gdf",
+        vec![
+            def("a", "General", PropertyKind::Number),
+            def("b", "Ammo", PropertyKind::Number),
+            def("c", "General", PropertyKind::Toggle),
+        ],
+    );
+    let own = values(&[("zeta", "1"), ("a", "2"), ("Alpha", "x")]);
+    let form = Form::build(Some(&schema), &own);
+    let names: Vec<&str> = form.sections.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["General", "Ammo", "Other"]);
+    let general: Vec<&str> = form.sections[0].props.iter().map(|&i| form.props[i].def.key.as_str()).collect();
+    assert_eq!(general, ["a", "c"]);
+    let other: Vec<&str> = form.sections[2].props.iter().map(|&i| form.props[i].def.key.as_str()).collect();
+    assert_eq!(other, ["Alpha", "zeta"]);
+    assert!(form.props[form.find("ZETA").unwrap()].extra);
+
+    let raw = Form::build(None, &own);
+    assert_eq!(raw.sections.len(), 1);
+    assert_eq!(raw.sections[0].name, "Properties");
+    assert_eq!(raw.props.len(), 3);
+}
+
+fn sample() -> (Form, Values) {
+    let mut lod = def("lod1", "Model", PropertyKind::Text);
+    lod.subgroup = "LOD 1".into();
+    let mut lod_dist = def("lod1Dist", "Model", PropertyKind::Number);
+    lod_dist.subgroup = "LOD 1".into();
+    let mut x = def("offsetX", "Model", PropertyKind::Number);
+    x.vector_key = Some("offsetX".into());
+    x.vector_part = Some("X".into());
+    let mut y = def("offsetY", "Model", PropertyKind::Number);
+    y.vector_key = Some("offsetX".into());
+    y.vector_part = Some("Y".into());
+    let schema = AssetSchema::new(
+        "xmodel",
+        "xmodel.gdf",
+        vec![
+            def("damage", "General", PropertyKind::Number),
+            def("secret", "General", PropertyKind::Text),
+            lod,
+            lod_dist,
+            x,
+            y,
+        ],
+    );
+    let own = values(&[("damage", "50"), ("lod1", "a.xmodel_bin")]);
+    (Form::build(Some(&schema), &own), own)
+}
+
+fn shown(form: &Form, states: &[PropState], own: &Values, view: View, query: &str) -> Vec<Line> {
+    let empty = HashSet::new();
+    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty };
+    let own = |i: usize| own.get(&form.props[i].def.key).cloned();
+    lines(form, states, &own, &filter)
+}
+
+#[test]
+fn ap_edt_15_16_subsections_head_their_rows_and_vectors_share_a_row() {
+    let (form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let got = shown(&form, &states, &own, View::All, "");
+    let x = form.find("offsetX").unwrap();
+    let y = form.find("offsetY").unwrap();
+    assert_eq!(
+        got,
+        vec![
+            Line::Section(0),
+            Line::Prop(form.find("damage").unwrap()),
+            Line::Prop(form.find("secret").unwrap()),
+            Line::Section(1),
+            Line::Subgroup("LOD 1".into()),
+            Line::Prop(form.find("lod1").unwrap()),
+            Line::Prop(form.find("lod1Dist").unwrap()),
+            Line::Vector(vec![x, y]),
+        ]
+    );
+}
+
+#[test]
+fn ap_edt_18_hidden_rows_never_show_and_views_filter() {
+    let (form, own) = sample();
+    let hidden = PropertyRule { visible: false, enabled: true, choices: None, choice_labels: None };
+    let rules: HashMap<&str, PropertyRule> = [("secret", hidden)].into_iter().collect();
+    let states = state(&form, &own, &rules, &["lod1Dist", "secret"]);
+    let damage = form.find("damage").unwrap();
+    let lod = form.find("lod1").unwrap();
+    // Set: the rows holding a value.
+    assert_eq!(
+        shown(&form, &states, &own, View::Set, ""),
+        vec![Line::Section(0), Line::Prop(damage), Line::Section(1), Line::Subgroup("LOD 1".into()), Line::Prop(lod)]
+    );
+    // Problems: a hidden row counts none.
+    let problems = shown(&form, &states, &own, View::Problems, "");
+    assert_eq!(
+        problems,
+        vec![Line::Section(1), Line::Subgroup("LOD 1".into()), Line::Prop(form.find("lod1Dist").unwrap())]
+    );
+    assert!(!shown(&form, &states, &own, View::All, "").contains(&Line::Prop(form.find("secret").unwrap())));
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    let c = counts(&states, &own_of);
+    assert_eq!((c.all, c.set, c.problems, c.changed, c.overrides), (5, 2, 1, 0, 0));
+}
+
+#[test]
+fn ap_edt_20_the_filter_matches_label_key_or_value() {
+    let (form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let damage = form.find("damage").unwrap();
+    assert_eq!(shown(&form, &states, &own, View::All, "dama"), vec![Line::Section(0), Line::Prop(damage)]);
+    assert_eq!(shown(&form, &states, &own, View::All, "50"), vec![Line::Section(0), Line::Prop(damage)]);
+    assert_eq!(shown(&form, &states, &own, View::All, "xmodel_bin").len(), 3);
+    // A vector shows when one of its parts matches, by part name too.
+    assert!(matches!(shown(&form, &states, &own, View::All, "offsety").last(), Some(Line::Vector(_))));
+    assert!(shown(&form, &states, &own, View::All, "nothing like it").is_empty());
+}
+
+#[test]
+fn ap_edt_21_an_edited_row_stays_in_a_view_it_no_longer_belongs_to() {
+    let (form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let secret = form.find("secret").unwrap();
+    let empty = HashSet::new();
+    let sticky: HashSet<usize> = [secret].into_iter().collect();
+    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty };
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    assert!(lines(&form, &states, &own_of, &filter).contains(&Line::Prop(secret)));
+}
+
+#[test]
+fn ap_edt_22_empty_texts() {
+    assert_eq!(empty_text(View::Changed, "", 0), "Nothing changed on this asset yet in this session.");
+    assert_eq!(empty_text(View::Problems, "", 0), "No validation problems on this asset.");
+    assert_eq!(empty_text(View::Overrides, "", 0), "This asset overrides nothing: every value comes from its parent.");
+    assert_eq!(empty_text(View::Set, "", 0), "Nothing is set on this asset yet. Add a property, or switch to All.");
+    assert_eq!(
+        empty_text(View::All, "x", 2),
+        "No properties match the filter. 2 hidden properties match: this type's deffile hides them for the asset's current values."
+    );
+    assert_eq!(
+        empty_text(View::All, "x", 1),
+        "No properties match the filter. 1 hidden property matches: this type's deffile hides it for the asset's current values."
+    );
+}
+
+#[test]
+fn ap_prop_30_add_property_lists_unset_rows_with_where_they_sit() {
+    let (form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    let rows = unset_rows(&form, &states, &own_of, &HashSet::new(), "");
+    let named: Vec<(&str, &str)> = rows.iter().map(|(i, w)| (form.props[*i].def.key.as_str(), w.as_str())).collect();
+    assert_eq!(
+        named,
+        [("secret", "General"), ("lod1Dist", "Model · LOD 1"), ("offsetX", "Model"), ("offsetY", "Model")]
+    );
+    assert!(unset_rows(&form, &states, &own_of, &HashSet::new(), "zzz").is_empty());
+    assert_eq!(unset_empty_text(""), "Every property already has a value.");
+    assert_eq!(unset_empty_text("q"), "No property without a value matches.");
+}
+
+#[test]
+fn ap_prop_40_overrides_and_inherited() {
+    let p = FormProp { def: def("damage", "General", PropertyKind::Number), section: 0, extra: false };
+    let inputs = StateInputs { own: Some("50"), parent: Some("40"), change: None, unowned: "40", rule: None };
+    let st = state_of(&p, &inputs, &no_check);
+    assert!(st.overrides() && !st.inherited());
+    let inputs = StateInputs { own: None, parent: Some("40"), change: None, unowned: "40", rule: None };
+    let st = state_of(&p, &inputs, &no_check);
+    assert_eq!(st.value, "40");
+    assert!(st.inherited() && !st.overrides() && !st.own);
+    let change = KeyChange { key: "damage".into(), was: None, now: Some("1".into()) };
+    let inputs = StateInputs { own: Some("1"), parent: None, change: Some(&change), unowned: "10", rule: None };
+    assert_eq!(state_of(&p, &inputs, &no_check).was.as_deref(), Some("10"));
+}
+
+#[test]
+fn ap_prop_49_choice_options_keep_the_current_value() {
+    let mut d = def("class", "General", PropertyKind::Choice);
+    d.choices = vec!["rifle".into(), "smg".into()];
+    let mut st = PropState { value: "SMG".into(), ..PropState::default() };
+    let (opts, at) = choice_options(&d, &st);
+    assert_eq!(opts, vec![("rifle".to_owned(), "rifle".to_owned()), ("SMG".to_owned(), "SMG".to_owned())]);
+    assert_eq!(at, Some(1));
+    st.value = "turret".into();
+    let (opts, at) = choice_options(&d, &st);
+    assert_eq!(opts.len(), 3);
+    assert_eq!(at, Some(2));
+    st.value = String::new();
+    assert_eq!(choice_options(&d, &st).1, None);
+}
+
+#[test]
+fn ap_edt_26_range_text() {
+    let mut d = def("range", "General", PropertyKind::Number);
+    d.min = 0.;
+    d.max = 12500.5;
+    assert_eq!(range_text(&d).as_deref(), Some("Allowed 0 to 12,500.5."));
+    d.max = 0.25;
+    assert_eq!(range_text(&d).as_deref(), Some("Allowed 0 to 0.25."));
+    d.max = 0.;
+    assert_eq!(range_text(&d), None);
+    assert_eq!(range_bound(-1234567.), "-1,234,567");
+}
+
+#[test]
+fn ap_undo_06_status_after_undo_and_redo() {
+    let one = vec![("Damage".to_owned(), Some("50".to_owned()), "10".to_owned())];
+    assert_eq!(history_text(true, &one, "ar"), "Undid Damage: 50");
+    let default = vec![("Damage".to_owned(), None, "10".to_owned())];
+    assert_eq!(history_text(false, &default, "ar"), "Redid Damage: 10");
+    let empty = vec![("Name".to_owned(), Some(String::new()), String::new())];
+    assert_eq!(history_text(true, &empty, "ar"), "Undid Name: (empty)");
+    let two = vec![one[0].clone(), default[0].clone()];
+    assert_eq!(history_text(true, &two, "ar_x"), "Undid 2 values on ar_x");
+}
+
+fn grid_form() -> (Form, Values) {
+    let mut defs = Vec::new();
+    for row in ["Zombie", "Dog", "Boss", "Robot"] {
+        for column in ["Head", "Torso", "Arm", "Leg"] {
+            let key = format!("{}{column}", row.to_lowercase());
+            defs.push(PropertyDef::new(&key, &format!("{row} {column}"), "Damage", PropertyKind::Number, ""));
+        }
+    }
+    defs.push(def("extra", "Damage", PropertyKind::Number));
+    let schema = AssetSchema::new("aitype", "aitype.gdf", defs);
+    let own = values(&[("zombieHead", "4")]);
+    (Form::build(Some(&schema), &own), own)
+}
+
+#[test]
+fn ap_mtx_03_the_matrix_shows_in_all_and_set_with_no_filter_and_other_keys_stay_rows() {
+    let (form, own) = grid_form();
+    assert!(form.sections[0].grid.is_some(), "four rows by four columns is a grid");
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let extra = form.find("extra").unwrap();
+    assert_eq!(shown(&form, &states, &own, View::All, ""), vec![Line::Section(0), Line::Matrix(0), Line::Prop(extra)]);
+    // A filter or another view lists the keys as rows.
+    let filtered = shown(&form, &states, &own, View::All, "zombie head");
+    assert_eq!(filtered, vec![Line::Section(0), Line::Prop(form.find("zombieHead").unwrap())]);
+    assert!(!shown(&form, &states, &own, View::Problems, "").contains(&Line::Matrix(0)));
+}
+
+#[test]
+fn ap_mtx_04_a_section_shown_as_a_list_lists_its_keys() {
+    let (form, own) = grid_form();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let empty = HashSet::new();
+    let as_list: HashSet<usize> = [0].into_iter().collect();
+    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list };
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    let got = lines(&form, &states, &own_of, &filter);
+    assert_eq!(got.len(), 1 + 17);
+    assert!(!got.contains(&Line::Matrix(0)));
+}
+
+#[test]
+fn ap_mtx_02_an_extra_section_is_never_a_matrix() {
+    let mut own = Values::new();
+    for row in ["a", "b", "c", "d"] {
+        for column in ["x", "y", "z", "w"] {
+            own.insert(format!("{row}_{column}"), "1".to_owned());
+        }
+    }
+    let form = Form::build(None, &own);
+    assert!(form.sections[0].grid.is_none());
+}

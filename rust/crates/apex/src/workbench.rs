@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
 
 use ap_gdf::AssetSchema;
 use ap_gdt::encoding::GdtEncoding;
@@ -13,7 +12,9 @@ use titanium::prelude::*;
 
 use crate::commands::{self, Command};
 use crate::document::Document;
+use crate::editor::{AssetEditor, EditorEvent};
 use crate::explorer::Explorer;
+use crate::guard::GuardedSpawn as _;
 use crate::tabs::Tabs;
 
 /// Where finding and loading the install stands.
@@ -27,23 +28,15 @@ pub enum Install {
 struct Loaded {
     gdts: Vec<GdtLoad>,
     schemas: Vec<Arc<AssetSchema>>,
+    // ── Asset editor: each type's deffile for per-asset runs, and the install root file fields resolve under ──
+    runtime: Arc<ap_gdf::GdfRuntime>,
+    root: std::path::PathBuf,
+    shipped: Arc<ap_files::shipped::ShippedSet>,
     millis: u128,
 }
 
-/// A row of the editor: a category heading, or a property with its value as the asset holds it.
-#[derive(Clone)]
-enum Line {
-    Category(SharedString),
-    Property { label: SharedString, value: SharedString, set: bool },
-}
-
-/// The asset open in the editor card.
-struct Open {
-    name: SharedString,
-    kind: SharedString,
-    gdt: SharedString,
-    lines: Vec<Line>,
-}
+/// How long a status line stays (AP-SHELL-10).
+const NOTE_SECONDS: u64 = 6;
 
 pub struct Workbench {
     install: Install,
@@ -51,11 +44,17 @@ pub struct Workbench {
     enc: GdtEncoding,
     explorer: Entity<Explorer>,
     tree_scroll: UniformListScrollHandle,
-    props_scroll: UniformListScrollHandle,
     menu_bar: Entity<MenuBarState>,
     tabs: Tabs,
-    /// What each open tab shows, built when it's first opened.
-    opened: HashMap<RecordId, Open>,
+    // ── Asset editor ──
+    /// Each open tab's editor, made when it's first opened.
+    editors: HashMap<RecordId, Entity<AssetEditor>>,
+    /// The Inspector column (Ctrl+Shift+B).
+    inspector: bool,
+    /// The status line's news, cleared after a few seconds; the install summary shows otherwise.
+    note: Option<SharedString>,
+    _note_clear: Option<Task<()>>,
+    _editor_events: HashMap<RecordId, Subscription>,
     focus: titanium::actions::FocusHandle,
     _load: Option<Task<()>>,
 }
@@ -70,10 +69,13 @@ impl Workbench {
             enc,
             explorer,
             tree_scroll: UniformListScrollHandle::new(),
-            props_scroll: UniformListScrollHandle::new(),
             menu_bar: MenuBarState::new(cx),
             tabs: Tabs::default(),
-            opened: HashMap::new(),
+            editors: HashMap::new(),
+            inspector: true,
+            note: None,
+            _note_clear: None,
+            _editor_events: HashMap::new(),
             focus: cx.focus_handle(),
             _load: None,
         };
@@ -84,8 +86,8 @@ impl Workbench {
     /// Finds the install, indexes every GDT it lists and interprets its deffiles, off the UI thread.
     fn load(&mut self, cx: &mut Context<Self>) {
         let enc = self.enc;
-        let task = cx.background_spawn(async move {
-            let started = Instant::now();
+        let task = cx.guarded_spawn(move || -> Option<Loaded> {
+            let started = crate::clock::now();
             let inputs = ap_files::DetectInputs::from_system();
             let probe: Arc<dyn ap_files::Probe> = Arc::new(ap_files::FsProbe);
             let env = ap_files::GameEnvironment::detect(&inputs, None, &probe);
@@ -96,10 +98,13 @@ impl Workbench {
             let deffiles = ap_files::sources::DeffileDir(root.join("deffiles"));
             let loaded = ap_gdf::load_all(&deffiles, None, &mut |_| {});
             let schemas = loaded.schemas.iter().map(|(_, s)| s.clone()).collect();
-            Some(Loaded { gdts, schemas, millis: started.elapsed().as_millis() })
+            let runtime = Arc::new(ap_gdf::GdfRuntime::new(None));
+            loaded.register_all(&runtime);
+            let shipped = Arc::new(ap_files::shipped::ShippedSet::from_lists(&root));
+            Some(Loaded { gdts, schemas, runtime, root, shipped, millis: u128::from(crate::clock::now().since(started)) })
         });
         self._load = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let result = task.await.flatten();
             this.update(cx, |this, cx| this.apply_load(result, cx)).ok();
         }));
     }
@@ -120,58 +125,120 @@ impl Workbench {
         let gdts = store.gdts().count();
         let assets = store.records().count();
         self.install = Install::Ready { gdts, assets, types, millis: loaded.millis };
-        let document = cx.new(|_| Document::new(store));
+        let document = cx.new(|_| {
+            let mut document = Document::new(store);
+            document.runtime = loaded.runtime;
+            document.root = Some(loaded.root);
+            document.shipped = loaded.shipped;
+            document
+        });
+        // Every view follows the document: the tabs' change dots, the Explorer's marks.
+        let explorer = self.explorer.clone();
+        cx.observe(&document, move |_, _, cx| {
+            explorer.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach(); // detach: lives as long as the document, which lives as long as the window
         self.explorer.update(cx, |e, cx| e.set_document(document.clone(), cx));
         self.document = Some(document);
         cx.notify();
     }
 
-    fn open_asset(&mut self, id: RecordId, preview: bool, cx: &mut Context<Self>) {
+    fn open_asset(&mut self, id: RecordId, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.open(id, preview);
-        if !self.opened.contains_key(&id) {
-            self.build_open(id, cx);
-        }
+        self.ensure_editor(id, window, cx);
         self.forget_closed();
         cx.notify();
     }
 
-    /// Drops what closed tabs showed.
+    /// Drops the editors of closed tabs.
     fn forget_closed(&mut self) {
         let open: Vec<RecordId> = self.tabs.open.iter().map(|t| t.id).collect();
-        self.opened.retain(|id, _| open.contains(id));
+        self.editors.retain(|id, _| open.contains(id));
+        self._editor_events.retain(|id, _| open.contains(id));
     }
 
-    fn build_open(&mut self, id: RecordId, cx: &mut Context<Self>) {
-        let Some(document) = self.document.clone() else { return };
-        let store = &document.read(cx).store;
-        let rec = store.record(id);
-        let gdt = store.gdts().find(|(g, _)| *g == rec.gdt()).map(|(_, g)| g.name().to_string()).unwrap_or_default();
-        let values = store.values(id);
-        let mut lines = Vec::new();
-        match store.schema(rec.type_name()) {
-            Some(schema) => {
-                let mut category = None;
-                for def in schema.properties.iter().filter(|d| d.default_visible || values.get(&d.key).is_some()) {
-                    if category.as_deref() != Some(def.category.as_str()) {
-                        category = Some(def.category.clone());
-                        lines.push(Line::Category(def.category.clone().into()));
-                    }
-                    let own = values.get(&def.key);
-                    let value = own.cloned().unwrap_or_else(|| def.default.clone());
-                    lines.push(Line::Property { label: def.label.clone().into(), value: value.into(), set: own.is_some() });
-                }
-            }
-            None => lines.extend(values.iter().map(|(k, v)| Line::Property {
-                label: k.to_string().into(),
-                value: v.to_string().into(),
-                set: true,
-            })),
+    // ── Asset editor: one per open tab, its events, the status line ──────────────────────────────────────────────
+
+    fn ensure_editor(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editors.contains_key(&id) {
+            return;
         }
-        self.opened.insert(id, Open { name: rec.name().to_string().into(), kind: rec.type_name().to_string().into(), gdt: gdt.into(), lines });
+        let Some(document) = self.document.clone() else { return };
+        let inspector = self.inspector;
+        let editor = cx.new(|cx| AssetEditor::new(document, id, inspector, window, cx));
+        let events = cx.subscribe_in(&editor, window, |this: &mut Self, _, event: &EditorEvent, window, cx| match event {
+            EditorEvent::Edited => {
+                this.tabs.pin_active();
+                cx.notify();
+            }
+            EditorEvent::Status(text) => this.set_note(text.clone(), cx),
+            EditorEvent::Open(id) => this.open_asset(*id, true, window, cx),
+            EditorEvent::Run(command) => this.run(*command, window, cx),
+        });
+        self.editors.insert(id, editor);
+        self._editor_events.insert(id, events);
     }
+
+    fn active_editor(&self) -> Option<Entity<AssetEditor>> {
+        self.tabs.active_id().and_then(|id| self.editors.get(&id)).cloned()
+    }
+
+    /// A line for the status bar that clears itself after a few seconds (AP-SHELL-10).
+    fn set_note(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.note = Some(text);
+        self._note_clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(NOTE_SECONDS)).await;
+            this.update(cx, |this, cx| {
+                this.note = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// The editor's commands go to the active tab's editor; Ctrl+Shift+B shows or hides the Inspector in every tab.
+    fn run_in_editor(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if command == Command::ToggleInspector {
+            self.inspector = !self.inspector;
+            let shown = self.inspector;
+            for editor in self.editors.values() {
+                editor.update(cx, |e, cx| e.set_inspector(shown, cx));
+            }
+            return true;
+        }
+        let editor_command = matches!(
+            command,
+            Command::Undo
+                | Command::Redo
+                | Command::FilterProperties
+                | Command::ShowAllProperties
+                | Command::ShowSetProperties
+                | Command::ShowChangedProperties
+                | Command::ShowProblemProperties
+                | Command::ShowOverrides
+                | Command::AddProperty
+                | Command::UndoAllChanges
+                | Command::GoToParent
+                | Command::CopyName
+        );
+        if !editor_command {
+            return false;
+        }
+        if let Some(editor) = self.active_editor() {
+            editor.update(cx, |e, cx| e.run(command, window, cx));
+        }
+        true
+    }
+    // ── end Asset editor ──
 
     /// Runs a command from a key, a menu or the palette.
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if self.run_in_editor(command, window, cx) {
+            cx.notify();
+            return;
+        }
         match command {
             Command::CloseTab => {
                 if let Some(i) = self.tabs.active {
@@ -192,10 +259,8 @@ impl Workbench {
                 };
                 let exists = |id: RecordId| live.contains(&id);
                 let landed = if command == Command::Back { self.tabs.back(exists) } else { self.tabs.forward(exists) };
-                if let Some(id) = landed
-                    && !self.opened.contains_key(&id)
-                {
-                    self.build_open(id, cx);
+                if let Some(id) = landed {
+                    self.ensure_editor(id, window, cx);
                 }
             }
             Command::ThemeGraphite => Theme::set(ThemeId::Graphite, cx),
@@ -360,49 +425,25 @@ impl Workbench {
                     first: "GDT files".into(),
                     rest: vec![],
                 })
-                .on_event(move |event, _, cx| {
+                .on_event(move |event, window, cx| {
                     if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
-                        bench.update(cx, |b, cx| b.open_asset(open.0, open.1, cx));
+                        bench.update(cx, |b, cx| b.open_asset(open.0, open.1, window, cx));
                     }
                 }),
             )
     }
 
+    /// The active tab's editor (editor/), or what to do first.
     fn render_editor(&self) -> AnyElement {
-        let Some(open) = self.tabs.active_id().and_then(|id| self.opened.get(&id)) else {
-            let (title, message) = match &self.install {
-                Install::Loading => ("Loading the install", "Indexing every GDT the BO3 tools list."),
-                Install::NotFound => ("Find your Black Ops III install", "Apex looked in TA_TOOLS_PATH and your Steam libraries."),
-                Install::Ready { .. } => ("Open an asset", "Pick one in the Explorer."),
-            };
-            return Card::new().grow().child(EmptyState::new("start", title).message(message)).into_any_element();
+        if let Some(editor) = self.active_editor() {
+            return vstack().grow().child(editor).into_any_element();
+        }
+        let (title, message) = match &self.install {
+            Install::Loading => ("Loading the install", "Indexing every GDT the BO3 tools list."),
+            Install::NotFound => ("Find your Black Ops III install", "Apex looked in TA_TOOLS_PATH and your Steam libraries."),
+            Install::Ready { .. } => ("Open an asset", "Pick one in the Explorer."),
         };
-        let lines = open.lines.clone();
-        let rows = VirtualList::new("properties", lines.len(), &self.props_scroll, move |range, _, _| {
-            range
-                .filter_map(|i| lines.get(i).cloned())
-                .map(|line| match line {
-                    Line::Category(name) => hstack().pad_x(Space::S4).pad_y(Space::S1).child(text(Text::BodyStrong, name)).into_any_element(),
-                    Line::Property { label, value, set } => hstack()
-                        .gap(Space::S3)
-                        .pad_x(Space::S6)
-                        .child(vstack().width(Width::FieldMedium).child(text(Text::Body, label)))
-                        .child(text(Text::Mono, value).fg(if set { Fg::Default } else { Fg::Subtle }))
-                        .into_any_element(),
-                })
-                .collect()
-        });
-        Card::new()
-            .grow()
-            .child(
-                vstack()
-                    .gap(Space::S1)
-                    .pad(Space::S5)
-                    .child(text(Text::Caption, format!("{}  /  {}", open.gdt, open.kind)).fg(Fg::Muted))
-                    .child(text(Text::Title, open.name.clone())),
-            )
-            .child(rows)
-            .into_any_element()
+        Card::new().grow().child(EmptyState::new("start", title).message(message)).into_any_element()
     }
 }
 
@@ -466,7 +507,7 @@ impl Render for Workbench {
                         .child(self.render_explorer(cx))
                         .child(vstack().grow().children(tabs).child(self.render_editor())),
                 )
-                .child(StatusBar::new().message(self.status())),
+                .child(StatusBar::new().message(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()))),
         )
     }
 }

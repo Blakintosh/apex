@@ -1,0 +1,549 @@
+//! The editor's form, pure (AP-EDT-10, -15, -16, -17, -18, -19, -20, -22): which properties an asset shows, in which
+//! sections, in which order; each property's state for this asset (its value, where the value comes from, whether it
+//! changed, its problem, the deffile's rules); and which lines the form lists for a view and a filter.
+//!
+//! The view (`editor::AssetEditor`) feeds it what the store and the deffile say and draws the lines it returns.
+
+use std::collections::{HashMap, HashSet};
+
+use ap_gdf::runtime::PropertyRule;
+use ap_gdf::{AssetSchema, PropertyDef, PropertyKind};
+use ap_gdt::edits::{eq_ignore_case, fold_key};
+use ap_model::key_grid::{self, KeyGrid};
+use ap_model::record::{KeyChange, Values};
+use ap_model::validate::format_range_bound;
+
+/// The view tabs above the form (AP-EDT-18).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum View {
+    #[default]
+    All,
+    Set,
+    Changed,
+    Problems,
+    Overrides,
+}
+
+impl View {
+    pub const ALL: [View; 5] = [View::All, View::Set, View::Changed, View::Problems, View::Overrides];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::All => "All",
+            View::Set => "Set",
+            View::Changed => "Changed",
+            View::Problems => "Problems",
+            View::Overrides => "Overrides",
+        }
+    }
+}
+
+/// The section a key the schema lacks goes in, and the one a type without a schema shows.
+pub const OTHER: &str = "Other";
+pub const PROPERTIES: &str = "Properties";
+
+/// A section of more properties than this is never shown as a matrix (AP-MTX-02).
+const MATRIX_MAX_ROWS: usize = 400;
+
+/// One property of the form, as the deffile's run for this asset laid it out.
+#[derive(Clone, Debug)]
+pub struct FormProp {
+    pub def: PropertyDef,
+    pub section: usize,
+    /// A key the asset holds that the schema doesn't define (shown as text in "Other").
+    pub extra: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub name: String,
+    pub props: Vec<usize>,
+    /// The grid its keys make, when they make one (AP-MTX-01).
+    pub grid: Option<KeyGrid>,
+}
+
+/// The properties and sections of one asset's form.
+#[derive(Clone, Debug, Default)]
+pub struct Form {
+    pub props: Vec<FormProp>,
+    pub sections: Vec<Section>,
+    by_key: HashMap<String, usize>,
+}
+
+impl Form {
+    /// The form for an asset of `schema` (already arranged for it) holding `own`. Properties are grouped by section in
+    /// the order sections first appear (as C#'s `GroupBy`); keys the schema lacks follow in "Other", sorted ignoring
+    /// case. Without a schema every key is a text row in "Properties".
+    pub fn build(schema: Option<&AssetSchema>, own: &Values) -> Form {
+        let mut form = Form::default();
+        let Some(schema) = schema else {
+            let mut keys: Vec<(&str, &String)> = own.iter().collect();
+            keys.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(a.0, b.0));
+            let defs = keys.into_iter().map(|(k, v)| {
+                extra_def(k, v, PROPERTIES, "Raw GDT property (no schema registered for this asset type).")
+            });
+            form.push_section(PROPERTIES, defs.collect(), true);
+            return form;
+        };
+        let mut order: Vec<String> = Vec::new();
+        let mut groups: HashMap<String, Vec<PropertyDef>> = HashMap::new();
+        for def in &schema.properties {
+            let mut def = def.clone();
+            if def.label.is_empty() {
+                def.label = prettify(&def.key);
+            }
+            if !groups.contains_key(&def.category) {
+                order.push(def.category.clone());
+            }
+            groups.entry(def.category.clone()).or_default().push(def);
+        }
+        for name in order {
+            let defs = groups.remove(&name).unwrap_or_default();
+            form.push_section(&name, defs, false);
+        }
+        let mut extras: Vec<(&str, &String)> = own.iter().filter(|(k, _)| schema.find(k).is_none()).collect();
+        extras.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(a.0, b.0));
+        if !extras.is_empty() {
+            let defs = extras
+                .into_iter()
+                .map(|(k, v)| {
+                    extra_def(k, v, OTHER, "Asset property present in the GDT but not defined by this type's schema.")
+                })
+                .collect();
+            form.push_section(OTHER, defs, true);
+        }
+        form
+    }
+
+    fn push_section(&mut self, name: &str, defs: Vec<PropertyDef>, extra: bool) {
+        let section = self.sections.len();
+        let grid = (!extra && defs.len() <= MATRIX_MAX_ROWS).then(|| key_grid::detect(name, &defs)).flatten();
+        let mut props = Vec::with_capacity(defs.len());
+        for def in defs {
+            let i = self.props.len();
+            self.by_key.entry(fold_key(&def.key).into_owned()).or_insert(i);
+            self.props.push(FormProp { def, section, extra });
+            props.push(i);
+        }
+        self.sections.push(Section { name: name.to_owned(), props, grid });
+    }
+
+    /// The property with `key`, ignoring case.
+    pub fn find(&self, key: &str) -> Option<usize> {
+        self.by_key.get(fold_key(key).as_ref()).copied()
+    }
+}
+
+fn extra_def(key: &str, value: &str, section: &str, description: &str) -> PropertyDef {
+    let mut def = PropertyDef::new(key, &prettify(key), section, PropertyKind::Text, description);
+    // The value at open stands in for a default, so "changed" still means this session's edits.
+    def.default = value.to_owned();
+    def
+}
+
+/// A key as a label (AP-EDT-11): first letter upper, a space before each capital that follows a non-capital and before
+/// each run of digits, `_` as a space (`fooBarBaz2` → "Foo Bar Baz 2").
+pub fn prettify(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 4);
+    let mut prev: Option<char> = None;
+    for c in key.chars() {
+        let c = if c == '_' { ' ' } else { c };
+        match prev {
+            None => out.extend(c.to_uppercase()),
+            Some(p) => {
+                let gap = (c.is_uppercase() && !p.is_uppercase() && p != ' ')
+                    || (c.is_ascii_digit() && !p.is_ascii_digit() && p != ' ');
+                if gap {
+                    out.push(' ');
+                }
+                out.push(c);
+            }
+        }
+        prev = Some(c);
+    }
+    out
+}
+
+/// One property's state for the asset now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PropState {
+    /// What the field shows: the asset's own value, else the one it inherits, else the default.
+    pub value: String,
+    /// The asset holds the key itself.
+    pub own: bool,
+    /// What the parent chain gives the key (`None`: no parent value).
+    pub parent: Option<String>,
+    /// Changed this session: what it showed before (the struck-through value, "Undo change (was X)").
+    pub was: Option<String>,
+    pub problem: Option<String>,
+    /// The deffile hides it for this asset's values: never shown, counts no problem.
+    pub hidden: bool,
+    /// The deffile shows it but won't let it be edited.
+    pub disabled: bool,
+    /// A choice's options for this asset, and their labels, when the deffile gives its own.
+    pub options: Option<Vec<String>>,
+    pub labels: Option<Vec<String>>,
+}
+
+impl PropState {
+    /// The asset (or its parent) holds a non-empty value: the Set view lists it (AP-EDT-19).
+    pub fn held(&self, own_value: Option<&str>) -> bool {
+        own_value.is_some_and(|v| !v.is_empty()) || self.parent.as_deref().is_some_and(|v| !v.is_empty())
+    }
+
+    /// The value differs from the parent's (AP-PROP-40).
+    pub fn overrides(&self) -> bool {
+        self.parent.as_deref().is_some_and(|p| !ap_model::record::values_equal(&self.value, p))
+    }
+
+    /// The value just follows the parent chain: drawn quietly.
+    pub fn inherited(&self) -> bool {
+        self.parent.is_some() && !self.overrides()
+    }
+}
+
+/// What a state is computed from, besides the property.
+pub struct StateInputs<'a> {
+    pub own: Option<&'a str>,
+    pub parent: Option<&'a str>,
+    pub change: Option<&'a KeyChange>,
+    /// What the field showed before an edit that removed or added the key (the unowned value at the baseline).
+    pub unowned: &'a str,
+    pub rule: Option<&'a PropertyRule>,
+}
+
+/// The validator as the form calls it: a property, its value and the options offered → its problem.
+pub type Check<'a> = dyn Fn(&PropertyDef, &str, Option<&[String]>) -> Option<String> + 'a;
+
+/// `prop`'s state from `inputs`.
+pub fn state_of(prop: &FormProp, inputs: &StateInputs<'_>, check: &Check<'_>) -> PropState {
+    let def = &prop.def;
+    let value = inputs.own.or(inputs.parent).unwrap_or(def.default.as_str()).to_owned();
+    let hidden = match inputs.rule {
+        Some(r) => !r.visible,
+        None => !def.default_visible && inputs.own.is_none() && !prop.extra,
+    };
+    let (options, labels) = match inputs.rule {
+        Some(r) if def.kind == PropertyKind::Choice && r.choices.is_some() => {
+            (r.choices.clone(), r.choice_labels.clone())
+        }
+        _ => (None, None),
+    };
+    let problem = if hidden { None } else { check(def, &value, options.as_deref()) };
+    let was = inputs.change.map(|c| c.was.clone().unwrap_or_else(|| inputs.unowned.to_owned()));
+    PropState {
+        value,
+        own: inputs.own.is_some(),
+        parent: inputs.parent.map(str::to_owned),
+        was,
+        problem,
+        hidden,
+        disabled: inputs.rule.is_some_and(|r| !r.enabled),
+        options,
+        labels,
+    }
+}
+
+/// A choice's options as the dropdown lists them (AP-PROP-49): the deffile's for this asset (else the schema's), the
+/// current value appended when it's missing, or replacing an option it matches only by case. Returns the options
+/// (value, label) and the current one's index.
+pub fn choice_options(def: &PropertyDef, state: &PropState) -> (Vec<(String, String)>, Option<usize>) {
+    let values = state.options.as_ref().unwrap_or(&def.choices);
+    let labels = state.options.as_ref().map_or(def.choice_labels.as_ref(), |_| state.labels.as_ref());
+    let mut out: Vec<(String, String)> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (v.clone(), labels.and_then(|l| l.get(i)).cloned().unwrap_or_else(|| v.clone())))
+        .collect();
+    let current = &state.value;
+    if current.is_empty() {
+        return (out, None);
+    }
+    if let Some(i) = out.iter().position(|(v, _)| v == current) {
+        return (out, Some(i));
+    }
+    if let Some(i) = out.iter().position(|(v, _)| eq_ignore_case(v, current)) {
+        let label = if out[i].1 == out[i].0 { current.clone() } else { out[i].1.clone() };
+        out[i] = (current.clone(), label);
+        return (out, Some(i));
+    }
+    let shown =
+        if labels.is_some() && !def.extension.is_empty() { format!("custom: {current}") } else { current.clone() };
+    out.push((current.clone(), shown));
+    let last = out.len() - 1;
+    (out, Some(last))
+}
+
+/// Whether a property shows in `view` with `query` (lower case) typed in the filter (AP-EDT-18..20). `revealed`
+/// keeps a row brought into the Set view by hand.
+pub fn passes(
+    prop: &FormProp,
+    st: &PropState,
+    own_value: Option<&str>,
+    view: View,
+    query: &str,
+    revealed: bool,
+) -> bool {
+    if st.hidden {
+        return false;
+    }
+    let in_view = match view {
+        View::All => true,
+        View::Set => st.held(own_value) || revealed,
+        View::Changed => st.was.is_some(),
+        View::Problems => st.problem.is_some(),
+        View::Overrides => st.overrides(),
+    };
+    in_view && matches(prop, st, query)
+}
+
+/// The filter matches the label, the key or the raw value, ignoring case; a vector component also by its part name.
+pub fn matches(prop: &FormProp, st: &PropState, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let has = |s: &str| s.to_lowercase().contains(query);
+    has(&prop.def.label) || has(&prop.def.key) || has(&st.value) || prop.def.vector_part.as_deref().is_some_and(has)
+}
+
+/// One line of the form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    Section(usize),
+    /// A sub-section's title, before its first row (AP-EDT-15).
+    Subgroup(String),
+    Prop(usize),
+    /// A vector's components on one row (AP-EDT-16).
+    Vector(Vec<usize>),
+    /// A section's grid of keys (AP-MTX-03), before its other rows.
+    Matrix(usize),
+}
+
+/// What decides which lines show.
+pub struct Filter<'a> {
+    pub view: View,
+    /// Lower case, trimmed.
+    pub query: &'a str,
+    pub revealed: &'a HashSet<usize>,
+    /// Rows that stay whatever the filter says (the row just edited, AP-EDT-21).
+    pub sticky: &'a HashSet<usize>,
+    /// Sections shown as a list although they have a grid.
+    pub as_list: &'a HashSet<usize>,
+}
+
+/// The form's lines for `filter`: each section with a row to show, its heading, sub-section titles and rows, vectors
+/// on one row, and its matrix in the All and Set views with no filter.
+pub fn lines(
+    form: &Form,
+    states: &[PropState],
+    own: &dyn Fn(usize) -> Option<String>,
+    filter: &Filter<'_>,
+) -> Vec<Line> {
+    let shows = |i: usize| {
+        filter.sticky.contains(&i)
+            || passes(
+                &form.props[i],
+                &states[i],
+                own(i).as_deref(),
+                filter.view,
+                filter.query,
+                filter.revealed.contains(&i),
+            )
+    };
+    let matrix_view = matches!(filter.view, View::All | View::Set) && filter.query.is_empty();
+    let mut out = Vec::new();
+    for (s, section) in form.sections.iter().enumerate() {
+        let grid = section.grid.as_ref().filter(|_| matrix_view && !filter.as_list.contains(&s));
+        let in_grid: HashSet<usize> = grid
+            .map(|g| section.props.iter().copied().filter(|&i| grid_has(g, &form.props[i].def.key)).collect())
+            .unwrap_or_default();
+        let mut body = Vec::new();
+        if grid.is_some() && section.props.iter().any(|&i| in_grid.contains(&i) && !states[i].hidden) {
+            body.push(Line::Matrix(s));
+        }
+        let mut subgroup = "";
+        let mut k = 0;
+        while k < section.props.len() {
+            let i = section.props[k];
+            let def = &form.props[i].def;
+            let run_end = vector_run(form, section, k);
+            let run: Vec<usize> = section.props[k..run_end].to_vec();
+            k = run_end;
+            if run.iter().all(|i| in_grid.contains(i)) || !run.iter().any(|&i| shows(i)) {
+                continue;
+            }
+            if def.subgroup != subgroup {
+                subgroup = &def.subgroup;
+                if !subgroup.is_empty() {
+                    body.push(Line::Subgroup(subgroup.to_owned()));
+                }
+            }
+            body.push(if run.len() > 1 {
+                Line::Vector(run.into_iter().filter(|&i| !states[i].hidden).collect())
+            } else {
+                Line::Prop(i)
+            });
+        }
+        if !body.is_empty() {
+            out.push(Line::Section(s));
+            out.extend(body);
+        }
+    }
+    out
+}
+
+/// Where the vector starting at `k` in `section` ends: consecutive number rows naming the same vector (one row when
+/// `k` isn't a vector component).
+fn vector_run(form: &Form, section: &Section, k: usize) -> usize {
+    let first = &form.props[section.props[k]].def;
+    let Some(key) = first.vector_key.as_deref().filter(|_| first.kind == PropertyKind::Number) else { return k + 1 };
+    let mut end = k + 1;
+    while end < section.props.len() {
+        let d = &form.props[section.props[end]].def;
+        if d.kind != PropertyKind::Number || d.vector_key.as_deref() != Some(key) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+fn grid_has(grid: &KeyGrid, key: &str) -> bool {
+    (0..grid.rows.len())
+        .any(|r| (0..grid.columns.len()).any(|c| grid.key(r, c).is_some_and(|k| eq_ignore_case(k, key))))
+}
+
+/// The view tabs' counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub all: usize,
+    pub set: usize,
+    pub changed: usize,
+    pub problems: usize,
+    pub overrides: usize,
+}
+
+impl Counts {
+    pub fn of(view: View, counts: &Counts) -> usize {
+        match view {
+            View::All => counts.all,
+            View::Set => counts.set,
+            View::Changed => counts.changed,
+            View::Problems => counts.problems,
+            View::Overrides => counts.overrides,
+        }
+    }
+}
+
+pub fn counts(states: &[PropState], own: &dyn Fn(usize) -> Option<String>) -> Counts {
+    let mut c = Counts::default();
+    for (i, st) in states.iter().enumerate() {
+        if st.was.is_some() {
+            c.changed += 1;
+        }
+        if st.hidden {
+            continue;
+        }
+        c.all += 1;
+        c.set += usize::from(st.held(own(i).as_deref()));
+        c.problems += usize::from(st.problem.is_some());
+        c.overrides += usize::from(st.overrides());
+    }
+    c
+}
+
+/// What the form says when it lists nothing (AP-EDT-22). `hidden_matches`: properties the deffile hides that the
+/// filter would otherwise show.
+pub fn empty_text(view: View, query: &str, hidden_matches: usize) -> String {
+    let note = match hidden_matches {
+        0 => String::new(),
+        1 => " 1 hidden property matches: this type's deffile hides it for the asset's current values.".to_owned(),
+        n => format!(
+            " {} hidden properties match: this type's deffile hides them for the asset's current values.",
+            ap_model::query::group_thousands(n)
+        ),
+    };
+    if !query.is_empty() {
+        return format!("No properties match the filter.{note}");
+    }
+    match view {
+        View::Changed => "Nothing changed on this asset yet in this session.".to_owned(),
+        View::Problems => "No validation problems on this asset.".to_owned(),
+        View::Overrides => "This asset overrides nothing: every value comes from its parent.".to_owned(),
+        View::Set => "Nothing is set on this asset yet. Add a property, or switch to All.".to_owned(),
+        View::All => format!("This type's deffile shows no properties for this asset.{note}"),
+    }
+}
+
+/// The Add property list (AP-PROP-30): rows not held, revealed or hidden, in form order, each with where it sits
+/// ("LODs · LOD 1"), matching `query` (lower case).
+pub fn unset_rows(
+    form: &Form,
+    states: &[PropState],
+    own: &dyn Fn(usize) -> Option<String>,
+    revealed: &HashSet<usize>,
+    query: &str,
+) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for section in &form.sections {
+        for &i in &section.props {
+            let st = &states[i];
+            if st.held(own(i).as_deref()) || revealed.contains(&i) || st.hidden || !matches(&form.props[i], st, query) {
+                continue;
+            }
+            let sub = &form.props[i].def.subgroup;
+            let place = if sub.is_empty() { section.name.clone() } else { format!("{} · {sub}", section.name) };
+            out.push((i, place));
+        }
+    }
+    out
+}
+
+/// The Add property list's empty text.
+pub fn unset_empty_text(query: &str) -> &'static str {
+    if query.is_empty() { "Every property already has a value." } else { "No property without a value matches." }
+}
+
+/// A range bound as the Inspector shows it: `#,0.###` at 1,000 and above, else `0.###` (AP-EDT-26).
+pub fn range_bound(n: f64) -> String {
+    let text = format_range_bound(n);
+    if n.abs() < 1000. {
+        return text;
+    }
+    let (sign, rest) = text.strip_prefix('-').map_or(("", text.as_str()), |r| ("-", r));
+    let (int, frac) = rest.split_once('.').map_or((rest, None), |(i, f)| (i, Some(f)));
+    let mut grouped = String::new();
+    for (k, c) in int.chars().enumerate() {
+        if k > 0 && (int.len() - k).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    match frac {
+        Some(f) => format!("{sign}{grouped}.{f}"),
+        None => format!("{sign}{grouped}"),
+    }
+}
+
+/// "Allowed {min} to {max}." for a ranged number.
+pub fn range_text(def: &PropertyDef) -> Option<String> {
+    def.has_range().then(|| format!("Allowed {} to {}.", range_bound(def.min), range_bound(def.max)))
+}
+
+/// What the status line says after Ctrl+Z or Ctrl+Y (AP-UNDO-06): one value by its label ("Undid Damage: 50"; no
+/// value reads as the default, empty as "(empty)"), several as a count.
+pub fn history_text(undone: bool, changes: &[(String, Option<String>, String)], asset: &str) -> String {
+    let verb = if undone { "Undid" } else { "Redid" };
+    match changes {
+        [(label, value, default)] => {
+            let shown = value.clone().unwrap_or_else(|| default.clone());
+            let shown = if shown.is_empty() { "(empty)".to_owned() } else { shown };
+            format!("{verb} {label}: {shown}")
+        }
+        many => format!("{verb} {} values on {asset}", many.len()),
+    }
+}
+
+#[cfg(test)]
+#[path = "form_tests.rs"]
+mod tests;

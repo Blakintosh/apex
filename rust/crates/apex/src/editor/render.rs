@@ -1,0 +1,500 @@
+//! Drawing the editor: the header (AP-EDT-08, -41), the view tabs and filter (AP-EDT-18, -20), the section rail
+//! (AP-EDT-23), the form's lines (AP-EDT-15..17, AP-PROP-29, -40..42) and the key matrix (AP-MTX).
+
+use ap_gdf::PropertyKind;
+use titanium::actions::{Focusable as _, InputEscape, InputMoveDown};
+use titanium::prelude::*;
+
+use super::form::{self, Counts, Line, View};
+use super::widgets::{DISABLED, Widget};
+use super::{AssetEditor, EditorEvent};
+use crate::commands::{self, Command};
+
+impl AssetEditor {
+    fn header_element(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let h = &self.header;
+        let this = cx.entity();
+        let run = move |c: Command| {
+            let this = this.clone();
+            commands::item(c, move |c, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(c))))
+        };
+        let more = vec![
+            run(Command::Rename),
+            run(Command::Duplicate),
+            run(Command::DuplicateTo),
+            run(Command::MoveTo),
+            run(Command::Derive),
+            run(Command::Underive),
+            run(Command::ChangeWeaponClass),
+            MenuEntry::Separator,
+            run(Command::GoToParent),
+            run(Command::CopyName),
+            run(Command::Pin),
+            run(Command::Reveal),
+            MenuEntry::Separator,
+            run(Command::UndoAllChanges),
+            run(Command::RestorePrevious),
+            run(Command::Delete),
+        ];
+        let this = cx.entity();
+        let compare = Button::new("compare", "Compare")
+            .size(ControlSize::Compact)
+            .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::Compare))));
+        let crumb = text(Text::Caption, format!("{}  /  {}", h.gdt, h.kind))
+            .fg(Fg::Muted)
+            .tooltip(format!("{} in {}", h.kind, h.gdt));
+        vstack()
+            .gap(Space::S1)
+            .pad_x(Space::S5)
+            .pad_y(Space::S3)
+            .child(crumb)
+            .child(
+                hstack()
+                    .gap(Space::S2)
+                    .align(Align::Center)
+                    .child(text(Text::Title, h.name.clone()).truncate().tooltip(h.name.clone()))
+                    .child(spacer())
+                    .child(compare)
+                    .child(MenuButton::new("more", "More actions", more).icon(Icon::More)),
+            )
+            .child(self.based_on(cx))
+    }
+
+    /// "Based on {parent} · N overrides", "No parent", or the parent with ", which isn't in any loaded GDT".
+    fn based_on(&self, cx: &mut Context<Self>) -> AnyElement {
+        let h = &self.header;
+        let Some(parent) = h.parent.clone() else {
+            return text(Text::Body, "No parent").fg(Fg::Subtle).into_any_element();
+        };
+        let mut line = hstack().gap(Space::S1).align(Align::Center).child(text(Text::Body, "Based on").fg(Fg::Muted));
+        if h.parent_missing {
+            line = line
+                .child(text(Text::Mono, parent))
+                .child(text(Text::Body, ", which isn't in any loaded GDT").intent(Intent::Danger));
+        } else {
+            let this = cx.entity();
+            line = line.child(
+                Button::new("parent", parent.clone())
+                    .kind(ButtonKind::Link)
+                    .size(ControlSize::Compact)
+                    .tooltip(format!("Open {parent}"))
+                    .on_click(move |_, _, cx| this.update(cx, |e, cx| e.open_parent(cx))),
+            );
+        }
+        let n = self.counts.overrides;
+        line.child(text(Text::Body, "·").fg(Fg::Subtle))
+            .child(text(Text::Body, format!("{n} {}", if n == 1 { "override" } else { "overrides" })).fg(Fg::Muted))
+            .into_any_element()
+    }
+
+    /// The view tabs with their counts, the filter, and Add property in the Set view.
+    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let views: Vec<View> =
+            View::ALL.into_iter().filter(|v| *v != View::Overrides || self.header.parent.is_some()).collect();
+        let labels = views
+            .iter()
+            .map(|v| SharedString::from(format!("{}  {}", v.name(), Counts::of(*v, &self.counts))))
+            .collect();
+        let selected = views.iter().position(|v| *v == self.view).unwrap_or(0);
+        let this = cx.entity();
+        let tabs = Segmented::new("views", "Show", labels, selected).compact().on_pick(move |i, _, cx| {
+            if let Some(view) = views.get(i).copied() {
+                this.update(cx, |e, cx| e.set_view(view, cx));
+            }
+        });
+        let add = (self.view == View::Set).then(|| {
+            let this = cx.entity();
+            Button::new("add-property", "Add property")
+                .icon(Icon::Plus)
+                .size(ControlSize::Compact)
+                .kind(ButtonKind::Ghost)
+                .on_click(move |_, window, cx| super::picker::open(this.clone(), window, cx))
+        });
+        hstack()
+            .gap(Space::S2)
+            .pad_x(Space::S5)
+            .pad_y(Space::S2)
+            .align(Align::Center)
+            .child(tabs)
+            .children(add)
+            .child(spacer())
+            .child(SearchField::new(&self.filter).shortcut("Ctrl F").width(Width::FieldMedium))
+    }
+
+    /// The section rail: every section with rows for the asset now, marked where it has changes or problems; a
+    /// section the view or filter empties stays, quieter. Picking one scrolls its heading to the top.
+    fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::FieldShort).scroll("rail");
+        let shown: std::collections::HashSet<usize> =
+            self.lines.iter().filter_map(|l| if let Line::Section(s) = l { Some(*s) } else { None }).collect();
+        for (s, section) in self.form.sections.iter().enumerate() {
+            let visible = section.props.iter().any(|&i| !self.states[i].hidden);
+            if !visible {
+                continue;
+            }
+            let changes = section.props.iter().filter(|&&i| self.states[i].was.is_some()).count();
+            let problems =
+                section.props.iter().filter(|&&i| self.states[i].problem.is_some() && !self.states[i].hidden).count();
+            let this = cx.entity();
+            let mut row = ListRow::new(("section", s), section.name.clone())
+                .compact()
+                .on_click(move |_, cx| this.update(cx, |e, cx| e.go_to_section(s, cx)));
+            row = row.dimmed(!shown.contains(&s));
+            if changes > 0 {
+                row = row.trailing(Dot::new(
+                    ("changed", s),
+                    Intent::Caution,
+                    format!("{changes} {}", if changes == 1 { "change" } else { "changes" }),
+                ));
+            }
+            if problems > 0 {
+                row = row.trailing(Dot::new(
+                    ("problems", s),
+                    Intent::Danger,
+                    format!("{problems} {}", if problems == 1 { "problem" } else { "problems" }),
+                ));
+            }
+            rail = rail.child(row);
+        }
+        rail
+    }
+
+    fn go_to_section(&mut self, s: usize, cx: &mut Context<Self>) {
+        if let Some(line) = self.lines.iter().position(|l| *l == Line::Section(s)) {
+            self.list.scroll_to_top_of(line);
+            cx.notify();
+        }
+    }
+
+    /// Line `i` of the form.
+    pub(super) fn line_element(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match self.lines.get(i).cloned() {
+            Some(Line::Section(s)) => self.section_heading(s, cx),
+            Some(Line::Subgroup(title)) => hstack()
+                .pad_x(Space::S4)
+                .pad_y(Space::S1)
+                .child(text(Text::Caption, title).fg(Fg::Muted))
+                .into_any_element(),
+            Some(Line::Prop(p)) => self.prop_row(p, window, cx),
+            Some(Line::Vector(parts)) => self.vector_row(&parts, window, cx),
+            Some(Line::Matrix(s)) => self.matrix(s, window, cx),
+            None => hstack().into_any_element(),
+        }
+    }
+
+    fn section_heading(&self, s: usize, cx: &mut Context<Self>) -> AnyElement {
+        let section = &self.form.sections[s];
+        let toggle =
+            section.grid.as_ref().filter(|_| matches!(self.view, View::All | View::Set) && self.query.is_empty()).map(
+                |_| {
+                    let as_list = self.as_list.contains(&s);
+                    let this = cx.entity();
+                    Button::new(("matrix-toggle", s), if as_list { "Show as matrix" } else { "Show as list" })
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Compact)
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, |e, cx| {
+                                if !e.as_list.remove(&s) {
+                                    e.as_list.insert(s);
+                                }
+                                let before = std::mem::take(&mut e.lines);
+                                e.lines = e.compute_lines();
+                                e.splice_lines(&before);
+                                cx.notify();
+                            })
+                        })
+                },
+            );
+        hstack()
+            .pad_x(Space::S3)
+            .pad_y(Space::S2)
+            .align(Align::Center)
+            .child(text(Text::BodyStrong, section.name.clone()))
+            .child(spacer())
+            .children(toggle)
+            .into_any_element()
+    }
+
+    pub(super) fn label_column(&mut self, window: &Window) -> LabelColumn {
+        if let Some(c) = self.label_column {
+            return c;
+        }
+        let labels =
+            self.form.props.iter().zip(&self.states).filter(|(_, s)| !s.hidden).map(|(p, _)| p.def.label.as_str());
+        let column = LabelColumn::measure(labels, window);
+        self.label_column = Some(column);
+        column
+    }
+
+    /// One property's row: its editor, marks and actions.
+    pub(super) fn prop_row(&mut self, p: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.ensure_widget(p, window, cx);
+        let column = self.label_column(window);
+        let def = &self.form.props[p].def;
+        let st = &self.states[p];
+        let this = cx.entity();
+        let mut row = PropertyRow::new(("prop", p), def.label.clone(), column)
+            .tip(def.key.clone(), def.description.clone(), def.default.clone())
+            .problem(st.problem.clone())
+            .inherited(st.inherited() && !st.own)
+            .selected(self.selected == Some(p))
+            .on_select(move |_, cx| this.update(cx, |e, cx| e.select(p, cx)));
+        if st.disabled {
+            row = row.disabled(DISABLED);
+        }
+        if let Some(was) = &st.was {
+            let this = cx.entity();
+            row =
+                row.changed(was.clone()).on_undo(move |window, cx| this.update(cx, |e, cx| e.undo_row(p, window, cx)));
+        } else if st.overrides() {
+            let this = cx.entity();
+            row = row
+                .parent_value(st.parent.clone().unwrap_or_default())
+                .on_use_parent(move |window, cx| this.update(cx, |e, cx| e.use_parent(p, window, cx)));
+        }
+        let on = st.value == "1";
+        let disabled = st.disabled;
+        match self.widgets.get(&p) {
+            Some(Widget::Number(f)) => row.editor(f),
+            Some(Widget::Choice(f, _)) => row.editor(f),
+            Some(Widget::Ref(f)) => row.editor(f),
+            Some(Widget::Color(f)) => row.editor(f).no_strike(),
+            Some(Widget::Lines(f, _)) => row.editor(f).no_strike().tall(),
+            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono()),
+            Some(Widget::File(input)) => row.editor_element(self.file_field(p, input, cx)).no_strike(),
+            Some(Widget::Toggle) | None => {
+                let this = cx.entity();
+                let mut toggle = Checkbox::new(("toggle", p), if on { "On" } else { "Off" }, on).mono();
+                if disabled {
+                    toggle = toggle.disabled(DISABLED);
+                } else {
+                    toggle = toggle.on_toggle(move |checked, window, cx| {
+                        this.update(cx, |e, cx| {
+                            e.write(p, Some(if checked { "1" } else { "0" }.to_owned()), false, window, cx)
+                        });
+                    });
+                }
+                row.editor_element(toggle).no_strike()
+            }
+        }
+        .into_any_element()
+    }
+
+    /// A vector's components on one row (AP-PROP-73): a box per component, labelled X/Y/Z/W or the deffile's names.
+    fn vector_row(&mut self, parts: &[usize], window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        for &p in parts {
+            self.ensure_widget(p, window, cx);
+        }
+        let column = self.label_column(window);
+        let Some(&first) = parts.first() else { return hstack().into_any_element() };
+        let def = &self.form.props[first].def;
+        let title = def.vector_title.clone().unwrap_or_else(|| def.label.clone());
+        let mut boxes = hstack().gap(Space::S2).align(Align::Center);
+        let mut problems = Vec::new();
+        let mut was = Vec::new();
+        for &p in parts {
+            let d = &self.form.props[p].def;
+            let st = &self.states[p];
+            let part = d.vector_part.clone().unwrap_or_else(|| d.label.clone());
+            if let Some(problem) = &st.problem {
+                problems.push(format!("{part}: {problem}"));
+            }
+            if let Some(w) = &st.was {
+                was.push(format!("{part} {w}"));
+            }
+            if let Some(Widget::Number(f)) = self.widgets.get(&p) {
+                boxes = boxes.child(text(Text::Caption, part).fg(Fg::Subtle)).child(f.clone());
+            }
+        }
+        let keys: Vec<&str> = parts.iter().map(|&p| self.form.props[p].def.key.as_str()).collect();
+        let this = cx.entity();
+        let mut row = PropertyRow::new(("vector", first), title, column)
+            .tip(keys.join(", "), def.description.clone(), def.default.clone())
+            .problem((!problems.is_empty()).then(|| problems.join("\n")))
+            .inherited(parts.iter().all(|&p| self.states[p].inherited() && !self.states[p].own))
+            .selected(self.selected.is_some_and(|s| parts.contains(&s)))
+            .on_select(move |_, cx| this.update(cx, |e, cx| e.select(first, cx)))
+            .editor_element(boxes);
+        if !was.is_empty() {
+            let (this, parts) = (cx.entity(), parts.to_vec());
+            row = row.changed(was.join(" · ")).on_undo(move |window, cx| {
+                this.update(cx, |e, cx| {
+                    for &p in &parts {
+                        if e.states[p].was.is_some() {
+                            e.undo_row(p, window, cx);
+                        }
+                    }
+                })
+            });
+        } else if parts.iter().any(|&p| self.states[p].overrides()) {
+            let (this, parts) = (cx.entity(), parts.to_vec());
+            row = row.on_use_parent(move |window, cx| {
+                this.update(cx, |e, cx| {
+                    for &p in &parts {
+                        if e.states[p].overrides() {
+                            e.use_parent(p, window, cx);
+                        }
+                    }
+                })
+            });
+        }
+        row.into_any_element()
+    }
+
+    /// A section's keys as a grid (AP-MTX-05..13), with the selected square's property under it.
+    fn matrix(&mut self, s: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(grid) = self.form.sections[s].grid.clone() else { return hstack().into_any_element() };
+        let props: Vec<Option<usize>> = (0..grid.rows.len())
+            .flat_map(|r| (0..grid.columns.len()).map(move |c| (r, c)))
+            .map(|(r, c)| grid.key(r, c).and_then(|k| self.form.find(k)))
+            .collect();
+        let cell = |p: Option<usize>| -> MatrixCell {
+            let Some(p) = p else {
+                return MatrixCell {
+                    tip: "No such property".into(),
+                    state: MatrixCellState::None,
+                    ..Default::default()
+                };
+            };
+            let st = &self.states[p];
+            let def = &self.form.props[p].def;
+            if st.hidden {
+                return MatrixCell {
+                    tip: "Hidden for this asset".into(),
+                    state: MatrixCellState::None,
+                    ..Default::default()
+                };
+            }
+            let shown = match def.kind {
+                PropertyKind::Toggle => if st.value == "1" { "On" } else { "Off" }.to_owned(),
+                PropertyKind::Choice => def.choice_label(&st.value),
+                _ => st.value.rsplit(['\\', '/']).next().unwrap_or_default().to_owned(),
+            };
+            let state = if st.problem.is_some() {
+                MatrixCellState::Problem
+            } else if st.was.is_some() {
+                MatrixCellState::Changed
+            } else {
+                MatrixCellState::Value
+            };
+            MatrixCell { text: shown.into(), tip: format!("{}\n{}", def.key, st.value).into(), state }
+        };
+        let cells: Vec<MatrixCell> = props.iter().map(|p| cell(*p)).collect();
+        let columns = grid.columns.len();
+        let at = *self.matrix_at.entry(s).or_insert_with(|| {
+            let first_valued = cells.iter().position(|c| c.state != MatrixCellState::None && !c.text.is_empty());
+            let first =
+                first_valued.or_else(|| cells.iter().position(|c| c.state != MatrixCellState::None)).unwrap_or(0);
+            (first / columns.max(1), first % columns.max(1))
+        });
+        let selected = props.get(at.0 * columns + at.1).copied().flatten();
+        let this = cx.entity();
+        let clear_target = selected;
+        let matrix = KeyMatrix::new(
+            ("matrix", s),
+            self.form.sections[s].name.clone(),
+            grid.rows.iter().map(|r| SharedString::from(r.clone())).collect(),
+            grid.columns.iter().map(|c| SharedString::from(c.clone())).collect(),
+            cells,
+        )
+        .selected(Some(at))
+        .on_select({
+            let this = this.clone();
+            move |r, c, _, cx| {
+                this.update(cx, |e, cx| {
+                    e.matrix_at.insert(s, (r, c));
+                    cx.notify();
+                })
+            }
+        })
+        .on_clear({
+            let this = this.clone();
+            move |window, cx| {
+                if let Some(p) = clear_target {
+                    this.update(cx, |e, cx| e.write(p, Some(String::new()), false, window, cx));
+                }
+            }
+        })
+        .on_edit(move |window, cx| {
+            if let Some(p) = selected {
+                this.update(cx, |e, cx| e.focus_widget(p, window, cx));
+            }
+        });
+        let bar = match selected {
+            Some(p) if !self.states[p].hidden => {
+                let label = format!("{} · {}", grid.rows[at.0], grid.columns[at.1]);
+                let row = self.prop_row(p, window, cx);
+                vstack().child(text(Text::Caption, label).fg(Fg::Muted)).child(row).into_any_element()
+            }
+            _ => text(Text::Body, "The deffile has no property for this square").fg(Fg::Subtle).into_any_element(),
+        };
+        vstack().gap(Space::S2).pad_x(Space::S3).pad_y(Space::S2).child(matrix).child(bar).into_any_element()
+    }
+
+    fn form_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity();
+        let hidden_matches = if self.query.is_empty() {
+            0
+        } else {
+            self.form
+                .props
+                .iter()
+                .zip(&self.states)
+                .filter(|(p, s)| s.hidden && p.def.extension.is_empty() && form::matches(p, s, &self.query))
+                .count()
+        };
+        FlowList::new("form", "Properties", &self.list, move |i, window, cx| {
+            this.update(cx, |e, cx| e.line_element(i, window, cx))
+        })
+        .empty(form::empty_text(self.view, &self.query, hidden_matches))
+        .into_any_element()
+    }
+}
+
+impl Render for AssetEditor {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let header = self.header_element(cx);
+        let toolbar = self.toolbar(cx);
+        let rail = self.rail(cx);
+        let form = self.form_element(cx);
+        // The Inspector redraws only when what it shows moved (the store, the selection, the view).
+        let key = (self.document.read(cx).store.revision(), self.selected, self.view);
+        if self.inspector_key != Some(key) {
+            self.inspector_key = Some(key);
+            self.inspector_view.update(cx, |_, cx| cx.notify());
+        }
+        let inspector = self.inspector.then(|| cached_view(&self.inspector_view, Width::Sidebar));
+        let filter = self.filter.clone();
+        let (escape_this, down_this) = (cx.entity(), cx.entity());
+        let scope = key_scope("AssetEditor", &self.focus)
+            .on_action(move |_: &InputEscape, window, cx| {
+                if filter.read(cx).focus_handle(cx).is_focused(window) {
+                    escape_this.update(cx, |e, cx| e.filter_escape(window, cx));
+                } else {
+                    cx.propagate();
+                }
+            })
+            .on_action(move |_: &InputMoveDown, window, cx| {
+                down_this.update(cx, |e, cx| {
+                    if e.filter.read(cx).focus_handle(cx).is_focused(window) {
+                        e.focus_first_row(window, cx);
+                    } else {
+                        cx.propagate();
+                    }
+                })
+            });
+        scope.child(
+            hstack()
+                .fill()
+                .gap(Space::S2)
+                .child(
+                    Card::new()
+                        .grow()
+                        .child(header)
+                        .child(toolbar)
+                        .child(hstack().grow().child(rail).child(vstack().grow().child(form))),
+                )
+                .children(inspector),
+        )
+    }
+}
