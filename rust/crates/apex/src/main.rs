@@ -1,6 +1,7 @@
 //! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
 
 mod commands;
+mod document;
 mod explorer;
 mod workbench;
 

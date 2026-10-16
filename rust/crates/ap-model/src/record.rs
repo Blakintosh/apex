@@ -21,7 +21,7 @@ pub type Values = ValueMap<String>;
 pub struct RecordId(pub(crate) u32);
 
 impl RecordId {
-    pub(crate) fn index(self) -> usize {
+    pub fn index(self) -> usize {
         self.0 as usize
     }
 }
@@ -31,7 +31,7 @@ impl RecordId {
 pub struct GdtId(pub(crate) u32);
 
 impl GdtId {
-    pub(crate) fn index(self) -> usize {
+    pub fn index(self) -> usize {
         self.0 as usize
     }
 }

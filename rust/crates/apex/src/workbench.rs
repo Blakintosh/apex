@@ -10,7 +10,8 @@ use ap_model::record::RecordId;
 use ap_model::store::{AssetStore, GdtLoad};
 use titanium::prelude::*;
 
-use crate::explorer::{Explorer, GdtGroup};
+use crate::document::Document;
+use crate::explorer::Explorer;
 
 /// Where finding and loading the install stands.
 pub enum Install {
@@ -43,7 +44,7 @@ struct Open {
 
 pub struct Workbench {
     install: Install,
-    store: Option<AssetStore>,
+    document: Option<Entity<Document>>,
     enc: GdtEncoding,
     explorer: Entity<Explorer>,
     tree_scroll: UniformListScrollHandle,
@@ -54,12 +55,12 @@ pub struct Workbench {
 }
 
 impl Workbench {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let explorer = cx.new(|_| Explorer::default());
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let explorer = cx.new(|cx| Explorer::new(window, cx));
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
         let mut bench = Workbench {
             install: Install::Loading,
-            store: None,
+            document: None,
             enc,
             explorer,
             tree_scroll: UniformListScrollHandle::new(),
@@ -108,30 +109,18 @@ impl Workbench {
         for schema in loaded.schemas {
             store.set_schema(schema);
         }
-        let groups: Vec<GdtGroup> = store
-            .gdts()
-            .map(|(_, gdt)| GdtGroup {
-                short: gdt.file_name().trim_end_matches(".gdt").to_string().into(),
-                name: gdt.name().to_string().into(),
-                assets: gdt
-                    .assets()
-                    .iter()
-                    .map(|&id| {
-                        let rec = store.record(id);
-                        (id, SharedString::from(rec.name().to_string()), SharedString::from(rec.type_name().to_string()))
-                    })
-                    .collect(),
-            })
-            .collect();
-        let assets = groups.iter().map(|g| g.assets.len()).sum();
-        self.install = Install::Ready { gdts: groups.len(), assets, types, millis: loaded.millis };
-        self.store = Some(store);
-        self.explorer.update(cx, |e, _| e.set_groups(groups));
+        let gdts = store.gdts().count();
+        let assets = store.records().count();
+        self.install = Install::Ready { gdts, assets, types, millis: loaded.millis };
+        let document = cx.new(|_| Document::new(store));
+        self.explorer.update(cx, |e, cx| e.set_document(document.clone(), cx));
+        self.document = Some(document);
         cx.notify();
     }
 
     fn open_asset(&mut self, id: RecordId, cx: &mut Context<Self>) {
-        let Some(store) = &self.store else { return };
+        let Some(document) = self.document.clone() else { return };
+        let store = &document.read(cx).store;
         let rec = store.record(id);
         let gdt = store.gdts().find(|(g, _)| *g == rec.gdt()).map(|(_, g)| g.name().to_string()).unwrap_or_default();
         let values = store.values(id);
@@ -188,18 +177,33 @@ impl Workbench {
 
     fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let explorer = self.explorer.clone();
+        let chips_target = self.explorer.clone();
         let bench = cx.entity();
-        Card::new().width(Width::Sidebar).child(
-            TreeTable::new("explorer", "Explorer", &self.explorer, &self.tree_scroll, Columns {
-                first: "GDT files".into(),
-                rest: vec![("Type".into(), 120.)],
-            })
-            .on_event(move |event, _, cx| {
-                if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
-                    bench.update(cx, |b, cx| b.open_asset(open, cx));
-                }
-            }),
-        )
+        let e = self.explorer.read(cx);
+        let search = ChipSearchField::new("explorer-search", "Search assets", &e.input, e.chips())
+            .placeholder(format!("Search {}", e.count_line))
+            .on_event(move |event, _, cx| chips_target.update(cx, |e, cx| e.chip_event(event, cx)));
+        let note = e.note.clone();
+        Card::new()
+            .width(Width::Sidebar)
+            .child(vstack().pad(Space::S2).child(search))
+            .child(
+                vstack()
+                    .pad_x(Space::S3)
+                    .child(text(Text::Caption, e.count_line.clone()).fg(Fg::Subtle))
+                    .children((!note.is_empty()).then(|| text(Text::Caption, note).fg(Fg::Subtle))),
+            )
+            .child(
+                TreeTable::new("explorer", "Explorer", &self.explorer, &self.tree_scroll, Columns {
+                    first: "GDT files".into(),
+                    rest: vec![],
+                })
+                .on_event(move |event, _, cx| {
+                    if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
+                        bench.update(cx, |b, cx| b.open_asset(open, cx));
+                    }
+                }),
+            )
     }
 
     fn render_editor(&self) -> AnyElement {
