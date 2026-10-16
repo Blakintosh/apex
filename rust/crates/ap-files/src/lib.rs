@@ -17,6 +17,7 @@ pub mod load;
 #[cfg(windows)]
 pub mod sources;
 mod probe;
+pub mod radiant;
 #[cfg(windows)]
 mod save;
 pub mod session;
