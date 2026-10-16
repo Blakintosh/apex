@@ -30,7 +30,11 @@ pub fn open(explorer: &Entity<Explorer>, bench: &Entity<Workbench>, window: &mut
             return;
         }
         let Some(document) = bench.read(cx).document.clone() else { return };
-        let initial = explorer.read(cx).query_text();
+        // A space after what is there, so the next word typed is a new one.
+        let mut initial = explorer.read(cx).query_text();
+        if !initial.is_empty() {
+            initial.push(' ');
+        }
         let source = cx.new(|_| SearchMenu { explorer, bench: bench.downgrade(), document, rows: Vec::new(), total: 0 });
         titanium::overlay::open_palette_with(source, initial, window, cx);
     });

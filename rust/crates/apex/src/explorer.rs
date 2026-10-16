@@ -230,7 +230,7 @@ impl Explorer {
             self.rows.iter().filter_map(|r| if let Row::Asset { id, pinned_entry: true, .. } = r { Some(*id) } else { None }).collect();
         let wanted: Vec<RecordId> = doc.nav.pinned.iter().filter_map(|n| doc.store.find(n)).collect();
         let has_heading = matches!(self.rows.first(), Some(Row::Heading(_)));
-        shown == wanted && has_heading == !doc.nav.pinned.is_empty()
+        shown == wanted && has_heading != doc.nav.pinned.is_empty()
     }
 
     fn refresh_existing(&mut self, cx: &App) {

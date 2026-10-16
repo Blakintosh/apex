@@ -93,13 +93,8 @@ impl Workbench {
     /// What is listed (or how much of it, while anything filters) and the Filters, Group and ⋯ buttons (AP-BRW-09).
     fn section_line(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = self.explorer.read(cx);
-        let caption: SharedString = if e.has_filter() {
-            e.count_line.clone()
-        } else if e.grouping() == Grouping::Type {
-            "Types".into()
-        } else {
-            "GDT files".into()
-        };
+        // The tree's own column header names the grouping; this line says how much is listed.
+        let caption: SharedString = e.count_line.clone();
         let bench = cx.entity();
         let run = move |command: Command| {
             let bench = bench.clone();
@@ -301,6 +296,7 @@ fn filter_line(index: usize, line: &Line, explorer: &Entity<Explorer>) -> AnyEle
             let token = token.clone();
             hstack()
                 .gap(Space::S2)
+                .pad_x(Space::S2)
                 .align(Align::Center)
                 .child(
                     Checkbox::new(("explorer-filter-option", index), label.clone(), *on).mono().on_toggle(move |_, _, cx| {

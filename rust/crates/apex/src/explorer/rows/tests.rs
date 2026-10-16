@@ -221,7 +221,7 @@ fn ap_brw_26_a_group_rolls_up_the_marks_of_what_is_under_it_even_folded() {
     assert_eq!(group_marks(&s.doc, members), (true, true));
     assert_eq!(s.doc.problem_total, 2);
     assert!(s.doc.set_problem_count(other, 0));
-    assert_eq!(group_marks(&s.doc, members).1, false);
+    assert!(!group_marks(&s.doc, members).1);
     assert_eq!(s.doc.problem_total, 0);
 }
 
