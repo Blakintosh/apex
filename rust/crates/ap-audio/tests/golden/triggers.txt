@@ -1,0 +1,8705 @@
+case	0	9	0
+marker	m0	1	E	S
+marker	m1	8	E	S
+marker	m2	1	E	N
+marker	m3	5	G	S
+marker	m4	9	G	N
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	6	0	=>	
+step	frame	6.75	1	=>	
+step	frame	7.75	0	=>	
+step	frame	8	1	=>	
+step	frame	9	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	9	0	=>	
+step	frame	6	0	=>	
+step	frame	7	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	6	0	=>	
+step	frame	7	0	=>	
+step	frame	9	0	=>	
+case	1	10	4
+marker	m0	2	G	N
+step	start	2	=>	
+step	frame	1	0	=>	
+step	frame	2.75	1	=>	
+step	frame	4.75	1	=>	
+step	frame	6.75	1	=>	
+step	start	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	1.25	1	=>	
+step	frame	2	0	=>	
+step	frame	8	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	start	7	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	7.5	0	=>	
+step	frame	8	0	=>	
+step	frame	7	0	=>	
+step	scrub	0	=>	
+case	2	2	2
+marker	m0	0	G	S
+marker	m1	0	G	N
+marker	m2	0	G	P
+marker	m3	0	G	S
+marker	m4	1	E	N
+step	frame	2	0	=>	
+step	frame	0.5	0	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	1.25	1	=>	
+step	start	1	=>	
+step	frame	0	1	=>	m2
+step	frame	1.5	1	=>	
+step	frame	1.75	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+case	3	20	0
+marker	m0	16	G	N
+marker	m1	1	G	S
+marker	m2	18	G	N
+marker	m3	12	E	S
+marker	m4	18	E	N
+marker	m5	10	G	S
+marker	m6	19	G	S
+marker	m7	11	G	N
+step	frame	1.5	1	=>	
+step	reload	=>	
+step	frame	6	0	=>	
+step	frame	6.25	1	=>	
+step	frame	8.25	1	=>	
+step	frame	9	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	9.5	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	5	0	=>	
+step	frame	6.25	1	=>	
+step	reload	=>	
+case	4	12	3
+marker	m0	0	G	P
+step	press	=>	
+step	frame	5	1	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	frame	2.5	1	=>	
+step	frame	0.5	0	=>	
+step	scrub	1	=>	
+step	start	12	=>	
+step	frame	3	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	frame	4.25	1	=>	
+step	frame	5.25	1	=>	
+step	scrub	0	=>	
+step	frame	5.5	1	=>	
+step	reload	=>	
+step	frame	7.5	1	=>	
+step	frame	8.25	1	=>	
+step	frame	7.25	0	=>	
+step	start	0	=>	m0
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	3	0	=>	
+step	press	=>	
+case	5	35	19
+marker	m0	7	G	P
+marker	m1	8	G	P
+marker	m2	12	G	S
+marker	m3	10	G	S
+marker	m4	16	E	P
+marker	m5	19	E	P
+marker	m6	13	G	S
+step	frame	20	0	=>	
+step	frame	20.5	1	=>	
+step	frame	18.5	0	=>	
+step	press	=>	
+step	frame	19	0	=>	m5
+step	reload	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	31	0	=>	
+case	6	13	4
+marker	m0	3	E	N
+marker	m1	7	G	S
+marker	m2	8	E	N
+marker	m3	1	G	P
+marker	m4	0	E	P
+step	press	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	frame	4.5	0	=>	
+step	frame	5.5	0	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	reload	=>	
+case	7	0	0
+marker	m0	0	E	P
+marker	m1	0	G	P
+marker	m2	0	G	N
+marker	m3	0	E	S
+marker	m4	0	E	P
+marker	m5	0	E	P
+marker	m6	0	E	S
+marker	m7	0	G	P
+step	frame	1	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	m0,m4,m5,m1,m7
+step	frame	0	0	=>	
+step	start	0	=>	m0,m4,m5,m1,m7
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+case	8	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	E	S
+step	start	0	=>	m0,m1
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	0.5	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	1	1	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m0,m1
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	0.75	1	=>	
+step	start	0	=>	m0,m1
+step	frame	0.75	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	m0,m1
+case	9	15	9
+marker	m0	10	E	P
+marker	m1	4	G	P
+marker	m2	8	G	P
+marker	m3	7	E	N
+marker	m4	5	G	P
+marker	m5	4	G	P
+marker	m6	3	E	P
+marker	m7	8	G	P
+step	frame	10	0	=>	m0
+step	press	=>	
+step	scrub	0	=>	
+step	frame	10.25	1	=>	
+step	frame	8.75	0	=>	
+step	frame	5.75	0	=>	
+step	frame	6.75	0	=>	
+step	scrub	0	=>	
+step	frame	7.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	8.25	0	=>	m2,m7
+step	scrub	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	7.25	0	=>	m2,m7
+step	frame	8.25	0	=>	m2,m7
+step	frame	9.25	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	11.25	1	=>	m0
+case	10	22	6
+marker	m0	7	G	N
+marker	m1	15	G	N
+marker	m2	1	G	P
+marker	m3	7	E	P
+marker	m4	12	E	N
+marker	m5	19	G	P
+marker	m6	17	G	N
+marker	m7	13	G	P
+step	frame	7.75	1	=>	m3
+step	frame	6.75	0	=>	m3
+step	frame	7.75	1	=>	m3
+step	start	0	=>	
+step	frame	11	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	16	0	=>	
+step	frame	17.5	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+case	11	6	1
+marker	m0	6	G	P
+marker	m1	0	G	N
+marker	m2	6	G	S
+marker	m3	0	G	P
+marker	m4	4	E	N
+marker	m5	0	G	P
+marker	m6	5	E	N
+marker	m7	1	G	N
+step	frame	2.75	1	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	2.5	0	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	3.5	0	=>	
+step	reload	=>	
+step	start	6	=>	
+step	scrub	1	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	start	5	=>	
+step	frame	5.5	0	=>	
+step	start	0	=>	m3,m5
+step	scrub	0	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	frame	5.25	1	=>	
+step	frame	0.25	1	=>	m0,m3,m5
+step	press	=>	
+step	frame	3.25	0	=>	
+step	frame	4.25	0	=>	
+step	reload	=>	
+case	12	2	1
+marker	m0	1	G	P
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	m0
+step	reload	=>	
+step	frame	1.25	1	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	13	6	4
+marker	m0	1	G	P
+marker	m1	1	E	S
+marker	m2	6	G	N
+marker	m3	1	G	P
+step	press	=>	
+step	frame	3	0	=>	
+step	start	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	m0,m3
+step	frame	3	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	5	0	=>	
+step	frame	2	0	=>	
+step	start	4	=>	
+step	frame	5	0	=>	
+step	start	0	=>	
+step	frame	0.5	1	=>	
+step	scrub	1	=>	
+step	frame	1.25	1	=>	m0,m3
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+case	14	23	22
+marker	m0	6	G	P
+marker	m1	12	E	P
+marker	m2	18	E	S
+marker	m3	17	G	S
+marker	m4	4	E	N
+step	frame	21	0	=>	
+step	frame	2	0	=>	
+step	frame	2.25	1	=>	
+step	frame	4.25	1	=>	
+step	frame	5	1	=>	
+step	press	=>	
+step	start	15	=>	
+step	frame	5	0	=>	
+step	frame	4	0	=>	
+step	frame	5	1	=>	
+step	start	0	=>	
+step	frame	10	0	=>	
+case	15	1	0
+marker	m0	1	G	P
+marker	m1	0	G	P
+marker	m2	1	G	N
+step	frame	1	0	=>	m0
+step	frame	0	1	=>	m1
+step	scrub	1	=>	
+step	frame	1	0	=>	m0
+step	start	0	=>	m1
+step	frame	1	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+case	16	1	0
+marker	m0	0	G	P
+marker	m1	1	G	S
+marker	m2	1	E	P
+marker	m3	0	E	P
+marker	m4	0	E	N
+marker	m5	0	E	N
+marker	m6	1	G	S
+step	frame	0.25	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	0	1	=>	m3,m0
+step	frame	1	1	=>	m2
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	m2
+step	frame	0	1	=>	m3,m0
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	17	35	23
+marker	m0	4	G	N
+marker	m1	11	G	N
+marker	m2	2	G	P
+marker	m3	33	G	P
+marker	m4	31	E	S
+marker	m5	14	G	P
+marker	m6	34	G	P
+step	reload	=>	
+step	frame	20	0	=>	
+step	frame	22	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	22	0	=>	
+step	press	=>	
+step	frame	22	0	=>	
+step	start	26	=>	
+step	reload	=>	
+step	frame	25	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	23	0	=>	
+step	frame	24	0	=>	
+step	scrub	1	=>	
+step	frame	25	0	=>	
+step	start	35	=>	
+step	scrub	1	=>	
+case	18	0	0
+marker	m0	0	E	P
+marker	m1	0	G	N
+marker	m2	0	G	P
+marker	m3	0	E	N
+marker	m4	0	E	P
+marker	m5	0	G	S
+marker	m6	0	G	P
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	1	1	=>	
+step	frame	0.5	1	=>	m0,m4,m2,m6
+step	press	=>	
+step	scrub	0	=>	
+step	start	0	=>	m0,m4,m2,m6
+step	frame	0.75	1	=>	
+step	press	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1.5	1	=>	
+step	frame	2	1	=>	
+step	press	=>	
+step	frame	3	1	=>	
+step	frame	4	1	=>	
+step	frame	4.5	1	=>	
+step	frame	0	0	=>	m0,m4,m2,m6
+step	frame	0	1	=>	
+case	19	0	0
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+case	20	12	0
+marker	m0	5	E	S
+marker	m1	5	E	N
+marker	m2	11	E	S
+marker	m3	12	G	N
+marker	m4	2	G	P
+marker	m5	0	E	P
+marker	m6	10	G	N
+step	scrub	1	=>	
+step	frame	2	1	=>	m4
+step	frame	1	0	=>	
+step	frame	6	0	=>	
+step	start	0	=>	m5
+step	scrub	0	=>	
+step	press	=>	
+step	start	10	=>	
+step	press	=>	
+step	frame	11.5	1	=>	
+case	21	26	14
+step	frame	13.5	0	=>	
+step	frame	13.75	1	=>	
+step	reload	=>	
+step	frame	12.75	0	=>	
+step	frame	14.75	1	=>	
+step	frame	15.75	0	=>	
+step	frame	16.5	1	=>	
+step	frame	9	0	=>	
+step	frame	13	0	=>	
+step	frame	14	0	=>	
+step	frame	15	0	=>	
+step	frame	15.25	1	=>	
+step	frame	18.25	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+case	22	1	0
+marker	m0	0	G	P
+marker	m1	1	E	N
+marker	m2	0	E	P
+marker	m3	0	G	P
+marker	m4	1	G	P
+marker	m5	0	G	N
+step	press	=>	
+step	frame	0.75	1	=>	
+step	frame	1	0	=>	m4
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m2,m0,m3
+step	scrub	0	=>	
+step	frame	1	0	=>	m4
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m2,m0,m3
+step	frame	0	1	=>	
+step	frame	0.75	1	=>	
+step	start	1	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	m4
+step	press	=>	
+case	23	18	17
+marker	m0	4	G	P
+step	start	17	=>	
+step	frame	17.25	1	=>	
+step	start	8	=>	
+step	reload	=>	
+step	frame	6	0	=>	
+step	start	13	=>	
+step	frame	14	0	=>	
+step	frame	12	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	start	5	=>	
+step	frame	6.75	1	=>	
+step	scrub	1	=>	
+step	start	5	=>	
+step	scrub	1	=>	
+step	frame	6	0	=>	
+step	reload	=>	
+step	frame	6.5	1	=>	
+step	press	=>	
+step	frame	11	0	=>	
+step	start	10	=>	
+step	frame	11.5	1	=>	
+case	24	28	13
+marker	m0	21	G	N
+marker	m1	21	E	N
+marker	m2	28	G	P
+marker	m3	25	E	N
+marker	m4	9	G	S
+marker	m5	10	G	P
+step	frame	14	1	=>	
+step	frame	15	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	start	5	=>	
+step	reload	=>	
+step	frame	7	1	=>	
+step	frame	5.5	0	=>	
+step	frame	3	0	=>	
+step	frame	4.5	1	=>	
+step	frame	5.5	0	=>	
+step	scrub	1	=>	
+step	frame	6	0	=>	
+step	frame	7	1	=>	
+step	frame	6	0	=>	
+case	25	9	7
+step	frame	7.5	1	=>	
+step	frame	8.5	0	=>	
+step	reload	=>	
+step	start	6	=>	
+step	frame	3	0	=>	
+step	frame	4.25	1	=>	
+step	frame	2.25	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0.25	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	7	0	=>	
+step	start	6	=>	
+step	frame	7	1	=>	
+step	start	8	=>	
+step	frame	8.25	1	=>	
+step	reload	=>	
+case	26	30	0
+marker	m0	20	E	P
+marker	m1	2	G	S
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	1	1	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	3.5	1	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	frame	5	1	=>	
+step	frame	5.25	1	=>	
+step	frame	6.25	0	=>	
+step	frame	7	1	=>	
+step	frame	5.5	0	=>	
+step	frame	4.5	0	=>	
+step	frame	30	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	start	23	=>	
+step	frame	24	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+case	27	36	4
+marker	m0	27	E	N
+marker	m1	20	G	P
+step	scrub	1	=>	
+step	frame	6	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	7	0	=>	
+step	scrub	0	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	frame	2.5	0	=>	
+step	reload	=>	
+step	frame	4.25	1	=>	
+step	frame	6.25	0	=>	
+step	frame	8.75	0	=>	
+step	scrub	0	=>	
+step	frame	7.75	0	=>	
+step	frame	8.75	1	=>	
+step	start	10	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	11.5	1	=>	
+step	reload	=>	
+case	28	1	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	1	G	N
+marker	m3	0	G	S
+marker	m4	1	G	P
+marker	m5	0	E	P
+step	frame	1	0	=>	m4
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	m5,m0,m1
+step	start	1	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m5,m0,m1
+step	frame	1	0	=>	m4
+step	frame	0	1	=>	
+step	start	1	=>	
+case	29	17	0
+marker	m0	11	E	P
+step	start	7	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	frame	5	1	=>	
+step	frame	2	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+case	30	0	0
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+case	31	19	12
+marker	m0	13	G	P
+marker	m1	14	G	S
+marker	m2	18	E	P
+marker	m3	2	E	P
+marker	m4	4	G	S
+marker	m5	17	G	S
+marker	m6	13	G	P
+step	frame	14	1	=>	m0,m6
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	frame	15	1	=>	
+step	frame	15.5	0	=>	
+step	frame	8	0	=>	m0,m6
+step	press	=>	
+step	frame	7	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	3	0	=>	
+step	frame	4.25	1	=>	
+step	frame	3.25	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+case	32	6	1
+marker	m0	2	G	P
+marker	m1	2	E	P
+marker	m2	5	E	N
+marker	m3	1	E	P
+marker	m4	3	E	N
+marker	m5	5	G	N
+marker	m6	0	G	P
+marker	m7	0	G	P
+step	frame	0	0	=>	m6,m7
+step	start	0	=>	m6,m7
+step	frame	1	1	=>	m3
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	m6,m7
+step	frame	0	0	=>	
+step	frame	1	0	=>	m3
+step	frame	4	0	=>	
+step	start	0	=>	m6,m7
+step	press	=>	
+step	frame	0	0	=>	
+case	33	0	0
+marker	m0	0	G	P
+marker	m1	0	E	S
+step	start	0	=>	m0
+step	press	=>	
+step	start	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	press	=>	
+step	frame	0.25	1	=>	m0
+step	frame	1.25	1	=>	
+step	frame	1.75	1	=>	
+step	frame	0	0	=>	m0
+case	34	36	27
+marker	m0	14	G	S
+marker	m1	11	E	N
+marker	m2	27	E	N
+marker	m3	17	E	S
+marker	m4	0	E	P
+marker	m5	10	E	N
+marker	m6	21	E	P
+marker	m7	32	E	P
+step	frame	28	1	=>	
+step	frame	27	0	=>	
+step	frame	27.5	1	=>	
+step	frame	28.5	0	=>	
+step	scrub	1	=>	
+step	frame	30.25	1	=>	
+step	frame	31	1	=>	
+step	reload	=>	
+step	frame	32	0	=>	m7
+step	start	0	=>	m4
+step	frame	1.25	1	=>	
+step	scrub	1	=>	
+case	35	2	0
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	2	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	1	=>	
+step	frame	2	0	=>	
+step	frame	1.5	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	reload	=>	
+case	36	2	0
+marker	m0	1	E	P
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	2	G	S
+marker	m4	2	E	P
+marker	m5	1	G	S
+marker	m6	2	G	P
+step	press	=>	
+step	frame	1	0	=>	m0
+step	press	=>	
+step	frame	2	0	=>	m4,m6
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	m1,m2
+step	frame	0.75	1	=>	
+case	37	37	0
+marker	m0	25	E	P
+marker	m1	36	G	P
+marker	m2	13	G	P
+marker	m3	34	G	P
+marker	m4	3	E	P
+marker	m5	23	G	P
+marker	m6	8	G	P
+step	frame	1.75	1	=>	
+step	frame	3	1	=>	m4
+step	scrub	1	=>	
+step	frame	3.5	1	=>	
+step	press	=>	
+case	38	0	0
+marker	m0	0	E	N
+marker	m1	0	G	S
+marker	m2	0	G	P
+marker	m3	0	E	P
+marker	m4	0	G	P
+marker	m5	0	G	P
+marker	m6	0	G	P
+step	frame	0	1	=>	
+step	frame	0.5	1	=>	
+step	reload	=>	
+step	frame	1	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	m3,m2,m4,m5,m6
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	m3,m2,m4,m5,m6
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	39	2	1
+marker	m0	1	G	S
+marker	m1	0	G	P
+marker	m2	1	E	P
+step	scrub	1	=>	
+step	start	0	=>	m1
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	m2
+step	frame	0	0	=>	m1
+step	frame	2	0	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	m2
+step	frame	1.25	1	=>	
+step	frame	2	0	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m1
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	1.75	1	=>	m2
+step	frame	0	0	=>	m1
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	start	0	=>	m1
+case	40	36	0
+marker	m0	22	E	P
+marker	m1	7	E	P
+marker	m2	18	G	P
+marker	m3	17	G	P
+step	frame	1.25	1	=>	
+step	reload	=>	
+step	start	33	=>	
+step	frame	10	0	=>	
+step	frame	11	1	=>	
+step	frame	13	1	=>	
+step	frame	15.5	0	=>	
+step	frame	16.5	0	=>	
+step	reload	=>	
+step	frame	18.25	1	=>	m3,m2
+step	frame	17.25	0	=>	m2
+step	frame	19.75	0	=>	
+step	start	0	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	frame	1.25	0	=>	
+step	reload	=>	
+step	frame	14	0	=>	
+step	start	0	=>	
+step	frame	6	0	=>	
+step	frame	6.25	1	=>	
+step	reload	=>	
+case	41	15	0
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	
+step	frame	8	0	=>	
+step	frame	7	0	=>	
+step	scrub	0	=>	
+step	frame	11	0	=>	
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	10.5	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	10	0	=>	
+step	press	=>	
+step	frame	11.75	1	=>	
+step	frame	13.5	1	=>	
+step	frame	14.5	0	=>	
+step	frame	15	0	=>	
+step	start	10	=>	
+step	frame	7.5	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	11	0	=>	
+step	frame	8.5	0	=>	
+step	scrub	0	=>	
+step	frame	9.25	1	=>	
+step	frame	10	1	=>	
+case	42	17	0
+marker	m0	15	E	P
+marker	m1	13	G	S
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	2	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	start	8	=>	
+step	reload	=>	
+step	frame	7	0	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	start	11	=>	
+step	reload	=>	
+step	frame	8	0	=>	
+step	frame	9.5	1	=>	
+step	frame	10.75	1	=>	
+step	press	=>	
+step	frame	10.75	0	=>	
+step	frame	12.75	1	=>	
+case	43	0	0
+marker	m0	0	G	N
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+case	44	14	3
+marker	m0	12	E	P
+marker	m1	6	E	P
+marker	m2	2	G	P
+marker	m3	14	G	P
+marker	m4	0	G	P
+step	press	=>	
+step	frame	4.5	1	=>	
+step	start	0	=>	m4
+step	start	2	=>	
+step	frame	4.5	0	=>	
+step	press	=>	
+step	frame	4	0	=>	
+step	frame	6	1	=>	m1
+step	frame	5	0	=>	
+step	frame	6.5	1	=>	m1
+step	press	=>	
+step	start	6	=>	
+step	start	10	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	8.5	0	=>	
+step	frame	10.5	1	=>	
+step	frame	12.5	1	=>	m0
+step	press	=>	
+step	press	=>	
+step	frame	11.5	0	=>	
+case	45	1	0
+marker	m0	1	E	P
+marker	m1	1	G	P
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	frame	0	1	=>	m0,m1
+case	46	21	6
+marker	m0	7	E	S
+marker	m1	20	E	S
+marker	m2	7	G	S
+marker	m3	2	G	N
+marker	m4	1	G	P
+marker	m5	20	G	P
+step	frame	6.25	1	=>	
+step	frame	8.75	0	=>	
+step	scrub	1	=>	
+step	frame	17	0	=>	
+step	frame	18	0	=>	
+step	press	=>	
+step	frame	18.25	1	=>	
+step	start	7	=>	
+step	press	=>	
+step	frame	8.25	1	=>	
+step	frame	10.25	1	=>	
+step	frame	4	0	=>	
+step	scrub	0	=>	
+step	frame	5	0	=>	
+step	press	=>	
+case	47	28	10
+marker	m0	13	E	N
+marker	m1	2	E	P
+marker	m2	0	G	S
+marker	m3	25	G	P
+marker	m4	19	G	S
+step	frame	11	0	=>	
+step	frame	12.75	1	=>	
+step	reload	=>	
+step	frame	22	0	=>	
+step	reload	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	23.25	1	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	24.25	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	12	0	=>	
+step	frame	13.5	1	=>	
+step	frame	27	0	=>	
+case	48	27	8
+marker	m0	6	G	P
+marker	m1	11	G	S
+step	frame	5.5	0	=>	
+step	frame	6.75	1	=>	m0
+step	frame	7.5	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	8.5	0	=>	
+step	frame	9.5	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	10.25	1	=>	
+case	49	14	13
+step	frame	3	0	=>	
+step	frame	4	0	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	4.5	0	=>	
+step	frame	6	1	=>	
+case	50	39	20
+marker	m0	36	G	P
+marker	m1	22	G	P
+step	start	0	=>	
+step	frame	1.25	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	4.25	1	=>	
+step	frame	2.25	0	=>	
+step	frame	3.75	1	=>	
+step	frame	4.5	1	=>	
+case	51	1	0
+marker	m0	0	G	N
+marker	m1	1	G	N
+marker	m2	0	G	P
+step	frame	0	1	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m2
+step	scrub	0	=>	
+step	start	0	=>	m2
+step	start	0	=>	m2
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m2
+step	reload	=>	
+step	start	0	=>	m2
+step	scrub	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0.5	0	=>	
+step	frame	0.75	1	=>	
+step	reload	=>	
+case	52	1	0
+marker	m0	1	G	P
+marker	m1	1	G	N
+marker	m2	1	G	N
+marker	m3	1	G	S
+step	scrub	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	start	0	=>	
+step	frame	1	0	=>	m0
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0	1	=>	
+case	53	2	2
+marker	m0	2	G	S
+marker	m1	1	G	P
+step	frame	2	0	=>	
+step	frame	1	0	=>	m1
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	frame	2	0	=>	
+case	54	9	9
+marker	m0	1	E	S
+marker	m1	4	G	P
+marker	m2	8	G	P
+step	frame	0	1	=>	
+step	frame	0.75	1	=>	
+step	frame	1.75	0	=>	
+step	scrub	1	=>	
+step	frame	2.75	0	=>	
+step	frame	1.75	0	=>	
+step	reload	=>	
+step	frame	2.25	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	3.75	1	=>	
+step	press	=>	
+step	frame	6.25	0	=>	
+case	55	7	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	0	E	S
+marker	m4	2	E	P
+marker	m5	7	G	P
+marker	m6	1	G	P
+marker	m7	5	E	P
+step	frame	1	0	=>	m6
+step	frame	2.25	1	=>	m4
+step	frame	3.25	1	=>	
+step	frame	4.25	0	=>	
+step	scrub	0	=>	
+step	frame	2.75	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	2.75	0	=>	
+step	scrub	1	=>	
+step	frame	4.75	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	6.25	1	=>	m7
+step	frame	5.25	0	=>	
+step	frame	6.25	0	=>	
+step	frame	0	1	=>	m0,m1,m2
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	2.75	1	=>	
+step	frame	4.25	0	=>	
+step	press	=>	
+step	frame	3.25	0	=>	
+step	frame	4.5	1	=>	
+step	start	0	=>	m0,m1,m2
+step	frame	6	0	=>	
+step	frame	0	1	=>	
+case	56	21	21
+marker	m0	8	G	P
+marker	m1	16	E	P
+marker	m2	16	E	N
+marker	m3	12	G	N
+step	frame	8	0	=>	m0
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	10.5	0	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	frame	4.25	1	=>	
+step	start	4	=>	
+step	scrub	1	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+case	57	38	0
+marker	m0	3	E	S
+marker	m1	13	G	P
+step	press	=>	
+step	frame	29	0	=>	
+step	reload	=>	
+step	frame	31.5	0	=>	
+step	frame	33	1	=>	
+step	frame	30.5	0	=>	
+step	press	=>	
+step	start	25	=>	
+step	frame	26.75	1	=>	
+step	scrub	1	=>	
+step	frame	28.75	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	29.25	0	=>	
+step	reload	=>	
+case	58	1	0
+marker	m0	0	G	S
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	1	G	P
+marker	m4	0	E	P
+marker	m5	0	G	N
+marker	m6	0	G	N
+marker	m7	1	G	P
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	m3,m7
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	1	=>	m4,m1,m2
+step	frame	0	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+case	59	28	2
+marker	m0	22	G	P
+marker	m1	15	E	P
+marker	m2	14	G	P
+step	press	=>	
+step	frame	2.5	0	=>	
+step	frame	4	1	=>	
+step	frame	4.5	1	=>	
+step	frame	5	1	=>	
+step	frame	6.5	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	press	=>	
+step	start	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	1.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	2.75	1	=>	
+step	frame	4.25	0	=>	
+step	frame	4.75	1	=>	
+step	frame	4	0	=>	
+step	frame	10	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	frame	6	0	=>	
+step	frame	24	0	=>	
+step	frame	25.25	1	=>	
+step	frame	26.75	1	=>	
+case	60	6	0
+marker	m0	4	E	P
+marker	m1	2	G	P
+marker	m2	2	G	P
+marker	m3	4	G	P
+marker	m4	1	E	N
+marker	m5	3	G	P
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	6	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	press	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	1.5	1	=>	
+step	reload	=>	
+step	start	6	=>	
+step	frame	6	0	=>	
+step	frame	0	1	=>	
+case	61	7	0
+step	frame	0.5	0	=>	
+step	start	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	frame	2.5	1	=>	
+step	press	=>	
+step	frame	3.5	0	=>	
+step	frame	4.5	0	=>	
+step	start	0	=>	
+step	frame	6	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	start	3	=>	
+case	62	38	10
+marker	m0	7	G	P
+step	frame	11	1	=>	
+step	frame	12.5	1	=>	
+step	frame	12.75	1	=>	
+step	scrub	1	=>	
+step	frame	14.5	1	=>	
+step	scrub	1	=>	
+step	frame	13.5	0	=>	
+step	reload	=>	
+step	start	29	=>	
+step	frame	30.5	1	=>	
+step	frame	29.5	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	start	3	=>	
+step	reload	=>	
+step	frame	4.75	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	5.25	1	=>	
+step	frame	29	0	=>	
+step	frame	29.5	1	=>	
+step	reload	=>	
+step	frame	31.25	1	=>	
+step	frame	32.25	0	=>	
+step	reload	=>	
+case	63	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	G	N
+marker	m3	0	G	P
+marker	m4	0	E	S
+marker	m5	0	G	N
+marker	m6	0	G	P
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	1	1	=>	
+step	start	0	=>	m0,m1,m3,m6
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m0,m1,m3,m6
+step	scrub	0	=>	
+case	64	0	0
+marker	m0	0	E	N
+marker	m1	0	E	P
+marker	m2	0	G	P
+marker	m3	0	G	P
+marker	m4	0	E	S
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m1,m2,m3
+step	frame	0	1	=>	
+step	press	=>	
+step	start	0	=>	m1,m2,m3
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	start	0	=>	m1,m2,m3
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	start	0	=>	m1,m2,m3
+step	frame	0	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m1,m2,m3
+case	65	5	0
+marker	m0	1	E	S
+marker	m1	1	G	P
+marker	m2	3	G	P
+marker	m3	3	E	P
+step	frame	5	0	=>	
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	3	0	=>	m3,m2
+step	press	=>	
+step	reload	=>	
+step	frame	1.5	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	m1
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	4	0	=>	
+step	start	0	=>	
+step	frame	2	1	=>	m1
+step	frame	2.75	1	=>	
+step	start	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	0	0	=>	
+step	frame	1.25	1	=>	m1
+step	press	=>	
+step	reload	=>	
+case	66	37	37
+marker	m0	5	G	N
+marker	m1	21	G	P
+step	frame	0.75	1	=>	
+step	frame	1.75	1	=>	
+step	frame	31	0	=>	
+step	frame	33	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	9	0	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	scrub	0	=>	
+step	frame	10.25	1	=>	
+step	frame	11	1	=>	
+step	frame	10	0	=>	
+case	67	39	3
+marker	m0	31	G	S
+marker	m1	34	E	N
+marker	m2	29	E	P
+marker	m3	22	G	S
+marker	m4	21	G	N
+step	frame	4	0	=>	
+step	frame	5.25	1	=>	
+step	start	13	=>	
+step	frame	12	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	start	16	=>	
+step	press	=>	
+step	start	32	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	31	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	26	0	=>	
+step	frame	29	0	=>	m2
+step	frame	30	0	=>	
+case	68	1	0
+marker	m0	0	E	P
+marker	m1	0	G	P
+marker	m2	1	E	S
+marker	m3	1	G	P
+marker	m4	1	G	N
+marker	m5	1	E	S
+marker	m6	1	E	P
+marker	m7	0	G	N
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	m6,m3
+step	start	0	=>	m0,m1
+step	press	=>	
+step	frame	1	1	=>	m6,m3
+step	frame	0	0	=>	m0,m1
+step	frame	0	0	=>	
+step	frame	1	0	=>	m6,m3
+step	frame	0	1	=>	m0,m1
+step	press	=>	
+step	reload	=>	
+step	frame	1	1	=>	m6,m3
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	1	0	=>	m6,m3
+step	frame	0	0	=>	m0,m1
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	1	0	=>	m6,m3
+step	press	=>	
+case	69	7	5
+marker	m0	7	E	P
+marker	m1	0	G	P
+marker	m2	2	E	N
+marker	m3	3	G	S
+marker	m4	2	G	N
+marker	m5	0	G	S
+marker	m6	7	E	S
+step	frame	5.5	0	=>	
+step	press	=>	
+step	frame	0	1	=>	m0,m1
+step	frame	5	0	=>	
+step	frame	3	0	=>	
+step	frame	4	1	=>	
+step	reload	=>	
+step	frame	5	0	=>	
+step	frame	6.75	1	=>	
+step	reload	=>	
+step	frame	0.75	1	=>	m0,m1
+step	start	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	start	7	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	5	0	=>	
+step	frame	4	0	=>	
+step	frame	5	0	=>	
+step	reload	=>	
+step	frame	6	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	5	0	=>	
+step	frame	5.25	1	=>	
+step	frame	6.25	1	=>	
+case	70	2	1
+marker	m0	0	G	P
+step	frame	2	0	=>	
+step	start	0	=>	m0
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m0
+step	press	=>	
+step	frame	1.75	1	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	1	=>	m0
+step	start	2	=>	
+step	reload	=>	
+step	scrub	0	=>	
+case	71	33	5
+marker	m0	27	G	P
+marker	m1	27	G	P
+marker	m2	22	E	S
+marker	m3	4	E	P
+step	press	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0.75	1	=>	
+step	scrub	1	=>	
+step	frame	2.25	1	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	2.75	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	1.75	0	=>	
+case	72	16	0
+step	start	5	=>	
+step	frame	14	0	=>	
+step	press	=>	
+step	frame	16	0	=>	
+step	frame	1	1	=>	
+step	start	13	=>	
+step	frame	14	0	=>	
+step	frame	15.25	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	1.5	1	=>	
+case	73	2	0
+marker	m0	2	G	N
+marker	m1	2	E	P
+marker	m2	2	G	P
+marker	m3	0	G	P
+marker	m4	0	G	S
+marker	m5	0	G	P
+marker	m6	2	G	P
+marker	m7	0	G	P
+step	frame	1.25	1	=>	
+step	press	=>	
+step	start	1	=>	
+step	start	0	=>	m3,m5,m7
+step	scrub	0	=>	
+step	frame	1.25	1	=>	
+step	press	=>	
+case	74	22	10
+marker	m0	7	G	S
+marker	m1	15	G	N
+step	frame	10.5	1	=>	
+step	frame	12	0	=>	
+step	frame	18	0	=>	
+step	press	=>	
+step	frame	19.75	1	=>	
+step	frame	20.75	1	=>	
+step	reload	=>	
+step	frame	21.75	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	22	0	=>	
+step	scrub	0	=>	
+step	frame	22	0	=>	
+step	scrub	1	=>	
+step	start	15	=>	
+step	reload	=>	
+step	frame	14	0	=>	
+step	frame	14.75	1	=>	
+step	frame	11.75	0	=>	
+step	frame	10.75	0	=>	
+step	reload	=>	
+step	frame	8.75	0	=>	
+step	scrub	1	=>	
+step	frame	9.75	0	=>	
+case	75	6	5
+marker	m0	6	G	S
+marker	m1	6	E	P
+step	frame	0	1	=>	m1
+step	frame	3	0	=>	
+step	reload	=>	
+step	frame	5	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	5.75	1	=>	
+step	frame	4.75	0	=>	
+step	start	5	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	start	4	=>	
+case	76	0	0
+marker	m0	0	G	N
+marker	m1	0	G	S
+marker	m2	0	G	N
+step	press	=>	
+step	start	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0.5	1	=>	
+step	start	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	77	9	0
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	4	0	=>	
+step	start	0	=>	
+step	frame	1.5	0	=>	
+step	start	7	=>	
+step	scrub	0	=>	
+step	frame	6.5	0	=>	
+step	frame	8.25	1	=>	
+step	start	9	=>	
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	
+step	frame	1.5	1	=>	
+step	frame	1.75	1	=>	
+case	78	25	5
+marker	m0	5	G	N
+marker	m1	20	G	P
+marker	m2	11	G	S
+marker	m3	3	G	N
+marker	m4	1	G	S
+marker	m5	25	G	P
+step	scrub	1	=>	
+step	frame	7	0	=>	
+step	frame	10	0	=>	
+step	frame	12.5	0	=>	
+step	scrub	0	=>	
+step	start	20	=>	
+step	frame	9	0	=>	
+step	frame	8	0	=>	
+step	frame	8	0	=>	
+step	frame	19	0	=>	
+step	frame	20.75	1	=>	m1
+step	press	=>	
+step	frame	12	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	24	0	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	m5
+step	scrub	1	=>	
+step	frame	1.25	1	=>	
+step	frame	0.25	0	=>	
+step	frame	1	1	=>	
+case	79	26	11
+step	start	14	=>	
+step	scrub	1	=>	
+step	frame	14.5	1	=>	
+step	frame	16	0	=>	
+step	frame	17.25	1	=>	
+step	frame	17.5	1	=>	
+step	press	=>	
+step	start	17	=>	
+step	press	=>	
+step	frame	21	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	16	0	=>	
+step	frame	17.25	1	=>	
+step	frame	18.5	1	=>	
+step	frame	17.5	0	=>	
+step	frame	19	1	=>	
+step	press	=>	
+step	start	26	=>	
+step	frame	26	0	=>	
+step	frame	4	0	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+case	80	1	1
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	E	P
+marker	m3	1	G	N
+marker	m4	0	G	P
+marker	m5	1	G	S
+marker	m6	1	G	P
+marker	m7	0	G	N
+step	frame	0	1	=>	m2,m0,m1,m4
+step	press	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+case	81	28	0
+marker	m0	2	G	S
+marker	m1	23	G	S
+marker	m2	24	G	P
+marker	m3	3	E	S
+step	frame	0.75	1	=>	
+step	frame	1	1	=>	
+step	frame	2	0	=>	
+step	frame	0.5	0	=>	
+step	frame	1.5	0	=>	
+step	scrub	0	=>	
+step	start	9	=>	
+step	frame	10.5	0	=>	
+step	reload	=>	
+step	frame	12.5	1	=>	
+step	reload	=>	
+step	frame	14.25	1	=>	
+step	press	=>	
+step	frame	15.25	0	=>	
+case	82	27	12
+marker	m0	25	G	N
+marker	m1	14	G	S
+marker	m2	16	E	S
+marker	m3	14	E	P
+marker	m4	23	E	S
+marker	m5	1	G	P
+marker	m6	13	G	S
+marker	m7	11	G	P
+step	frame	13	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	14	0	=>	m3
+step	frame	15	1	=>	
+step	frame	14	0	=>	m3
+step	frame	13	0	=>	
+step	frame	12	0	=>	
+step	frame	11	0	=>	m7
+step	reload	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	start	13	=>	
+step	frame	13.5	0	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	start	23	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	23.25	1	=>	
+step	press	=>	
+step	frame	25.75	0	=>	
+step	reload	=>	
+case	83	22	19
+marker	m0	20	G	P
+marker	m1	7	G	P
+marker	m2	19	G	P
+step	frame	18	0	=>	
+step	frame	18.5	0	=>	
+step	frame	20	1	=>	m2,m0
+step	frame	22	0	=>	
+step	frame	20	0	=>	m0
+step	scrub	1	=>	
+step	press	=>	
+step	frame	21.75	1	=>	
+step	frame	0	1	=>	m1
+step	frame	0.5	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+case	84	0	0
+marker	m0	0	G	S
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	start	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	press	=>	
+case	85	21	12
+marker	m0	13	G	P
+marker	m1	16	G	P
+marker	m2	17	E	P
+marker	m3	2	E	P
+marker	m4	6	E	P
+marker	m5	0	G	S
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	start	7	=>	
+step	reload	=>	
+step	start	17	=>	
+step	press	=>	
+step	frame	19	0	=>	
+step	press	=>	
+step	frame	9	0	=>	m0
+step	frame	7	0	=>	
+step	frame	7	0	=>	
+step	frame	8.75	1	=>	
+step	frame	9.75	1	=>	
+step	frame	11	1	=>	
+step	frame	4	0	=>	m4
+step	frame	5.5	1	=>	
+step	frame	7.5	1	=>	
+step	frame	9.5	1	=>	
+step	frame	12.5	0	=>	
+step	frame	12	0	=>	
+case	86	20	5
+step	press	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	7.5	0	=>	
+step	frame	5	0	=>	
+step	reload	=>	
+step	frame	6	1	=>	
+step	frame	7.25	1	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	8.75	1	=>	
+step	reload	=>	
+step	frame	7.75	0	=>	
+step	frame	9	1	=>	
+step	reload	=>	
+step	start	2	=>	
+step	frame	3	0	=>	
+case	87	26	7
+marker	m0	12	G	P
+marker	m1	17	G	N
+marker	m2	23	G	S
+marker	m3	12	G	P
+marker	m4	21	G	P
+step	frame	8.75	1	=>	
+step	press	=>	
+step	frame	9.75	0	=>	
+step	frame	6.75	0	=>	
+step	reload	=>	
+step	frame	7.75	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	8.5	1	=>	
+step	frame	9	1	=>	
+step	frame	9.75	1	=>	
+step	reload	=>	
+step	press	=>	
+step	start	13	=>	
+step	reload	=>	
+step	frame	13.5	1	=>	
+step	frame	14	1	=>	
+step	frame	4	0	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	5.25	1	=>	
+step	frame	4.75	0	=>	
+step	press	=>	
+step	frame	5.75	0	=>	
+step	frame	6.5	1	=>	
+step	frame	6.5	0	=>	
+step	frame	6	0	=>	
+case	88	19	0
+marker	m0	12	E	S
+step	scrub	0	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	frame	2	1	=>	
+step	frame	0.5	0	=>	
+step	frame	1.5	1	=>	
+step	frame	3.5	1	=>	
+step	start	18	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	1.25	1	=>	
+step	frame	17	0	=>	
+step	scrub	1	=>	
+step	start	3	=>	
+step	scrub	0	=>	
+step	start	8	=>	
+step	scrub	0	=>	
+step	frame	5	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	6	0	=>	
+step	frame	7	1	=>	
+case	89	1	1
+marker	m0	0	G	P
+marker	m1	1	G	P
+marker	m2	0	G	N
+marker	m3	1	E	P
+marker	m4	1	E	N
+marker	m5	0	E	P
+step	frame	0	0	=>	m5,m0
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m5,m0
+step	frame	0.75	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m5,m0
+step	start	0	=>	m5,m0
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	start	0	=>	m5,m0
+step	frame	1	0	=>	m3,m1
+step	frame	0	0	=>	m5,m0
+case	90	15	15
+step	frame	15	0	=>	
+step	frame	14	0	=>	
+step	frame	15	1	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	2.25	1	=>	
+step	frame	3	1	=>	
+step	start	0	=>	
+step	frame	0.75	1	=>	
+step	frame	1.75	1	=>	
+step	frame	1.75	0	=>	
+step	frame	2	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	9	0	=>	
+step	frame	10.25	1	=>	
+step	press	=>	
+step	frame	11.25	0	=>	
+step	scrub	0	=>	
+step	frame	10.25	0	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	10.5	1	=>	
+step	scrub	1	=>	
+step	frame	11.25	1	=>	
+step	frame	12	1	=>	
+step	press	=>	
+step	frame	11	0	=>	
+step	frame	0	0	=>	
+case	91	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	0	E	P
+step	scrub	0	=>	
+step	frame	0	1	=>	
+step	start	0	=>	m3,m0,m1,m2
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	m3,m0,m1,m2
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m3,m0,m1,m2
+case	92	7	5
+marker	m0	3	E	S
+step	frame	6	0	=>	
+step	reload	=>	
+step	start	2	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	frame	4	0	=>	
+step	frame	6	1	=>	
+step	frame	6.5	1	=>	
+step	scrub	0	=>	
+step	frame	5	0	=>	
+step	scrub	1	=>	
+case	93	36	35
+marker	m0	34	E	P
+marker	m1	36	G	S
+marker	m2	32	E	N
+marker	m3	31	G	N
+marker	m4	2	G	P
+marker	m5	3	G	N
+marker	m6	25	G	P
+marker	m7	10	G	P
+step	frame	35.5	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	13	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	2	1	=>	m4
+step	start	34	=>	
+step	frame	35.5	1	=>	
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	frame	2.75	1	=>	m4
+step	reload	=>	
+step	frame	5	0	=>	
+step	frame	20	0	=>	
+case	94	2	2
+marker	m0	0	G	S
+marker	m1	2	E	S
+marker	m2	1	G	P
+marker	m3	2	E	P
+marker	m4	0	G	P
+step	frame	0	0	=>	m4
+step	reload	=>	
+step	frame	1	0	=>	m2
+step	reload	=>	
+step	frame	2	0	=>	m3
+step	frame	1.5	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	m2
+step	frame	1.25	1	=>	
+step	frame	0	0	=>	m4
+step	press	=>	
+step	scrub	1	=>	
+step	frame	1	1	=>	
+step	reload	=>	
+step	frame	2	0	=>	m3
+step	scrub	0	=>	
+step	start	1	=>	
+step	frame	2	0	=>	m3
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	start	0	=>	m4
+step	frame	1	0	=>	m2
+step	frame	0	0	=>	m4
+case	95	35	20
+marker	m0	31	E	S
+marker	m1	32	E	P
+marker	m2	0	E	N
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	frame	23	0	=>	
+step	scrub	1	=>	
+step	start	32	=>	
+step	frame	32.5	0	=>	
+step	frame	31.5	0	=>	m1
+step	reload	=>	
+step	frame	30.5	0	=>	
+step	press	=>	
+step	frame	31.5	0	=>	
+step	start	7	=>	
+step	frame	8	0	=>	
+step	frame	9.25	1	=>	
+step	reload	=>	
+case	96	30	0
+marker	m0	28	E	N
+step	frame	22	0	=>	
+step	scrub	1	=>	
+step	frame	24	0	=>	
+step	scrub	0	=>	
+step	frame	24	0	=>	
+step	frame	17	0	=>	
+step	frame	17.5	0	=>	
+step	frame	15	0	=>	
+step	frame	16	0	=>	
+case	97	38	0
+marker	m0	17	E	P
+marker	m1	7	G	P
+marker	m2	36	G	P
+marker	m3	18	E	P
+marker	m4	30	G	P
+marker	m5	6	E	P
+step	frame	1.5	1	=>	
+step	reload	=>	
+step	frame	4.5	0	=>	
+step	frame	4.75	1	=>	
+step	frame	6.25	1	=>	m5
+step	frame	37	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	start	6	=>	
+step	start	0	=>	
+step	frame	1.75	1	=>	
+case	98	2	0
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	1.25	1	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	frame	0.75	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	press	=>	
+step	frame	1	1	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	
+step	scrub	1	=>	
+step	start	1	=>	
+step	frame	0	1	=>	
+case	99	37	0
+step	frame	3	0	=>	
+step	press	=>	
+step	frame	33	0	=>	
+step	frame	32	0	=>	
+step	start	6	=>	
+step	frame	7	1	=>	
+step	press	=>	
+step	frame	8.5	1	=>	
+step	frame	7.5	0	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	3	1	=>	
+step	frame	29	0	=>	
+step	frame	28	0	=>	
+step	start	32	=>	
+step	frame	33	1	=>	
+step	frame	35	1	=>	
+step	reload	=>	
+step	frame	34	0	=>	
+case	100	15	7
+marker	m0	8	E	P
+step	frame	8	0	=>	m0
+step	press	=>	
+step	press	=>	
+step	frame	7	0	=>	
+step	scrub	0	=>	
+step	start	7	=>	
+step	start	9	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	8.5	0	=>	
+step	scrub	0	=>	
+step	frame	10.25	1	=>	
+step	frame	10.75	0	=>	
+step	start	7	=>	
+step	reload	=>	
+step	start	0	=>	
+case	101	1	1
+marker	m0	1	G	P
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m0
+step	start	0	=>	
+step	frame	1	0	=>	m0
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0.25	1	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	frame	1	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	m0
+step	start	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	
+case	102	1	1
+marker	m0	1	G	S
+marker	m1	0	E	P
+marker	m2	1	E	P
+marker	m3	1	E	P
+marker	m4	0	G	S
+marker	m5	0	E	P
+step	frame	0.25	1	=>	m1,m5
+step	reload	=>	
+step	frame	0	0	=>	m1,m5
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	frame	1	0	=>	m2,m3
+step	start	1	=>	
+step	frame	0	0	=>	m1,m5
+step	press	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	frame	0	1	=>	m2,m3,m1,m5
+step	scrub	1	=>	
+step	frame	1	0	=>	m2,m3
+step	start	0	=>	m1,m5
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+case	103	0	0
+marker	m0	0	E	N
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1.5	1	=>	
+step	frame	2	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+case	104	25	0
+marker	m0	21	G	N
+marker	m1	14	G	P
+step	start	0	=>	
+step	frame	1.75	1	=>	
+step	frame	3.5	1	=>	
+step	frame	4	1	=>	
+step	frame	4.25	1	=>	
+step	frame	6.75	0	=>	
+step	press	=>	
+case	105	32	13
+marker	m0	23	G	S
+marker	m1	29	G	P
+marker	m2	23	G	P
+step	press	=>	
+step	frame	14	0	=>	
+step	frame	15.25	1	=>	
+step	frame	16.25	0	=>	
+step	press	=>	
+case	106	0	0
+marker	m0	0	E	P
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	0	G	P
+marker	m4	0	G	N
+marker	m5	0	G	N
+marker	m6	0	G	S
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	start	0	=>	m0,m1,m2,m3
+step	frame	0	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	m0,m1,m2,m3
+case	107	13	2
+marker	m0	10	G	P
+marker	m1	1	G	N
+step	frame	3	1	=>	
+step	frame	4	0	=>	
+step	frame	5.75	1	=>	
+step	press	=>	
+step	frame	7.5	1	=>	
+step	reload	=>	
+step	frame	6.5	0	=>	
+step	frame	7.5	1	=>	
+step	start	9	=>	
+step	press	=>	
+step	reload	=>	
+case	108	13	13
+marker	m0	7	E	S
+marker	m1	12	G	P
+marker	m2	6	G	P
+marker	m3	0	E	S
+marker	m4	10	E	P
+marker	m5	7	E	N
+marker	m6	1	E	P
+marker	m7	12	G	P
+step	frame	0	1	=>	
+step	frame	2.5	0	=>	
+step	scrub	1	=>	
+step	frame	4.25	1	=>	
+step	frame	6	1	=>	m2
+step	frame	7	0	=>	
+step	start	6	=>	
+step	reload	=>	
+step	frame	7	0	=>	
+step	frame	8.5	1	=>	
+step	scrub	0	=>	
+step	frame	9.5	1	=>	
+step	frame	8.5	0	=>	
+step	reload	=>	
+step	start	3	=>	
+step	frame	2	0	=>	
+case	109	14	0
+marker	m0	5	G	S
+step	frame	0	0	=>	
+step	frame	3	0	=>	
+step	start	8	=>	
+step	frame	7	0	=>	
+step	frame	8	0	=>	
+step	frame	9	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	frame	1.5	1	=>	
+step	start	0	=>	
+step	start	12	=>	
+step	frame	9.5	0	=>	
+step	frame	8	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	1	1	=>	
+case	110	24	2
+marker	m0	9	G	P
+marker	m1	19	G	P
+marker	m2	24	G	P
+marker	m3	19	G	N
+step	frame	3	0	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	reload	=>	
+step	frame	3.75	1	=>	
+step	frame	4.25	1	=>	
+step	frame	4.5	1	=>	
+step	frame	21	0	=>	
+step	frame	20	0	=>	
+step	press	=>	
+step	start	11	=>	
+step	frame	12	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	1.75	1	=>	
+step	frame	0.25	0	=>	
+step	frame	0	0	=>	
+step	frame	1.75	1	=>	
+step	start	0	=>	
+step	frame	1.5	1	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	frame	16	0	=>	
+step	frame	17.5	1	=>	
+step	frame	17.75	1	=>	
+step	reload	=>	
+step	frame	19.25	1	=>	m1
+case	111	0	0
+marker	m0	0	G	S
+step	press	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	press	=>	
+case	112	15	9
+step	frame	10	0	=>	
+step	frame	12	1	=>	
+step	frame	8	0	=>	
+step	frame	7	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	8.75	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	9.75	0	=>	
+step	press	=>	
+step	frame	8.75	0	=>	
+step	reload	=>	
+step	frame	14	0	=>	
+step	frame	11.5	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	12.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+case	113	25	3
+marker	m0	11	E	P
+marker	m1	4	E	P
+marker	m2	11	G	N
+marker	m3	12	G	P
+marker	m4	11	E	P
+marker	m5	10	G	N
+marker	m6	12	G	P
+step	press	=>	
+step	frame	4	0	=>	m1
+step	frame	5.25	1	=>	
+step	start	3	=>	
+step	frame	5	1	=>	m1
+step	frame	4	0	=>	m1
+step	press	=>	
+step	frame	5.5	1	=>	
+step	reload	=>	
+step	frame	4.5	0	=>	
+step	frame	5.5	1	=>	
+step	frame	6	1	=>	
+step	frame	21	0	=>	
+step	frame	22.75	1	=>	
+step	reload	=>	
+step	frame	22.75	0	=>	
+step	press	=>	
+step	frame	24	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	25	0	=>	
+step	press	=>	
+case	114	2	2
+marker	m0	1	E	P
+marker	m1	1	G	S
+step	frame	0	0	=>	
+step	frame	1.25	1	=>	m0
+step	frame	1.25	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	0	1	=>	m0
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0.5	1	=>	
+step	frame	1.75	1	=>	m0
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+case	115	0	0
+marker	m0	0	G	S
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	116	1	0
+marker	m0	0	G	S
+marker	m1	1	G	P
+marker	m2	1	G	P
+marker	m3	0	G	N
+marker	m4	1	E	P
+step	frame	1	1	=>	m4,m1,m2
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m4,m1,m2
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	1	1	=>	
+case	117	14	6
+step	start	3	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	3	0	=>	
+step	frame	6	0	=>	
+step	reload	=>	
+step	start	2	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+case	118	1	0
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	frame	0.25	1	=>	
+step	press	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	0.5	1	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+case	119	2	1
+marker	m0	2	G	P
+marker	m1	0	G	P
+marker	m2	2	E	S
+marker	m3	1	E	P
+marker	m4	2	G	P
+marker	m5	0	E	P
+marker	m6	2	G	P
+step	start	0	=>	m5,m1
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m5,m1
+step	frame	1	1	=>	m3
+step	start	1	=>	
+step	frame	1	0	=>	
+case	120	36	0
+marker	m0	31	E	N
+marker	m1	5	E	P
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	frame	1.25	0	=>	
+step	start	10	=>	
+step	start	26	=>	
+step	frame	26.5	1	=>	
+step	frame	14	0	=>	
+step	reload	=>	
+step	frame	15.25	1	=>	
+step	frame	16.25	0	=>	
+step	frame	30	0	=>	
+step	reload	=>	
+step	frame	30.5	1	=>	
+step	press	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	31.25	1	=>	
+step	frame	31.75	1	=>	
+case	121	25	0
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	start	2	=>	
+step	frame	3	0	=>	
+step	start	19	=>	
+step	frame	20.5	1	=>	
+step	frame	18.5	0	=>	
+step	frame	19.75	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	frame	3.5	0	=>	
+step	scrub	1	=>	
+step	frame	4.5	1	=>	
+step	frame	3	0	=>	
+step	start	0	=>	
+case	122	11	0
+marker	m0	8	G	P
+marker	m1	0	E	P
+marker	m2	8	G	P
+marker	m3	2	E	P
+marker	m4	2	G	P
+marker	m5	2	E	P
+marker	m6	11	G	P
+step	frame	0	0	=>	
+step	frame	2.5	0	=>	
+step	frame	3.5	1	=>	
+step	frame	3.75	1	=>	
+step	start	0	=>	m1
+step	frame	2	1	=>	m3,m5,m4
+step	frame	5	0	=>	
+step	start	0	=>	m1
+step	frame	0.25	1	=>	
+step	start	6	=>	
+step	frame	8	0	=>	m0,m2
+step	reload	=>	
+step	frame	11	0	=>	m6
+step	reload	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	m1
+step	frame	1.5	0	=>	
+step	frame	2.5	0	=>	m3,m5,m4
+step	frame	5.5	0	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	3	1	=>	m3,m5,m4
+step	frame	3.25	1	=>	
+step	reload	=>	
+step	start	1	=>	
+step	frame	2.5	1	=>	m3,m5,m4
+case	123	20	0
+marker	m0	8	G	P
+marker	m1	12	G	N
+marker	m2	12	E	N
+step	frame	1.75	1	=>	
+step	start	13	=>	
+step	frame	14.25	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	14.25	0	=>	
+step	reload	=>	
+step	frame	16.75	0	=>	
+step	start	8	=>	
+step	press	=>	
+step	frame	7	0	=>	
+step	frame	7.75	1	=>	
+step	frame	9.25	0	=>	m0
+step	start	4	=>	
+step	frame	11	0	=>	
+step	press	=>	
+step	frame	12	0	=>	
+step	frame	13.5	1	=>	
+step	frame	15.25	1	=>	
+step	frame	13	0	=>	
+step	frame	14	0	=>	
+step	frame	13	0	=>	
+step	start	0	=>	
+step	frame	1.5	1	=>	
+case	124	17	3
+marker	m0	9	G	P
+marker	m1	11	G	S
+marker	m2	7	G	P
+marker	m3	10	G	N
+step	frame	3.5	1	=>	
+step	frame	6	0	=>	
+step	frame	5	0	=>	
+step	frame	6.75	1	=>	
+step	frame	7.75	0	=>	m2
+step	frame	9	0	=>	m0
+step	frame	10.25	1	=>	
+step	frame	11.25	0	=>	
+step	press	=>	
+step	press	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	9	0	=>	m0
+step	press	=>	
+step	frame	8	0	=>	
+step	start	17	=>	
+step	start	8	=>	
+case	125	8	6
+step	frame	7	0	=>	
+step	frame	6	0	=>	
+step	frame	5	0	=>	
+step	start	3	=>	
+step	frame	4.75	1	=>	
+step	frame	3	0	=>	
+step	frame	4.5	1	=>	
+step	frame	5	0	=>	
+step	frame	5.75	1	=>	
+case	126	38	26
+marker	m0	27	G	S
+marker	m1	13	E	P
+marker	m2	28	E	N
+marker	m3	35	E	P
+step	start	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	27	0	=>	
+step	frame	28.75	1	=>	
+step	frame	30	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	2	1	=>	
+case	127	28	0
+marker	m0	28	G	N
+marker	m1	2	E	P
+marker	m2	27	G	P
+marker	m3	15	E	N
+step	reload	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	2	0	=>	m1
+step	press	=>	
+step	start	22	=>	
+step	frame	23	0	=>	
+step	start	22	=>	
+step	frame	23.5	1	=>	
+step	frame	4	0	=>	
+step	frame	3	0	=>	
+step	frame	4	0	=>	
+step	press	=>	
+step	reload	=>	
+case	128	0	0
+marker	m0	0	G	S
+marker	m1	0	E	S
+marker	m2	0	G	P
+marker	m3	0	G	N
+marker	m4	0	E	P
+marker	m5	0	G	P
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m4,m2,m5
+step	press	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m4,m2,m5
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m4,m2,m5
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1	1	=>	
+step	reload	=>	
+case	129	1	0
+marker	m0	1	G	S
+marker	m1	0	G	P
+marker	m2	1	E	P
+marker	m3	1	E	N
+marker	m4	0	G	S
+marker	m5	1	E	S
+marker	m6	0	E	P
+marker	m7	0	G	P
+step	frame	0.75	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m6,m1,m7
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+case	130	8	8
+marker	m0	8	E	P
+marker	m1	1	G	N
+marker	m2	3	G	P
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	frame	3.5	0	=>	
+step	scrub	1	=>	
+step	start	2	=>	
+step	frame	2.25	1	=>	
+step	start	1	=>	
+step	frame	2.5	1	=>	
+step	start	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	start	2	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	2.75	1	=>	
+step	frame	3.25	1	=>	m2
+step	frame	6	0	=>	
+step	frame	7.25	1	=>	
+step	frame	7.5	1	=>	
+step	frame	6.5	0	=>	
+step	frame	8	1	=>	m0
+step	frame	0.75	1	=>	
+case	131	30	14
+marker	m0	0	G	P
+marker	m1	5	G	P
+marker	m2	27	E	P
+marker	m3	20	G	P
+marker	m4	5	G	P
+marker	m5	26	G	P
+marker	m6	29	G	P
+step	frame	14.5	1	=>	
+step	reload	=>	
+step	frame	26	0	=>	m5
+step	frame	7	0	=>	
+step	press	=>	
+step	frame	10	0	=>	
+step	scrub	0	=>	
+case	132	8	0
+marker	m0	3	G	P
+marker	m1	1	G	P
+marker	m2	3	E	N
+marker	m3	2	G	P
+step	start	1	=>	
+step	reload	=>	
+step	frame	3.5	0	=>	
+step	frame	7	0	=>	
+step	frame	8	0	=>	
+step	frame	8	0	=>	
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	frame	1.5	1	=>	m1
+step	scrub	1	=>	
+step	frame	4.5	0	=>	m0
+step	frame	3.5	0	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	start	1	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	m1
+step	frame	3.5	0	=>	m0
+step	start	0	=>	
+step	start	2	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	2	1	=>	
+step	frame	0	0	=>	
+step	frame	6	0	=>	
+case	133	13	13
+marker	m0	6	G	N
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	frame	2.5	1	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	frame	2	1	=>	
+step	frame	2.25	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	4	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	4	0	=>	
+step	frame	5.75	1	=>	
+case	134	28	0
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	start	26	=>	
+step	frame	25	0	=>	
+step	frame	25.5	1	=>	
+step	scrub	1	=>	
+step	frame	24.5	0	=>	
+step	frame	22	0	=>	
+step	frame	22.75	1	=>	
+case	135	0	0
+marker	m0	0	E	N
+step	frame	0.5	1	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+case	136	7	0
+marker	m0	4	E	P
+marker	m1	0	E	P
+marker	m2	1	E	P
+marker	m3	6	E	N
+marker	m4	5	G	S
+marker	m5	7	G	S
+marker	m6	0	G	P
+step	press	=>	
+step	frame	1	0	=>	m2
+step	frame	2.25	1	=>	
+step	frame	3.25	1	=>	
+step	frame	4.25	0	=>	m0
+step	scrub	0	=>	
+step	frame	5	1	=>	
+step	frame	6.75	1	=>	
+step	reload	=>	
+step	frame	6.25	0	=>	
+step	start	3	=>	
+step	frame	3.5	1	=>	
+step	frame	4.25	1	=>	m0
+step	frame	4	0	=>	m0
+step	frame	6	0	=>	
+step	frame	5	0	=>	
+step	reload	=>	
+step	frame	5.75	1	=>	
+step	start	7	=>	
+step	frame	0.5	1	=>	m1,m6
+step	press	=>	
+step	frame	0	0	=>	m1,m6
+step	start	6	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	6.75	1	=>	
+step	frame	0.5	1	=>	m1,m6
+step	reload	=>	
+step	frame	2	0	=>	
+case	137	2	2
+marker	m0	0	G	P
+marker	m1	1	G	N
+marker	m2	2	G	S
+marker	m3	0	E	P
+marker	m4	1	G	N
+marker	m5	2	E	S
+marker	m6	1	G	P
+marker	m7	2	G	P
+step	start	0	=>	m3,m0
+step	scrub	1	=>	
+step	frame	2	0	=>	m7
+step	frame	1	0	=>	m6
+step	frame	0	1	=>	m3,m0
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	1	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+case	138	2	0
+marker	m0	2	G	P
+marker	m1	2	G	P
+marker	m2	0	G	P
+marker	m3	0	E	S
+marker	m4	0	E	P
+marker	m5	0	G	P
+marker	m6	0	G	P
+marker	m7	1	G	S
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m4,m2,m5,m6
+step	frame	1	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	m0,m1,m4,m2,m5,m6
+case	139	1	0
+marker	m0	0	G	N
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+case	140	25	0
+marker	m0	0	G	P
+marker	m1	19	G	P
+marker	m2	14	E	P
+marker	m3	17	E	S
+marker	m4	11	G	S
+marker	m5	15	G	N
+marker	m6	20	G	P
+marker	m7	8	E	P
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	start	4	=>	
+step	reload	=>	
+step	frame	5.75	1	=>	
+step	frame	6.25	1	=>	
+case	141	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+step	scrub	1	=>	
+step	reload	=>	
+step	start	0	=>	m0,m1
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	m0,m1
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	start	0	=>	m0,m1
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	142	13	13
+marker	m0	9	G	P
+marker	m1	8	E	N
+marker	m2	8	G	P
+marker	m3	13	E	N
+step	frame	0	1	=>	
+step	frame	2.5	0	=>	
+step	frame	1.5	0	=>	
+step	frame	7	0	=>	
+step	scrub	0	=>	
+step	frame	8.5	1	=>	m2
+step	frame	10.5	1	=>	m0
+step	frame	7.5	0	=>	
+step	frame	6.5	0	=>	
+step	frame	9	0	=>	m0
+step	frame	10	0	=>	
+step	frame	0	0	=>	
+case	143	33	30
+marker	m0	5	E	P
+marker	m1	20	G	P
+marker	m2	8	G	P
+marker	m3	6	E	P
+marker	m4	20	E	P
+marker	m5	29	E	S
+marker	m6	24	G	P
+step	frame	32	0	=>	
+step	start	30	=>	
+step	frame	31	0	=>	
+step	frame	30	0	=>	
+step	start	0	=>	
+step	frame	0.5	1	=>	
+step	reload	=>	
+step	frame	1.5	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	15	=>	
+step	frame	16	0	=>	
+step	start	16	=>	
+step	reload	=>	
+step	frame	17	0	=>	
+step	frame	20	0	=>	m4,m1
+step	start	12	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	13	0	=>	
+step	frame	12	0	=>	
+step	press	=>	
+step	frame	13	0	=>	
+case	144	1	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	1	G	P
+marker	m3	0	E	P
+marker	m4	1	E	S
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	m2
+step	press	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m3,m0,m1
+step	frame	0	1	=>	
+step	frame	0.5	1	=>	
+step	frame	0	1	=>	m3,m0,m1
+step	frame	0	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	press	=>	
+case	145	6	0
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	1	1	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+case	146	37	4
+marker	m0	12	G	N
+marker	m1	29	E	P
+marker	m2	26	G	P
+marker	m3	12	G	S
+marker	m4	5	E	N
+marker	m5	31	E	S
+marker	m6	1	G	P
+marker	m7	11	G	P
+step	frame	4.25	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	5.25	0	=>	
+step	frame	19	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	20.5	1	=>	
+step	start	25	=>	
+step	frame	24	0	=>	
+step	frame	24.25	1	=>	
+step	frame	25.25	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	19	0	=>	
+step	frame	19.25	1	=>	
+step	frame	21	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	15	0	=>	
+case	147	29	0
+marker	m0	10	E	S
+marker	m1	1	G	N
+marker	m2	22	G	S
+marker	m3	17	G	S
+step	frame	1.25	1	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	2.25	1	=>	
+step	scrub	0	=>	
+step	frame	3.25	0	=>	
+step	reload	=>	
+step	frame	1.25	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	15	0	=>	
+step	frame	14	0	=>	
+step	start	11	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	2	1	=>	
+step	frame	12	0	=>	
+step	frame	13	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	2	0	=>	
+step	frame	22	0	=>	
+step	frame	22	0	=>	
+case	148	0	0
+marker	m0	0	G	P
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m0
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	start	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m0
+case	149	1	1
+marker	m0	1	G	P
+marker	m1	0	G	S
+marker	m2	0	G	P
+marker	m3	1	G	S
+marker	m4	0	E	P
+marker	m5	0	G	N
+marker	m6	0	G	P
+marker	m7	1	G	N
+step	press	=>	
+step	frame	0	0	=>	m4,m2,m6
+step	press	=>	
+step	start	0	=>	m4,m2,m6
+step	frame	1	0	=>	m0
+step	reload	=>	
+step	press	=>	
+step	frame	0.25	1	=>	m4,m2,m6
+step	frame	0	0	=>	m4,m2,m6
+step	frame	0	0	=>	
+step	frame	1	0	=>	m0
+step	frame	0	0	=>	m4,m2,m6
+step	press	=>	
+step	frame	1	0	=>	m0
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	m4,m2,m6
+case	150	2	2
+marker	m0	1	G	S
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	
+step	frame	0.75	1	=>	
+step	frame	1.75	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	frame	0	1	=>	
+case	151	0	0
+marker	m0	0	G	P
+marker	m1	0	G	N
+marker	m2	0	G	S
+marker	m3	0	G	S
+marker	m4	0	E	P
+marker	m5	0	E	P
+step	frame	0.25	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	m4,m5,m0
+step	scrub	0	=>	
+step	frame	0.25	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m4,m5,m0
+step	frame	0	0	=>	
+case	152	2	1
+marker	m0	0	G	P
+step	frame	0	0	=>	m0
+step	reload	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	1.25	1	=>	
+step	frame	2	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	start	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	m0
+step	frame	1.25	1	=>	
+step	frame	0	1	=>	m0
+step	frame	0.5	0	=>	
+step	frame	0	1	=>	m0
+step	start	1	=>	
+step	frame	1.75	1	=>	
+step	start	0	=>	m0
+step	frame	1	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m0
+step	frame	1	0	=>	
+case	153	34	9
+marker	m0	26	G	P
+marker	m1	20	E	P
+marker	m2	1	G	P
+marker	m3	11	G	S
+marker	m4	23	E	P
+marker	m5	6	G	S
+marker	m6	20	G	P
+marker	m7	22	G	P
+step	frame	11	0	=>	
+step	frame	8	0	=>	
+step	press	=>	
+step	frame	26	0	=>	m0
+step	press	=>	
+step	scrub	1	=>	
+step	frame	28	1	=>	
+step	frame	17	0	=>	m1,m6
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	20	0	=>	m1,m6
+step	press	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0.5	1	=>	
+step	frame	2	1	=>	m2
+step	press	=>	
+step	frame	3.25	1	=>	
+step	frame	3.75	1	=>	
+step	start	23	=>	
+case	154	19	0
+marker	m0	16	E	S
+step	start	18	=>	
+step	start	10	=>	
+step	start	7	=>	
+step	frame	5	0	=>	
+step	scrub	1	=>	
+step	frame	6	0	=>	
+step	frame	4	0	=>	
+step	frame	1	0	=>	
+step	frame	3	1	=>	
+step	frame	3.5	0	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	
+case	155	1	0
+marker	m0	1	G	P
+step	frame	0.5	1	=>	
+step	press	=>	
+step	frame	1	0	=>	m0
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	m0
+step	frame	0	0	=>	
+case	156	18	0
+marker	m0	7	E	P
+marker	m1	9	G	P
+marker	m2	9	E	S
+step	scrub	0	=>	
+step	frame	4	0	=>	
+step	start	13	=>	
+step	reload	=>	
+step	frame	14.75	1	=>	
+step	start	9	=>	
+step	frame	10	1	=>	
+step	frame	13	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	1.5	0	=>	
+step	start	5	=>	
+step	frame	4.5	0	=>	
+step	frame	5.5	1	=>	
+step	frame	10	0	=>	
+step	reload	=>	
+step	frame	9	0	=>	m1
+step	frame	10	1	=>	
+step	frame	14	0	=>	
+step	frame	13	0	=>	
+step	frame	14.25	1	=>	
+step	frame	15.5	1	=>	
+step	frame	16.25	1	=>	
+step	frame	17	1	=>	
+case	157	30	24
+step	start	5	=>	
+step	scrub	0	=>	
+step	start	1	=>	
+step	frame	0	0	=>	
+step	frame	1.25	1	=>	
+step	scrub	0	=>	
+step	frame	2	1	=>	
+step	reload	=>	
+step	frame	3	1	=>	
+step	start	0	=>	
+step	start	16	=>	
+step	start	10	=>	
+step	frame	10.75	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	reload	=>	
+case	158	20	6
+marker	m0	18	E	N
+marker	m1	8	E	N
+step	frame	5.5	0	=>	
+step	reload	=>	
+step	frame	15	0	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	0.5	0	=>	
+step	frame	16	0	=>	
+step	frame	15	0	=>	
+step	frame	12.5	0	=>	
+step	frame	13.25	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	2.75	1	=>	
+step	start	20	=>	
+step	frame	13	0	=>	
+case	159	9	0
+marker	m0	2	G	P
+marker	m1	0	G	P
+marker	m2	5	E	N
+marker	m3	8	E	S
+marker	m4	5	G	P
+step	frame	1.25	1	=>	
+step	frame	2.25	0	=>	m0
+step	start	1	=>	
+step	press	=>	
+step	frame	0.5	0	=>	
+step	frame	2.5	1	=>	m0
+step	start	7	=>	
+step	frame	6	0	=>	
+step	frame	7.5	1	=>	
+step	frame	8	0	=>	
+step	frame	8.25	1	=>	
+step	start	6	=>	
+case	160	9	2
+marker	m0	4	G	S
+marker	m1	3	G	P
+step	frame	3	0	=>	m1
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	6	0	=>	
+step	scrub	1	=>	
+case	161	2	0
+marker	m0	0	G	P
+marker	m1	0	G	N
+marker	m2	0	G	N
+step	frame	1.25	1	=>	
+step	start	2	=>	
+step	start	0	=>	m0
+step	frame	1.75	1	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	0.75	1	=>	m0
+step	start	2	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	2	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1.5	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0	1	=>	m0
+case	162	6	0
+marker	m0	4	G	P
+marker	m1	6	G	S
+marker	m2	6	E	P
+marker	m3	1	G	P
+marker	m4	5	G	N
+marker	m5	5	G	N
+marker	m6	1	G	P
+step	frame	1.5	1	=>	m3,m6
+step	frame	2	1	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	3.75	1	=>	
+step	start	6	=>	
+step	frame	0.25	1	=>	
+step	frame	1.5	1	=>	m3,m6
+step	press	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	1	0	=>	m3,m6
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	4	0	=>	m0
+step	frame	3	0	=>	
+step	press	=>	
+case	163	32	25
+step	frame	26.25	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	24.25	0	=>	
+step	frame	25	1	=>	
+case	164	6	1
+marker	m0	1	G	S
+marker	m1	2	G	N
+marker	m2	0	G	P
+marker	m3	0	G	P
+marker	m4	2	E	P
+step	frame	1.5	1	=>	
+step	scrub	1	=>	
+step	frame	3	0	=>	
+step	frame	4	1	=>	
+step	reload	=>	
+step	start	0	=>	m2,m3
+step	frame	1.5	0	=>	
+step	start	0	=>	m2,m3
+case	165	22	0
+marker	m0	11	G	P
+marker	m1	9	E	S
+marker	m2	5	E	S
+step	frame	1	0	=>	
+step	frame	19	0	=>	
+step	frame	19.75	1	=>	
+step	press	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	frame	21	0	=>	m0
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	1.75	1	=>	
+step	frame	3.5	1	=>	
+case	166	1	0
+marker	m0	1	G	N
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	0.5	1	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	reload	=>	
+case	167	25	24
+marker	m0	13	G	P
+marker	m1	25	G	P
+marker	m2	14	G	S
+marker	m3	17	E	S
+step	frame	0	1	=>	m1
+step	frame	1.5	1	=>	
+step	frame	3.5	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	2.5	0	=>	
+step	start	7	=>	
+step	frame	6	0	=>	
+step	frame	4	0	=>	
+step	scrub	1	=>	
+step	frame	5	1	=>	
+step	frame	5.75	1	=>	
+step	start	0	=>	
+step	frame	19	0	=>	
+case	168	0	0
+marker	m0	0	E	P
+marker	m1	0	E	N
+marker	m2	0	G	P
+marker	m3	0	G	P
+marker	m4	0	G	P
+marker	m5	0	E	P
+marker	m6	0	E	S
+marker	m7	0	E	P
+step	start	0	=>	m0,m5,m7,m2,m3,m4
+step	frame	0.5	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m0,m5,m7,m2,m3,m4
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0.75	1	=>	
+case	169	0	0
+marker	m0	0	G	S
+marker	m1	0	E	P
+marker	m2	0	E	P
+marker	m3	0	G	P
+marker	m4	0	E	P
+marker	m5	0	E	P
+marker	m6	0	E	P
+step	frame	0	1	=>	
+step	start	0	=>	m1,m2,m4,m5,m6,m3
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m1,m2,m4,m5,m6,m3
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	m1,m2,m4,m5,m6,m3
+case	170	32	27
+marker	m0	9	G	S
+marker	m1	6	G	S
+marker	m2	10	G	S
+marker	m3	8	G	P
+marker	m4	20	G	P
+step	frame	28.5	0	=>	
+step	frame	27.5	0	=>	
+step	reload	=>	
+step	start	11	=>	
+step	frame	13	1	=>	
+step	frame	14	0	=>	
+step	frame	15.5	1	=>	
+step	frame	16.5	0	=>	
+step	frame	18	1	=>	
+step	frame	11	0	=>	
+step	frame	10	0	=>	
+step	press	=>	
+step	frame	11	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	scrub	0	=>	
+case	171	18	0
+step	frame	0	0	=>	
+step	start	0	=>	
+step	start	5	=>	
+step	frame	7	0	=>	
+step	start	10	=>	
+step	frame	10.75	1	=>	
+step	frame	12.5	1	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	press	=>	
+step	start	3	=>	
+case	172	7	0
+marker	m0	7	E	P
+marker	m1	5	G	P
+marker	m2	3	E	P
+marker	m3	0	G	S
+marker	m4	2	E	P
+marker	m5	5	G	P
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	0.5	1	=>	
+step	frame	2.5	1	=>	m4
+step	frame	1	0	=>	
+step	frame	1.75	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	frame	3	1	=>	m2
+step	frame	3.5	1	=>	
+step	frame	4.5	1	=>	
+case	173	34	16
+marker	m0	10	G	P
+marker	m1	23	G	N
+marker	m2	32	G	P
+step	frame	18	1	=>	
+step	start	11	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	12	1	=>	
+step	frame	12	0	=>	
+step	frame	14	1	=>	
+step	frame	15	1	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	9	0	=>	
+step	press	=>	
+step	reload	=>	
+step	start	17	=>	
+step	frame	18	0	=>	
+step	press	=>	
+step	frame	19.25	1	=>	
+step	frame	21.75	0	=>	
+case	174	35	0
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	2.5	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	28	0	=>	
+step	frame	29.25	1	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	30.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	32.25	0	=>	
+step	frame	34.75	0	=>	
+step	frame	6	0	=>	
+step	start	13	=>	
+step	frame	13.75	1	=>	
+step	frame	14.75	0	=>	
+step	frame	26	0	=>	
+step	frame	27.5	1	=>	
+step	scrub	0	=>	
+step	frame	29.25	1	=>	
+case	175	32	22
+marker	m0	9	G	P
+marker	m1	26	G	P
+marker	m2	17	G	S
+marker	m3	8	E	S
+marker	m4	26	G	S
+marker	m5	22	G	N
+marker	m6	0	G	N
+step	start	10	=>	
+step	frame	17	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+case	176	19	11
+marker	m0	5	G	P
+marker	m1	18	E	N
+step	scrub	0	=>	
+step	frame	12.5	1	=>	
+step	frame	9	0	=>	
+step	frame	10.5	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	11.75	1	=>	
+step	start	8	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1.25	1	=>	
+step	start	18	=>	
+step	frame	18.25	1	=>	
+step	frame	13	0	=>	
+step	frame	12	0	=>	
+step	frame	16	0	=>	
+case	177	2	1
+marker	m0	1	G	S
+marker	m1	2	G	P
+marker	m2	1	E	P
+marker	m3	1	E	P
+marker	m4	0	E	P
+step	start	0	=>	m4
+step	frame	2	0	=>	m1
+step	frame	0	1	=>	m4
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m2,m3
+step	start	0	=>	m4
+step	frame	0	0	=>	
+step	frame	1	0	=>	m2,m3
+step	frame	1.25	1	=>	
+step	frame	0	0	=>	m4
+step	frame	2	0	=>	m1
+step	reload	=>	
+step	frame	0.5	0	=>	
+step	frame	1	1	=>	m2,m3
+step	frame	2	0	=>	m1
+step	reload	=>	
+case	178	7	0
+marker	m0	1	G	S
+marker	m1	4	G	P
+marker	m2	6	G	P
+step	reload	=>	
+step	frame	2	0	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	frame	6	1	=>	m2
+step	press	=>	
+step	frame	7	1	=>	
+step	frame	7	0	=>	
+step	frame	7	0	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	frame	2.5	0	=>	
+step	press	=>	
+step	frame	1.5	0	=>	
+step	frame	3.25	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	5.25	0	=>	m1
+step	reload	=>	
+step	frame	6.75	0	=>	m2
+step	frame	5	0	=>	
+step	start	0	=>	
+step	start	1	=>	
+step	scrub	1	=>	
+step	frame	5	0	=>	m1
+case	179	1	0
+marker	m0	1	E	S
+marker	m1	1	G	P
+marker	m2	0	G	P
+marker	m3	0	G	P
+marker	m4	0	G	P
+marker	m5	1	E	S
+step	frame	0	1	=>	
+step	frame	1	0	=>	m1
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	m2,m3,m4
+step	frame	1	0	=>	m1
+step	frame	0	1	=>	m2,m3,m4
+step	start	1	=>	
+step	frame	1	1	=>	
+step	start	1	=>	
+step	frame	1	1	=>	
+step	frame	0	1	=>	m2,m3,m4
+step	frame	1	0	=>	m1
+step	frame	0	1	=>	m2,m3,m4
+case	180	1	0
+marker	m0	0	G	S
+marker	m1	1	G	P
+marker	m2	0	E	P
+marker	m3	0	E	P
+marker	m4	0	G	P
+marker	m5	1	G	N
+marker	m6	0	E	S
+marker	m7	0	G	P
+step	start	0	=>	m2,m3,m4,m7
+step	frame	1	0	=>	m1
+step	start	0	=>	m2,m3,m4,m7
+step	press	=>	
+step	frame	0	1	=>	
+step	start	0	=>	m2,m3,m4,m7
+step	frame	0.75	1	=>	
+step	frame	1	0	=>	m1
+step	frame	0	0	=>	m2,m3,m4,m7
+step	frame	0.75	1	=>	
+step	start	0	=>	m2,m3,m4,m7
+step	frame	1	0	=>	m1
+step	scrub	1	=>	
+case	181	1	1
+marker	m0	1	G	P
+marker	m1	1	G	P
+marker	m2	0	E	N
+marker	m3	0	E	P
+marker	m4	0	E	S
+marker	m5	1	G	S
+marker	m6	1	G	S
+step	frame	1	0	=>	
+step	frame	0	1	=>	m3
+step	start	0	=>	m3
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	m0,m1
+step	frame	0.5	1	=>	m3
+step	frame	0.5	1	=>	
+step	frame	1	1	=>	m0,m1
+step	start	1	=>	
+step	reload	=>	
+case	182	18	0
+marker	m0	1	G	S
+marker	m1	13	G	N
+marker	m2	5	G	P
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	0.25	1	=>	
+step	frame	2.25	1	=>	
+step	start	0	=>	
+step	frame	1.75	1	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	frame	1.25	0	=>	
+step	frame	1.75	0	=>	
+step	frame	2.75	0	=>	
+step	scrub	1	=>	
+step	start	10	=>	
+step	frame	11.25	1	=>	
+step	press	=>	
+step	start	13	=>	
+step	frame	7	0	=>	
+step	reload	=>	
+step	frame	6	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	7	0	=>	
+step	frame	7.75	1	=>	
+step	frame	9.5	1	=>	
+step	frame	10.5	0	=>	
+step	press	=>	
+case	183	0	0
+marker	m0	0	G	N
+marker	m1	0	G	P
+marker	m2	0	G	N
+marker	m3	0	E	P
+marker	m4	0	G	P
+marker	m5	0	G	S
+marker	m6	0	G	S
+marker	m7	0	G	P
+step	frame	0.5	1	=>	
+step	reload	=>	
+step	frame	1.5	1	=>	
+step	start	0	=>	m3,m1,m4,m7
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	m3,m1,m4,m7
+step	scrub	0	=>	
+step	start	0	=>	m3,m1,m4,m7
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	1	1	=>	
+step	frame	1.75	1	=>	
+step	start	0	=>	m3,m1,m4,m7
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0.75	1	=>	
+step	frame	0.75	1	=>	
+step	frame	1.25	1	=>	
+case	184	28	25
+marker	m0	10	G	P
+marker	m1	16	G	P
+marker	m2	4	E	N
+step	frame	26.5	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	12	0	=>	
+step	frame	27	0	=>	
+step	start	24	=>	
+case	185	27	13
+marker	m0	19	G	P
+marker	m1	14	E	P
+step	frame	14.75	1	=>	m1
+step	start	0	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	frame	25	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1	1	=>	
+step	frame	8	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	start	12	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	13	0	=>	
+step	frame	13.75	1	=>	
+step	frame	14.75	1	=>	m1
+step	frame	15.75	1	=>	
+step	press	=>	
+step	frame	16.75	0	=>	
+step	frame	15.75	0	=>	
+step	frame	4	0	=>	
+step	frame	5.5	1	=>	
+case	186	17	6
+marker	m0	12	G	S
+marker	m1	1	G	P
+marker	m2	16	G	P
+marker	m3	7	G	P
+marker	m4	14	G	P
+marker	m5	15	E	N
+marker	m6	17	G	S
+marker	m7	12	G	P
+step	frame	8	0	=>	
+step	frame	10	1	=>	
+step	frame	10	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	start	0	=>	
+case	187	15	3
+marker	m0	9	G	P
+marker	m1	7	G	P
+marker	m2	1	G	N
+marker	m3	2	E	N
+marker	m4	11	G	P
+step	frame	4.75	1	=>	
+step	frame	5.75	0	=>	
+step	frame	7	0	=>	m1
+step	frame	6	0	=>	
+step	start	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	start	12	=>	
+step	frame	13	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	press	=>	
+case	188	24	16
+marker	m0	6	G	P
+marker	m1	23	E	P
+marker	m2	14	G	S
+marker	m3	14	G	P
+step	frame	17.25	1	=>	
+step	scrub	0	=>	
+step	frame	16.25	0	=>	
+step	frame	13.25	0	=>	
+step	frame	20	0	=>	
+step	frame	21	0	=>	
+step	frame	22.25	1	=>	
+step	frame	24	0	=>	
+step	frame	21	0	=>	
+step	frame	22.75	1	=>	
+step	start	5	=>	
+step	frame	4	0	=>	
+step	frame	6	1	=>	m0
+step	scrub	0	=>	
+step	start	8	=>	
+case	189	1	1
+marker	m0	1	E	P
+marker	m1	0	G	P
+marker	m2	0	G	S
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0	0	=>	m1
+step	frame	1	0	=>	m0
+step	press	=>	
+step	frame	1	1	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	start	1	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+case	190	27	6
+marker	m0	18	G	S
+step	frame	9	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	10	0	=>	
+step	frame	8	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	reload	=>	
+step	frame	8	0	=>	
+step	frame	11	0	=>	
+step	frame	9	0	=>	
+step	frame	11	1	=>	
+step	frame	12.5	1	=>	
+step	press	=>	
+step	frame	14	0	=>	
+step	frame	15	0	=>	
+step	frame	16	0	=>	
+step	frame	17	1	=>	
+step	frame	15	0	=>	
+step	scrub	0	=>	
+step	frame	16	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+case	191	11	9
+marker	m0	0	G	P
+marker	m1	11	G	S
+marker	m2	3	E	N
+marker	m3	0	G	N
+marker	m4	6	E	P
+marker	m5	3	E	P
+marker	m6	2	E	P
+marker	m7	3	E	P
+step	frame	11	0	=>	
+step	frame	10	0	=>	
+step	start	0	=>	m0
+step	press	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	7	0	=>	
+step	frame	6	0	=>	m4
+step	frame	7.5	1	=>	
+step	frame	8.5	0	=>	
+step	start	0	=>	m0
+step	frame	1.75	1	=>	
+step	frame	2.5	1	=>	m6
+step	frame	4.5	1	=>	m5,m7
+case	192	29	0
+marker	m0	22	G	P
+step	frame	1	1	=>	
+step	frame	2.75	1	=>	
+step	frame	4.25	1	=>	
+step	press	=>	
+step	frame	6	0	=>	
+step	scrub	0	=>	
+step	frame	7.75	1	=>	
+step	frame	6.75	0	=>	
+step	frame	4.75	0	=>	
+step	frame	5.75	1	=>	
+step	frame	7	1	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	1.25	1	=>	
+step	start	27	=>	
+step	frame	28.75	1	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	frame	2.25	0	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+case	193	20	7
+marker	m0	2	E	P
+marker	m1	12	G	P
+marker	m2	8	E	S
+marker	m3	2	G	P
+marker	m4	11	G	P
+marker	m5	2	G	P
+marker	m6	19	G	S
+step	frame	7.5	0	=>	
+step	frame	7	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	15	0	=>	
+step	frame	16	0	=>	
+step	frame	17	0	=>	
+step	reload	=>	
+step	frame	18.5	1	=>	
+step	frame	19.5	0	=>	
+step	start	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	1	=>	
+step	start	9	=>	
+step	frame	15	0	=>	
+step	frame	17	0	=>	
+step	reload	=>	
+step	start	18	=>	
+step	start	0	=>	
+step	frame	1.25	1	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+case	194	11	11
+marker	m0	2	G	P
+marker	m1	0	G	P
+step	frame	10	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	1	=>	m1
+step	frame	3	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	4.5	1	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	4.5	1	=>	
+step	frame	3.5	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	press	=>	
+case	195	36	0
+marker	m0	25	E	N
+marker	m1	0	E	P
+marker	m2	17	E	N
+marker	m3	13	G	N
+marker	m4	10	G	N
+marker	m5	28	E	P
+marker	m6	18	E	S
+step	frame	1.75	1	=>	
+step	frame	2.25	0	=>	
+step	frame	0.25	0	=>	
+step	start	0	=>	m1
+step	frame	14	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	14.75	1	=>	
+step	start	0	=>	m1
+step	scrub	0	=>	
+step	frame	30	0	=>	
+step	frame	31	1	=>	
+step	frame	33	0	=>	
+step	frame	35	0	=>	
+step	reload	=>	
+step	press	=>	
+step	scrub	0	=>	
+case	196	39	0
+marker	m0	18	G	P
+marker	m1	35	E	N
+step	frame	1.25	1	=>	
+step	frame	2.25	0	=>	
+step	frame	3.75	1	=>	
+step	frame	4	1	=>	
+step	reload	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	7	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	frame	1.5	0	=>	
+step	frame	2.5	1	=>	
+step	frame	28	0	=>	
+step	scrub	0	=>	
+step	frame	29	0	=>	
+step	frame	30	0	=>	
+step	frame	30.5	1	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	32.25	1	=>	
+step	frame	32.5	1	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	33.5	0	=>	
+step	frame	35.5	1	=>	
+step	scrub	0	=>	
+case	197	35	0
+marker	m0	24	G	S
+step	frame	0	0	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	frame	35	0	=>	
+step	press	=>	
+step	frame	32.5	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	start	26	=>	
+step	frame	8	0	=>	
+step	frame	9.25	1	=>	
+step	frame	8.25	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	1	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	1.5	1	=>	
+step	frame	20	0	=>	
+step	frame	20.75	1	=>	
+case	198	34	2
+step	scrub	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	2.25	1	=>	
+step	frame	3.25	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	start	31	=>	
+step	frame	20	0	=>	
+step	start	31	=>	
+step	start	10	=>	
+step	start	0	=>	
+step	frame	1.25	1	=>	
+step	frame	2.5	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	4.5	1	=>	
+step	frame	5	0	=>	
+step	frame	4	0	=>	
+step	frame	4	0	=>	
+step	frame	25	0	=>	
+step	frame	25	0	=>	
+step	frame	13	0	=>	
+case	199	13	2
+step	reload	=>	
+step	frame	3.75	1	=>	
+step	start	13	=>	
+step	frame	13	0	=>	
+step	reload	=>	
+step	start	12	=>	
+step	frame	0	1	=>	
+step	frame	0.5	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	1.75	1	=>	
+step	frame	2	1	=>	
+step	frame	10	0	=>	
+step	frame	10.75	1	=>	
+step	frame	12.25	1	=>	
+step	frame	11.25	0	=>	
+step	start	0	=>	
+step	start	11	=>	
+step	frame	8	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+case	200	31	7
+marker	m0	9	G	P
+marker	m1	13	E	P
+marker	m2	13	G	S
+step	frame	8	0	=>	
+step	frame	9	0	=>	m0
+step	start	0	=>	
+step	start	14	=>	
+step	frame	13	0	=>	m1
+step	frame	14	0	=>	
+step	scrub	0	=>	
+step	frame	14.75	1	=>	
+step	frame	15.25	1	=>	
+step	start	28	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	
+step	frame	2	0	=>	
+case	201	14	10
+marker	m0	1	G	S
+step	frame	7.5	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	8.75	1	=>	
+case	202	7	1
+marker	m0	6	E	S
+marker	m1	0	G	P
+step	frame	6	0	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	frame	6.5	1	=>	
+step	reload	=>	
+step	frame	7	0	=>	
+step	frame	0	1	=>	m1
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	start	0	=>	m1
+step	start	0	=>	m1
+step	frame	0.75	1	=>	
+step	frame	2	0	=>	
+step	scrub	1	=>	
+step	frame	2.5	1	=>	
+step	frame	3.25	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	5.25	0	=>	
+step	frame	5.5	1	=>	
+case	203	2	0
+marker	m0	1	G	S
+marker	m1	2	G	N
+marker	m2	0	G	P
+marker	m3	2	G	N
+marker	m4	0	G	N
+marker	m5	1	G	P
+marker	m6	0	G	S
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	1	=>	m2
+step	scrub	1	=>	
+step	frame	1.5	1	=>	
+step	frame	1	0	=>	
+step	frame	2	1	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	2	0	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	start	2	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	m5
+case	204	28	17
+marker	m0	0	G	P
+marker	m1	16	E	P
+marker	m2	25	E	N
+marker	m3	21	G	P
+step	press	=>	
+step	press	=>	
+step	start	7	=>	
+step	frame	8	1	=>	
+step	frame	8.75	1	=>	
+step	reload	=>	
+step	frame	9.75	0	=>	
+step	frame	10.75	1	=>	
+step	scrub	1	=>	
+step	frame	12.75	0	=>	
+step	frame	12.25	0	=>	
+step	frame	12.75	0	=>	
+step	frame	13.5	1	=>	
+step	frame	14.5	0	=>	
+case	205	2	0
+marker	m0	1	G	S
+marker	m1	0	E	P
+marker	m2	2	E	P
+marker	m3	1	E	P
+marker	m4	1	G	P
+marker	m5	2	G	P
+marker	m6	2	G	N
+marker	m7	1	G	S
+step	frame	1.5	1	=>	m3,m4
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0	1	=>	m1
+step	frame	1.25	1	=>	
+step	frame	0	0	=>	
+step	frame	2	1	=>	m2,m5
+step	scrub	1	=>	
+step	start	0	=>	m1
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	m1
+step	frame	1.25	1	=>	m3,m4
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	m2,m5
+step	frame	0	1	=>	m1
+case	206	0	0
+marker	m0	0	G	S
+marker	m1	0	G	N
+marker	m2	0	G	P
+marker	m3	0	G	S
+marker	m4	0	E	S
+step	frame	0	0	=>	
+step	start	0	=>	m2
+step	start	0	=>	m2
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	frame	1.75	1	=>	
+step	frame	2	1	=>	
+step	frame	0	0	=>	m2
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0.75	1	=>	
+case	207	1	0
+marker	m0	0	G	S
+marker	m1	1	E	P
+marker	m2	0	G	P
+marker	m3	1	G	P
+marker	m4	0	E	N
+marker	m5	0	G	P
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	frame	1	0	=>	m1,m3
+step	frame	0	0	=>	m2,m5
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	1	0	=>	m1,m3
+step	start	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	m2,m5
+case	208	22	21
+marker	m0	7	G	P
+marker	m1	5	G	P
+marker	m2	6	G	P
+marker	m3	0	E	N
+marker	m4	4	E	P
+marker	m5	8	E	P
+marker	m6	7	G	S
+step	frame	21.75	1	=>	
+step	press	=>	
+step	start	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	1.25	1	=>	
+step	reload	=>	
+step	frame	2.25	0	=>	
+step	frame	4.25	1	=>	m4
+step	start	4	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	press	=>	
+step	frame	4.75	1	=>	m4
+step	press	=>	
+step	press	=>	
+step	frame	17	0	=>	
+step	frame	18.25	1	=>	
+case	209	12	4
+step	frame	3	0	=>	
+step	press	=>	
+step	frame	1.5	0	=>	
+step	frame	2.75	1	=>	
+step	start	1	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	
+step	frame	3	0	=>	
+step	frame	4.5	1	=>	
+step	frame	7	0	=>	
+step	frame	8	0	=>	
+step	frame	8	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	press	=>	
+step	start	8	=>	
+case	210	9	6
+marker	m0	3	E	N
+marker	m1	2	E	N
+marker	m2	6	G	P
+marker	m3	2	G	N
+marker	m4	7	E	N
+marker	m5	4	G	S
+marker	m6	1	E	N
+marker	m7	8	E	N
+step	frame	7	1	=>	
+step	frame	9	0	=>	
+step	frame	2	0	=>	
+step	start	4	=>	
+step	frame	3	0	=>	
+step	frame	5	1	=>	
+step	reload	=>	
+step	frame	5.75	1	=>	
+step	start	5	=>	
+step	frame	8	0	=>	
+step	frame	6	0	=>	m2
+step	start	4	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	frame	6	1	=>	m2
+step	frame	5	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+case	211	16	0
+marker	m0	16	G	S
+marker	m1	16	E	P
+marker	m2	15	E	S
+step	reload	=>	
+step	frame	4	0	=>	
+step	reload	=>	
+step	frame	6	0	=>	
+step	scrub	0	=>	
+step	frame	7	0	=>	
+step	frame	8	1	=>	
+step	frame	9	0	=>	
+step	frame	10	0	=>	
+step	scrub	1	=>	
+step	frame	8.5	0	=>	
+step	frame	12	0	=>	
+step	frame	9	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	10	0	=>	
+step	frame	9	0	=>	
+step	frame	10.75	1	=>	
+case	212	37	10
+marker	m0	17	E	P
+marker	m1	5	G	S
+marker	m2	11	G	N
+step	press	=>	
+step	frame	10	0	=>	
+step	frame	12	1	=>	
+step	frame	32	0	=>	
+step	start	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	0.5	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	27	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0.75	1	=>	
+step	press	=>	
+step	frame	2.5	1	=>	
+step	frame	0.5	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	1.5	0	=>	
+case	213	1	1
+marker	m0	0	G	P
+marker	m1	0	G	N
+marker	m2	1	E	S
+marker	m3	1	G	N
+marker	m4	0	E	P
+marker	m5	0	E	P
+marker	m6	1	G	P
+marker	m7	0	G	P
+step	frame	0	1	=>	m4,m5,m0,m7
+step	frame	1	0	=>	m6
+step	frame	0	1	=>	m4,m5,m0,m7
+step	frame	0.5	0	=>	
+step	frame	1	0	=>	m6
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	start	1	=>	
+step	frame	0	0	=>	m4,m5,m0,m7
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m6
+step	reload	=>	
+step	start	1	=>	
+step	frame	0	0	=>	m4,m5,m0,m7
+step	reload	=>	
+step	scrub	0	=>	
+step	press	=>	
+case	214	15	0
+marker	m0	0	G	P
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	press	=>	
+step	frame	4	1	=>	
+step	start	0	=>	m0
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	scrub	1	=>	
+step	frame	3.75	1	=>	
+step	frame	2.75	0	=>	
+step	frame	4.25	1	=>	
+step	reload	=>	
+step	frame	14	0	=>	
+step	frame	14.5	1	=>	
+step	reload	=>	
+case	215	12	0
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	frame	3.75	0	=>	
+step	frame	0.75	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	2.75	1	=>	
+step	frame	4.25	1	=>	
+step	start	0	=>	
+step	frame	1.75	1	=>	
+step	frame	2	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	2	1	=>	
+step	frame	1	0	=>	
+step	frame	5	0	=>	
+step	frame	5.75	1	=>	
+step	start	8	=>	
+step	frame	7	0	=>	
+step	frame	7.5	1	=>	
+step	scrub	0	=>	
+case	216	0	0
+marker	m0	0	G	P
+marker	m1	0	E	S
+marker	m2	0	G	N
+marker	m3	0	G	P
+marker	m4	0	G	P
+marker	m5	0	G	P
+marker	m6	0	G	P
+marker	m7	0	G	S
+step	reload	=>	
+step	press	=>	
+step	reload	=>	
+step	start	0	=>	m0,m3,m4,m5,m6
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m0,m3,m4,m5,m6
+step	frame	0	0	=>	
+step	press	=>	
+case	217	0	0
+step	frame	0	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+case	218	20	0
+step	frame	8	0	=>	
+step	scrub	0	=>	
+step	frame	6	0	=>	
+step	frame	7	0	=>	
+step	frame	8.25	1	=>	
+step	scrub	0	=>	
+step	start	6	=>	
+step	frame	5	0	=>	
+step	frame	2	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	frame	11	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	11.25	1	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	18	0	=>	
+step	frame	6	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+case	219	1	0
+marker	m0	1	G	N
+marker	m1	1	G	P
+marker	m2	1	G	P
+marker	m3	0	G	P
+marker	m4	1	G	P
+marker	m5	1	G	N
+marker	m6	1	G	P
+marker	m7	1	E	N
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	1	0	=>	m1,m2,m4,m6
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+case	220	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	G	S
+marker	m3	0	G	P
+step	press	=>	
+step	start	0	=>	m0,m1,m3
+step	frame	0	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+case	221	32	0
+marker	m0	23	G	S
+marker	m1	11	G	P
+marker	m2	20	E	P
+step	frame	0.5	1	=>	
+step	frame	17	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	17.5	1	=>	
+step	frame	18.25	1	=>	
+step	frame	19	1	=>	
+step	frame	19.75	1	=>	
+step	start	0	=>	
+step	frame	2	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	2.75	1	=>	
+step	start	22	=>	
+step	frame	21	0	=>	
+step	reload	=>	
+step	frame	20	0	=>	m2
+step	reload	=>	
+step	start	31	=>	
+step	scrub	0	=>	
+step	frame	31.25	1	=>	
+step	press	=>	
+step	frame	31.75	0	=>	
+case	222	1	1
+marker	m0	1	E	P
+marker	m1	1	G	P
+marker	m2	1	E	S
+step	frame	1	0	=>	
+step	start	0	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	frame	1	1	=>	m0,m1
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	start	1	=>	
+case	223	27	15
+marker	m0	3	G	P
+marker	m1	23	G	S
+marker	m2	26	G	P
+marker	m3	7	G	S
+marker	m4	9	G	N
+marker	m5	9	G	P
+step	frame	16	0	=>	
+step	frame	16.25	1	=>	
+step	frame	18.25	1	=>	
+step	start	8	=>	
+step	frame	9	0	=>	m5
+step	frame	8	0	=>	
+step	frame	9.75	1	=>	m5
+step	start	20	=>	
+step	frame	21.25	1	=>	
+step	frame	20.25	0	=>	
+step	frame	21	1	=>	
+step	scrub	0	=>	
+case	224	18	0
+marker	m0	5	G	S
+marker	m1	1	G	P
+marker	m2	5	G	P
+marker	m3	10	E	P
+marker	m4	0	E	P
+marker	m5	6	G	P
+step	frame	0	0	=>	
+step	frame	1	1	=>	m1
+step	start	10	=>	
+step	start	6	=>	
+step	frame	7	0	=>	
+step	scrub	1	=>	
+step	start	12	=>	
+step	frame	12.75	1	=>	
+step	frame	9	0	=>	m3
+step	frame	10	0	=>	
+step	frame	10.25	1	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	m4
+step	frame	1.25	1	=>	m1
+step	press	=>	
+step	frame	0.25	0	=>	m1
+step	frame	1.25	0	=>	m1
+step	start	2	=>	
+step	frame	3.5	1	=>	
+case	225	10	0
+step	frame	1.75	1	=>	
+step	scrub	1	=>	
+step	frame	0.75	0	=>	
+step	frame	2.75	1	=>	
+step	frame	5.75	0	=>	
+step	frame	6.75	0	=>	
+step	frame	9	0	=>	
+step	frame	9	0	=>	
+step	frame	9.5	1	=>	
+step	frame	10	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	frame	1.5	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0.5	0	=>	
+step	frame	2	0	=>	
+step	frame	3.5	1	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	press	=>	
+case	226	13	6
+marker	m0	13	E	P
+marker	m1	11	E	P
+marker	m2	7	E	P
+marker	m3	8	G	P
+marker	m4	2	G	P
+marker	m5	13	E	S
+step	reload	=>	
+step	frame	7.5	1	=>	m2
+step	frame	8.5	0	=>	m3
+step	frame	7.5	0	=>	m3
+step	frame	8.5	1	=>	m3
+step	frame	8.5	0	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	7.5	0	=>	m3
+step	frame	8.5	0	=>	m3
+step	frame	9.5	0	=>	
+step	scrub	0	=>	
+step	frame	11	1	=>	m1
+step	frame	2	0	=>	m4
+step	frame	1	0	=>	
+step	frame	2.75	1	=>	m4
+step	scrub	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+case	227	2	0
+marker	m0	2	G	P
+marker	m1	0	G	P
+marker	m2	0	G	N
+marker	m3	0	G	P
+marker	m4	0	E	N
+step	press	=>	
+step	reload	=>	
+step	frame	1.5	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	m0,m1,m3
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	start	2	=>	
+step	frame	1	1	=>	m1,m3
+step	frame	0	1	=>	m0,m1,m3
+step	frame	1.75	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	m1,m3
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m1,m3
+step	frame	2	1	=>	m0
+step	start	0	=>	m1,m3
+step	frame	0	0	=>	
+step	frame	2	0	=>	m0
+step	frame	0.25	1	=>	m1,m3
+step	reload	=>	
+case	228	15	6
+marker	m0	3	E	S
+marker	m1	7	E	P
+marker	m2	11	G	N
+marker	m3	0	G	S
+step	frame	7	0	=>	m1
+step	start	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	start	15	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+step	frame	2.5	0	=>	
+step	frame	15	0	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	start	6	=>	
+step	frame	5	0	=>	
+case	229	0	0
+marker	m0	0	E	P
+marker	m1	0	G	P
+marker	m2	0	G	P
+step	start	0	=>	m0,m1,m2
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	start	0	=>	m0,m1,m2
+step	frame	0	0	=>	
+case	230	2	1
+marker	m0	1	G	P
+marker	m1	0	G	P
+marker	m2	2	G	P
+marker	m3	2	G	P
+marker	m4	1	E	S
+marker	m5	0	G	P
+marker	m6	0	G	P
+marker	m7	1	E	S
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	2	1	=>	m2,m3
+step	frame	0	0	=>	m1,m5,m6
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	m1,m5,m6
+step	frame	1	0	=>	m0
+step	frame	2	0	=>	m2,m3
+step	scrub	0	=>	
+case	231	34	11
+marker	m0	5	E	S
+marker	m1	6	G	N
+marker	m2	14	E	P
+marker	m3	9	G	S
+marker	m4	23	G	P
+step	press	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	frame	12.25	1	=>	
+step	scrub	1	=>	
+case	232	25	2
+step	frame	3.25	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	4.25	0	=>	
+step	start	23	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	24.75	1	=>	
+step	reload	=>	
+step	frame	22.75	0	=>	
+step	frame	21.75	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	20.75	0	=>	
+step	frame	21.5	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	20.5	0	=>	
+step	frame	22.5	1	=>	
+step	reload	=>	
+case	233	0	0
+marker	m0	0	G	P
+marker	m1	0	G	N
+marker	m2	0	G	P
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0	1	=>	m0,m2
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	m0,m2
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	press	=>	
+step	start	0	=>	m0,m2
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0	0	=>	m0,m2
+step	press	=>	
+case	234	5	0
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	1.75	1	=>	
+step	frame	0.75	0	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+case	235	23	18
+marker	m0	1	G	S
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	2	1	=>	
+step	frame	2.5	0	=>	
+step	press	=>	
+step	frame	4	1	=>	
+step	press	=>	
+step	frame	4	0	=>	
+step	frame	5	0	=>	
+step	frame	6	0	=>	
+step	frame	7.75	1	=>	
+step	scrub	1	=>	
+step	frame	9	1	=>	
+case	236	8	2
+marker	m0	0	E	N
+marker	m1	6	E	N
+marker	m2	5	G	S
+marker	m3	0	E	P
+marker	m4	1	E	P
+marker	m5	4	G	P
+marker	m6	2	G	S
+marker	m7	7	E	S
+step	frame	3	0	=>	
+step	frame	1	0	=>	m4
+step	start	0	=>	m3
+step	frame	1.25	1	=>	m4
+step	frame	3	0	=>	
+step	frame	4	0	=>	m5
+step	frame	0	0	=>	m3
+step	scrub	1	=>	
+case	237	1	0
+marker	m0	0	G	N
+marker	m1	1	G	P
+marker	m2	1	G	P
+marker	m3	0	G	N
+marker	m4	1	E	S
+marker	m5	0	G	P
+step	reload	=>	
+step	frame	1	0	=>	m1,m2
+step	start	0	=>	m5
+step	frame	1	0	=>	m1,m2
+step	frame	0	0	=>	m5
+step	frame	1	0	=>	m1,m2
+step	scrub	1	=>	
+step	frame	0	1	=>	m5
+step	frame	1	1	=>	m1,m2
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0.75	1	=>	
+step	start	0	=>	m5
+step	frame	0.75	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	m5
+case	238	22	16
+marker	m0	22	G	P
+marker	m1	22	E	P
+marker	m2	8	G	N
+marker	m3	13	E	N
+step	frame	15	0	=>	
+step	frame	16.25	1	=>	
+step	frame	17.25	1	=>	
+step	reload	=>	
+step	frame	17.75	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+case	239	1	1
+marker	m0	0	G	N
+marker	m1	1	G	P
+step	reload	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	start	1	=>	
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	m1
+step	frame	0	1	=>	
+step	start	0	=>	
+case	240	22	0
+step	start	22	=>	
+step	frame	21	0	=>	
+step	reload	=>	
+step	frame	21.75	1	=>	
+step	frame	22	0	=>	
+step	scrub	1	=>	
+step	frame	21	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	frame	1.75	1	=>	
+step	scrub	1	=>	
+step	frame	3.5	1	=>	
+step	frame	2	0	=>	
+step	frame	3.75	1	=>	
+step	frame	3.25	0	=>	
+step	press	=>	
+step	start	19	=>	
+step	frame	20.5	1	=>	
+step	frame	0	1	=>	
+step	start	0	=>	
+step	start	15	=>	
+step	frame	17.5	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+case	241	8	5
+marker	m0	2	G	P
+step	frame	6	1	=>	
+step	frame	7.25	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	frame	2	0	=>	m0
+step	frame	3.25	1	=>	
+step	start	8	=>	
+step	frame	7	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+case	242	33	29
+marker	m0	19	G	P
+marker	m1	18	E	N
+marker	m2	23	G	P
+step	frame	30.75	1	=>	
+step	press	=>	
+step	frame	32.75	1	=>	
+step	frame	3	0	=>	
+step	frame	4	0	=>	
+step	frame	20	0	=>	
+step	frame	21	1	=>	
+step	frame	20.5	0	=>	
+step	frame	23	0	=>	m2
+step	frame	24	0	=>	
+step	scrub	1	=>	
+step	frame	24.75	1	=>	
+step	start	13	=>	
+step	reload	=>	
+step	start	9	=>	
+step	press	=>	
+step	frame	7	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	6.5	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+case	243	2	0
+step	frame	0	0	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	press	=>	
+case	244	39	9
+marker	m0	29	E	P
+marker	m1	9	E	P
+marker	m2	0	E	N
+marker	m3	2	G	P
+marker	m4	31	G	P
+marker	m5	11	G	P
+step	frame	23	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	23.25	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	24.25	1	=>	
+step	press	=>	
+step	frame	25.25	1	=>	
+step	frame	26.75	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+case	245	12	8
+marker	m0	12	G	P
+step	frame	8.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	9.25	1	=>	
+case	246	19	14
+marker	m0	16	E	P
+marker	m1	9	G	N
+marker	m2	13	G	P
+marker	m3	17	G	P
+marker	m4	10	G	P
+marker	m5	1	E	P
+marker	m6	5	E	N
+step	scrub	1	=>	
+step	frame	11	0	=>	
+step	reload	=>	
+step	frame	12.5	1	=>	
+step	press	=>	
+step	frame	11.5	0	=>	
+step	start	0	=>	
+step	frame	14	0	=>	m2
+step	start	0	=>	
+step	frame	14	0	=>	
+step	frame	15.5	1	=>	
+case	247	1	1
+marker	m0	1	E	P
+marker	m1	1	G	N
+marker	m2	0	G	P
+marker	m3	0	G	P
+marker	m4	1	G	P
+marker	m5	1	E	P
+marker	m6	1	E	P
+marker	m7	1	G	P
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0	0	=>	m2,m3
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+case	248	2	0
+marker	m0	2	G	N
+marker	m1	2	G	P
+marker	m2	0	G	S
+marker	m3	1	G	S
+marker	m4	1	G	N
+step	frame	1.25	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	m1
+step	start	2	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	
+step	start	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m1
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	2	0	=>	m1
+case	249	6	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	E	N
+step	frame	5	0	=>	
+step	start	6	=>	
+step	frame	0.25	1	=>	m0,m1
+step	frame	0	0	=>	m0,m1
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	start	0	=>	m0,m1
+step	start	0	=>	m0,m1
+step	start	2	=>	
+step	reload	=>	
+step	frame	3.25	1	=>	
+step	frame	4.5	1	=>	
+step	press	=>	
+step	reload	=>	
+case	250	28	0
+marker	m0	25	G	S
+marker	m1	26	E	P
+marker	m2	6	E	P
+marker	m3	28	E	P
+marker	m4	27	E	S
+marker	m5	17	G	S
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	
+step	frame	2.75	1	=>	
+step	reload	=>	
+step	start	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	frame	2.5	1	=>	
+step	frame	24	0	=>	
+case	251	16	0
+marker	m0	5	G	N
+marker	m1	9	E	P
+marker	m2	4	G	S
+marker	m3	5	G	P
+step	press	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	frame	2.5	1	=>	
+step	reload	=>	
+step	start	14	=>	
+step	reload	=>	
+step	frame	13	0	=>	
+step	frame	12	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	start	1	=>	
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	start	4	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	2.5	1	=>	
+step	frame	3.75	1	=>	
+step	frame	2.75	0	=>	
+case	252	15	9
+step	start	4	=>	
+step	frame	13	0	=>	
+step	reload	=>	
+step	frame	12	0	=>	
+step	frame	11	0	=>	
+step	press	=>	
+step	frame	6	0	=>	
+step	frame	7	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	6	0	=>	
+step	start	2	=>	
+step	press	=>	
+step	frame	13	0	=>	
+step	frame	12	0	=>	
+step	start	7	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+case	253	10	10
+marker	m0	10	G	S
+marker	m1	2	G	N
+marker	m2	8	E	P
+step	frame	10	0	=>	
+step	frame	10	0	=>	
+step	press	=>	
+step	start	4	=>	
+step	frame	5.75	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	1.75	1	=>	
+step	frame	2.25	1	=>	
+step	frame	2.75	1	=>	
+step	frame	3.75	1	=>	
+step	frame	4.75	1	=>	
+step	frame	5	0	=>	
+case	254	5	0
+marker	m0	3	G	N
+marker	m1	0	G	S
+step	press	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+case	255	1	1
+step	frame	0	0	=>	
+step	start	0	=>	
+step	start	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	scrub	1	=>	
+step	start	1	=>	
+step	frame	1	1	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+case	256	37	1
+step	frame	1.5	1	=>	
+step	frame	36	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	start	24	=>	
+step	press	=>	
+step	frame	25.25	1	=>	
+case	257	11	5
+marker	m0	2	E	P
+marker	m1	3	E	N
+marker	m2	10	E	P
+marker	m3	8	G	P
+marker	m4	3	G	S
+marker	m5	9	G	P
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	start	4	=>	
+step	frame	4.5	0	=>	
+step	scrub	1	=>	
+step	frame	6	1	=>	
+step	frame	7.75	1	=>	
+step	start	0	=>	
+step	start	4	=>	
+step	frame	5.25	1	=>	
+step	scrub	0	=>	
+step	frame	4.25	0	=>	
+step	frame	6.25	1	=>	
+step	frame	3.75	0	=>	
+step	scrub	0	=>	
+step	frame	4.25	1	=>	
+step	reload	=>	
+step	frame	6.25	1	=>	
+step	frame	8	1	=>	m3
+step	scrub	1	=>	
+step	start	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	press	=>	
+case	258	17	6
+marker	m0	11	G	P
+marker	m1	7	G	P
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	3	0	=>	
+step	frame	0.5	0	=>	
+step	reload	=>	
+step	frame	2.25	1	=>	
+step	reload	=>	
+step	frame	3.25	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	frame	8	0	=>	
+step	press	=>	
+step	frame	7	0	=>	m1
+case	259	25	0
+marker	m0	12	G	P
+marker	m1	15	E	N
+step	frame	3	0	=>	
+step	frame	4	0	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	scrub	0	=>	
+step	start	18	=>	
+case	260	6	3
+marker	m0	5	G	N
+marker	m1	6	G	S
+marker	m2	6	G	S
+marker	m3	3	E	P
+marker	m4	6	G	N
+step	frame	4.75	1	=>	
+step	press	=>	
+step	frame	3.75	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	
+step	reload	=>	
+step	start	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	2.75	1	=>	
+step	frame	4.25	0	=>	m3
+step	reload	=>	
+step	frame	5.25	1	=>	
+step	start	6	=>	
+step	frame	4.5	0	=>	
+step	press	=>	
+step	frame	3.5	0	=>	
+step	scrub	0	=>	
+step	frame	4	1	=>	
+step	frame	4.75	1	=>	
+case	261	1	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	1	E	S
+marker	m3	0	E	P
+marker	m4	1	G	P
+step	start	0	=>	m3,m0,m1
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m3,m0,m1
+step	frame	0	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	start	0	=>	m3,m0,m1
+step	frame	0	1	=>	
+step	frame	1	0	=>	m4
+step	frame	0	1	=>	m3,m0,m1
+case	262	0	0
+marker	m0	0	E	N
+marker	m1	0	E	P
+step	scrub	1	=>	
+step	start	0	=>	m1
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m1
+step	reload	=>	
+step	frame	0	0	=>	
+case	263	0	0
+step	start	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	scrub	1	=>	
+case	264	1	0
+marker	m0	0	G	P
+marker	m1	1	G	P
+marker	m2	1	G	P
+marker	m3	1	E	N
+step	frame	0	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	m1,m2
+step	frame	0	0	=>	m0
+step	reload	=>	
+step	frame	0	0	=>	
+case	265	17	8
+marker	m0	2	G	P
+marker	m1	10	G	P
+marker	m2	8	E	S
+marker	m3	17	G	S
+marker	m4	1	G	P
+marker	m5	14	E	P
+marker	m6	5	E	S
+marker	m7	10	G	S
+step	frame	7	0	=>	
+step	start	13	=>	
+step	frame	11.5	0	=>	
+step	frame	12.75	1	=>	
+step	press	=>	
+step	frame	14.25	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+case	266	16	0
+marker	m0	14	G	S
+marker	m1	5	E	P
+step	frame	1.5	0	=>	
+step	frame	2	0	=>	
+step	frame	3	0	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	2	=>	
+step	frame	8	0	=>	
+step	frame	7	0	=>	
+step	press	=>	
+step	frame	2	0	=>	
+step	frame	2.75	1	=>	
+step	frame	5.25	0	=>	
+step	scrub	0	=>	
+step	frame	5.75	1	=>	
+step	frame	10	0	=>	
+step	scrub	1	=>	
+step	frame	11	0	=>	
+step	frame	12	1	=>	
+step	frame	13	0	=>	
+step	frame	10	0	=>	
+case	267	18	0
+marker	m0	16	E	P
+marker	m1	18	G	P
+marker	m2	7	G	P
+step	frame	0.25	1	=>	
+step	frame	1.25	0	=>	
+step	frame	0.25	0	=>	
+step	frame	1.25	0	=>	
+step	frame	0.25	0	=>	
+step	frame	1.75	1	=>	
+step	frame	3.75	1	=>	
+step	frame	4	1	=>	
+step	scrub	1	=>	
+step	frame	5	1	=>	
+step	frame	6.75	1	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	5.75	0	=>	
+step	frame	6.75	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	7.75	1	=>	m2
+step	start	0	=>	
+step	start	0	=>	
+step	frame	2	1	=>	
+step	frame	2.5	0	=>	
+step	start	13	=>	
+step	frame	12	0	=>	
+step	start	15	=>	
+step	frame	16	0	=>	m0
+step	frame	17	0	=>	
+case	268	16	1
+marker	m0	11	G	P
+step	frame	3	1	=>	
+step	frame	4.25	1	=>	
+step	scrub	0	=>	
+step	start	7	=>	
+step	press	=>	
+step	frame	6	0	=>	
+step	scrub	0	=>	
+step	frame	7	0	=>	
+step	frame	4	0	=>	
+step	frame	10	0	=>	
+step	frame	10	0	=>	
+step	frame	10.75	1	=>	
+step	frame	13	0	=>	
+step	scrub	1	=>	
+step	frame	12	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	13.5	0	=>	
+step	press	=>	
+step	frame	13	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	14.5	1	=>	
+step	press	=>	
+step	frame	0	1	=>	m0
+case	269	2	0
+marker	m0	1	G	P
+marker	m1	0	E	P
+marker	m2	1	E	P
+marker	m3	2	G	S
+marker	m4	2	E	S
+marker	m5	1	G	P
+marker	m6	1	E	P
+marker	m7	0	G	P
+step	reload	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	start	2	=>	
+step	frame	0	1	=>	m1,m7
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+case	270	31	0
+step	frame	1.25	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	4.25	0	=>	
+step	frame	2	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	2	1	=>	
+step	frame	1	0	=>	
+step	frame	29	0	=>	
+step	frame	30	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	start	4	=>	
+step	reload	=>	
+step	frame	6	1	=>	
+step	frame	5	0	=>	
+case	271	16	0
+marker	m0	16	G	P
+step	frame	0	0	=>	
+step	frame	1.25	1	=>	
+step	frame	2.5	1	=>	
+step	frame	3.75	1	=>	
+step	frame	4	1	=>	
+step	frame	12	0	=>	
+step	frame	11	0	=>	
+step	scrub	0	=>	
+step	frame	8	0	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	1.5	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	1.75	1	=>	
+step	scrub	1	=>	
+step	frame	7	0	=>	
+step	frame	7	0	=>	
+step	frame	8.25	1	=>	
+step	scrub	0	=>	
+step	frame	5.75	0	=>	
+step	frame	4.75	0	=>	
+step	frame	5	1	=>	
+case	272	14	0
+marker	m0	5	E	P
+marker	m1	14	G	S
+marker	m2	14	G	N
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1.25	1	=>	
+step	start	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	3.5	0	=>	
+step	frame	3.5	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	start	6	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	frame	7.75	1	=>	
+step	frame	10.75	0	=>	
+step	reload	=>	
+step	frame	9.75	0	=>	
+step	frame	10.75	0	=>	
+case	273	1	0
+marker	m0	0	G	S
+marker	m1	1	G	S
+marker	m2	0	G	P
+marker	m3	0	G	N
+marker	m4	0	G	P
+marker	m5	1	G	N
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m2,m4
+step	frame	0.5	0	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m2,m4
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	press	=>	
+step	frame	0	1	=>	m2,m4
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	start	0	=>	m2,m4
+step	start	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	m2,m4
+step	frame	0	1	=>	
+step	frame	0	1	=>	
+case	274	39	0
+marker	m0	9	G	P
+marker	m1	34	E	P
+marker	m2	22	E	N
+marker	m3	11	G	P
+marker	m4	36	G	P
+marker	m5	4	E	P
+marker	m6	12	G	S
+marker	m7	12	E	P
+step	frame	0	0	=>	
+step	frame	25	0	=>	
+step	frame	26.5	0	=>	
+step	frame	25.5	0	=>	
+step	frame	27	1	=>	
+step	frame	21	0	=>	
+step	press	=>	
+step	frame	19.5	0	=>	
+step	start	28	=>	
+step	reload	=>	
+step	frame	28.75	1	=>	
+step	start	30	=>	
+step	reload	=>	
+step	press	=>	
+step	start	31	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	29.5	0	=>	
+step	frame	31	1	=>	
+step	frame	31.5	0	=>	
+step	scrub	1	=>	
+step	frame	32	1	=>	
+step	frame	34	1	=>	m1
+step	frame	35.5	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+case	275	1	1
+marker	m0	1	G	P
+marker	m1	0	E	P
+step	scrub	0	=>	
+step	frame	1	1	=>	
+step	frame	1	1	=>	
+step	frame	0.5	0	=>	
+step	frame	0	0	=>	m1
+step	frame	0.25	1	=>	
+step	scrub	1	=>	
+step	frame	0	1	=>	m1
+step	scrub	1	=>	
+step	frame	0	1	=>	
+step	frame	1	0	=>	m0
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	0.75	1	=>	m1
+step	reload	=>	
+step	reload	=>	
+step	frame	0.75	0	=>	
+step	frame	0.75	1	=>	
+case	276	17	10
+marker	m0	5	E	P
+marker	m1	11	E	N
+marker	m2	0	G	N
+marker	m3	10	G	P
+marker	m4	7	G	N
+marker	m5	4	E	P
+marker	m6	9	G	S
+step	frame	8.5	0	=>	
+step	frame	8.75	1	=>	
+step	frame	11.75	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	10.75	0	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	1	1	=>	
+step	reload	=>	
+step	frame	5	0	=>	m0
+step	scrub	1	=>	
+case	277	8	0
+marker	m0	1	E	S
+marker	m1	3	G	P
+marker	m2	4	G	S
+step	frame	2	1	=>	
+step	frame	3	1	=>	m1
+step	press	=>	
+step	reload	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	0.75	1	=>	
+case	278	2	2
+marker	m0	0	E	N
+marker	m1	0	G	N
+marker	m2	2	E	P
+step	frame	2	0	=>	
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	start	2	=>	
+step	frame	2	0	=>	
+step	start	2	=>	
+step	frame	0	1	=>	
+step	start	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	1.25	1	=>	
+step	frame	0	1	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	m2
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	
+step	frame	1.5	0	=>	
+step	frame	0.5	0	=>	
+step	start	0	=>	
+case	279	20	17
+marker	m0	9	E	P
+marker	m1	17	E	N
+marker	m2	0	G	P
+marker	m3	20	E	N
+marker	m4	19	E	S
+marker	m5	15	E	P
+step	reload	=>	
+step	frame	16	0	=>	
+step	frame	17.25	1	=>	
+step	frame	17.5	1	=>	
+step	start	18	=>	
+step	frame	18.5	0	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	3	0	=>	
+step	frame	4.25	1	=>	
+step	frame	3.25	0	=>	
+case	280	12	0
+marker	m0	2	G	N
+marker	m1	1	G	S
+marker	m2	7	G	P
+marker	m3	9	G	P
+marker	m4	6	E	P
+marker	m5	7	G	S
+marker	m6	8	G	P
+step	start	11	=>	
+step	frame	8	0	=>	m6
+step	scrub	0	=>	
+step	start	12	=>	
+step	scrub	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1.5	0	=>	
+step	frame	0.5	0	=>	
+step	start	1	=>	
+step	frame	1.25	1	=>	
+case	281	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+step	frame	0.25	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	0.5	1	=>	
+step	press	=>	
+step	frame	0	0	=>	m0,m1
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m0,m1
+step	start	0	=>	m0,m1
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	press	=>	
+case	282	29	0
+step	frame	1	0	=>	
+step	frame	9	0	=>	
+step	reload	=>	
+step	frame	7	0	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	frame	13	0	=>	
+step	frame	13.5	0	=>	
+step	frame	11.5	0	=>	
+step	press	=>	
+step	frame	12.5	1	=>	
+step	frame	14	1	=>	
+step	start	1	=>	
+step	frame	2	0	=>	
+step	start	19	=>	
+step	frame	20.25	1	=>	
+step	press	=>	
+step	frame	22	1	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	14	0	=>	
+step	press	=>	
+case	283	11	0
+step	frame	1	0	=>	
+step	start	8	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	1.25	1	=>	
+step	frame	0.25	0	=>	
+step	frame	0.25	0	=>	
+step	scrub	1	=>	
+step	frame	1.25	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	1.75	1	=>	
+step	frame	0.75	0	=>	
+step	frame	2.25	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	frame	3.25	0	=>	
+step	frame	1.25	0	=>	
+step	frame	1.75	1	=>	
+step	press	=>	
+step	frame	0.75	0	=>	
+step	frame	6	0	=>	
+step	reload	=>	
+step	frame	5	0	=>	
+step	press	=>	
+case	284	34	32
+marker	m0	19	E	S
+marker	m1	19	G	N
+step	frame	7	0	=>	
+step	start	33	=>	
+step	frame	34	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	16	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	18	1	=>	
+step	frame	17	0	=>	
+step	frame	19	0	=>	
+step	frame	18	0	=>	
+case	285	8	1
+marker	m0	3	G	N
+marker	m1	7	G	S
+marker	m2	6	E	P
+marker	m3	4	G	P
+step	press	=>	
+step	reload	=>	
+step	frame	2.5	1	=>	
+step	start	4	=>	
+step	frame	5.5	0	=>	
+step	frame	4.5	0	=>	
+step	reload	=>	
+step	frame	3.5	0	=>	m3
+step	frame	4	0	=>	m3
+step	frame	7	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	start	5	=>	
+step	frame	6.75	1	=>	m2
+step	frame	4.75	0	=>	
+step	frame	5.75	0	=>	
+step	frame	6	1	=>	m2
+step	frame	6.25	1	=>	
+step	start	4	=>	
+step	frame	4.25	1	=>	
+step	press	=>	
+case	286	6	2
+marker	m0	3	G	N
+marker	m1	2	G	S
+marker	m2	6	G	P
+marker	m3	5	G	S
+marker	m4	5	E	P
+step	frame	2.5	1	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	start	3	=>	
+case	287	37	0
+marker	m0	19	G	N
+marker	m1	2	E	P
+marker	m2	2	E	P
+marker	m3	33	G	N
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	32	0	=>	
+step	frame	33	1	=>	
+step	press	=>	
+step	frame	34	0	=>	
+step	start	37	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	22	0	=>	
+step	frame	21	0	=>	
+step	frame	20.5	0	=>	
+step	press	=>	
+step	reload	=>	
+step	start	23	=>	
+step	frame	13	0	=>	
+step	frame	17	0	=>	
+step	frame	18.5	1	=>	
+step	start	9	=>	
+step	start	24	=>	
+step	frame	26	1	=>	
+step	frame	27	1	=>	
+step	frame	30	0	=>	
+step	frame	31	1	=>	
+step	start	19	=>	
+step	press	=>	
+case	288	38	0
+marker	m0	12	E	P
+marker	m1	33	G	S
+marker	m2	20	G	P
+marker	m3	0	G	P
+step	start	28	=>	
+step	frame	36	0	=>	
+step	start	14	=>	
+step	reload	=>	
+step	frame	14.25	1	=>	
+step	reload	=>	
+step	frame	13.25	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	14	1	=>	
+step	scrub	0	=>	
+step	frame	15	0	=>	
+step	frame	22	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	22.25	1	=>	
+step	reload	=>	
+step	frame	38	0	=>	
+step	frame	0.75	1	=>	m0
+step	frame	1.75	1	=>	
+step	reload	=>	
+step	frame	37	0	=>	
+step	frame	0	1	=>	m3
+step	press	=>	
+step	frame	29	0	=>	
+step	reload	=>	
+step	frame	30.5	1	=>	
+case	289	1	0
+marker	m0	1	E	P
+marker	m1	0	G	S
+marker	m2	0	E	P
+marker	m3	1	G	S
+marker	m4	1	G	P
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+case	290	5	2
+marker	m0	4	G	S
+step	frame	2.75	1	=>	
+step	start	3	=>	
+step	frame	4.75	1	=>	
+step	frame	3.75	0	=>	
+step	frame	5	0	=>	
+step	frame	0.75	1	=>	
+step	frame	3.25	0	=>	
+step	frame	1.75	0	=>	
+step	frame	2.75	1	=>	
+step	frame	3.5	1	=>	
+case	291	0	0
+marker	m0	0	E	P
+marker	m1	0	G	P
+marker	m2	0	G	S
+marker	m3	0	G	S
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m0,m1
+step	press	=>	
+step	reload	=>	
+step	frame	1	1	=>	
+step	frame	0.5	1	=>	m0,m1
+step	frame	0	0	=>	m0,m1
+case	292	1	1
+marker	m0	0	G	P
+marker	m1	0	E	P
+marker	m2	1	G	S
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m1,m0
+step	frame	0.75	1	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	0.5	1	=>	m1,m0
+step	reload	=>	
+step	start	1	=>	
+step	reload	=>	
+step	start	0	=>	m1,m0
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	scrub	0	=>	
+step	start	1	=>	
+step	frame	0.5	1	=>	m1,m0
+step	start	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	m1,m0
+step	frame	1	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m1,m0
+step	reload	=>	
+case	293	2	0
+marker	m0	1	G	P
+marker	m1	0	G	P
+marker	m2	1	G	N
+marker	m3	2	E	N
+step	reload	=>	
+step	frame	1	0	=>	m0
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	frame	0	0	=>	m1
+step	frame	1.25	1	=>	m0
+step	reload	=>	
+step	scrub	0	=>	
+case	294	6	0
+marker	m0	5	E	S
+marker	m1	3	E	P
+marker	m2	5	G	S
+marker	m3	6	G	P
+marker	m4	1	G	P
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	frame	1	0	=>	m4
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	m4
+step	frame	3.25	0	=>	
+step	frame	5.25	1	=>	
+step	press	=>	
+step	frame	5.75	1	=>	
+step	frame	6	0	=>	m3
+step	start	5	=>	
+step	press	=>	
+case	295	2	0
+marker	m0	2	E	S
+marker	m1	0	G	P
+marker	m2	1	G	P
+marker	m3	1	E	S
+marker	m4	2	G	N
+marker	m5	1	G	P
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	m2,m5
+step	frame	0	0	=>	m1
+step	frame	0.5	0	=>	
+step	frame	0	0	=>	m1
+step	frame	0.5	0	=>	
+step	reload	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m1
+step	press	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m1
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0.25	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	m1
+step	press	=>	
+step	frame	0	0	=>	
+case	296	9	4
+marker	m0	5	G	N
+marker	m1	2	G	P
+marker	m2	7	G	P
+marker	m3	7	E	P
+marker	m4	2	E	P
+marker	m5	2	E	P
+marker	m6	4	G	P
+step	reload	=>	
+step	frame	4.75	1	=>	
+step	frame	5.25	1	=>	
+step	start	0	=>	
+step	frame	1.5	1	=>	
+step	frame	4	0	=>	m6
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	frame	1	1	=>	
+step	frame	2	0	=>	m4,m5,m1
+step	press	=>	
+step	frame	3.25	1	=>	
+step	frame	3.5	1	=>	
+step	frame	5	1	=>	m6
+step	frame	6.25	1	=>	
+case	297	1	0
+marker	m0	1	E	S
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	1	G	P
+step	start	1	=>	
+step	start	0	=>	m1,m2
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	m3
+step	frame	0	0	=>	m1,m2
+step	press	=>	
+step	frame	1	1	=>	m3
+step	frame	1	0	=>	
+step	start	0	=>	m1,m2
+step	frame	1	0	=>	m3
+step	frame	1	0	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	m1,m2
+step	frame	0.5	1	=>	
+step	start	1	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m3
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	reload	=>	
+step	press	=>	
+case	298	1	1
+marker	m0	0	E	P
+marker	m1	1	E	P
+marker	m2	0	G	S
+step	frame	0.5	1	=>	m0
+step	frame	0	1	=>	m1,m0
+step	frame	1	0	=>	m1
+step	frame	0.5	1	=>	m0
+step	frame	0	0	=>	m0
+step	reload	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m0
+step	press	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	start	1	=>	
+step	frame	0	1	=>	m0
+step	frame	0.5	0	=>	
+step	start	0	=>	m0
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	1	=>	
+case	299	29	16
+marker	m0	0	E	N
+marker	m1	2	G	P
+marker	m2	19	E	P
+marker	m3	7	G	P
+marker	m4	3	E	P
+marker	m5	13	E	S
+marker	m6	12	G	P
+step	frame	16.5	1	=>	
+step	frame	17.5	1	=>	
+step	frame	20.5	0	=>	
+step	frame	21	1	=>	
+step	start	1	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	frame	5.5	1	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	1	1	=>	
+step	frame	1.5	0	=>	
+step	reload	=>	
+step	frame	2.5	1	=>	m1
+step	start	13	=>	
+step	reload	=>	
+step	frame	13.75	1	=>	
+step	frame	18	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	18.75	1	=>	
+step	frame	1	0	=>	
+step	frame	3.5	0	=>	
+case	300	9	7
+marker	m0	9	G	P
+marker	m1	6	G	P
+marker	m2	6	G	N
+marker	m3	6	G	N
+marker	m4	2	E	P
+marker	m5	7	G	S
+step	press	=>	
+step	frame	6	0	=>	m1
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	2	0	=>	m4
+step	frame	3.25	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0.75	0	=>	
+step	frame	1	1	=>	
+step	start	9	=>	
+step	frame	0.5	1	=>	m1
+step	frame	2.25	1	=>	
+case	301	39	36
+marker	m0	10	E	P
+marker	m1	17	G	S
+marker	m2	30	E	N
+step	frame	37	0	=>	
+step	scrub	0	=>	
+step	frame	39	1	=>	
+step	reload	=>	
+step	frame	37	0	=>	
+step	frame	36	0	=>	
+step	frame	37	1	=>	
+step	frame	28	0	=>	
+step	frame	30.5	0	=>	
+step	press	=>	
+step	start	6	=>	
+step	frame	7	0	=>	
+step	frame	6	0	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	1	1	=>	
+case	302	0	0
+marker	m0	0	E	P
+marker	m1	0	G	S
+marker	m2	0	G	N
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m0
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	m0
+step	frame	0.75	1	=>	
+case	303	9	0
+marker	m0	6	G	S
+marker	m1	4	G	N
+marker	m2	0	E	N
+marker	m3	9	G	S
+marker	m4	0	E	P
+marker	m5	3	G	P
+marker	m6	2	G	P
+step	scrub	1	=>	
+step	press	=>	
+step	frame	1.5	0	=>	
+step	frame	2	0	=>	m6
+step	frame	5	0	=>	
+step	reload	=>	
+step	frame	6.5	1	=>	
+step	frame	3.5	0	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	4.5	0	=>	
+step	frame	4.75	1	=>	
+case	304	5	0
+marker	m0	4	G	P
+marker	m1	5	E	S
+marker	m2	0	G	P
+marker	m3	4	G	P
+marker	m4	2	G	N
+marker	m5	3	G	N
+marker	m6	0	E	P
+marker	m7	1	G	N
+step	start	1	=>	
+step	scrub	1	=>	
+step	start	0	=>	m6,m2
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	frame	1.75	1	=>	
+step	press	=>	
+step	frame	2.75	1	=>	
+step	frame	3.75	0	=>	
+step	start	5	=>	
+step	scrub	0	=>	
+case	305	7	6
+marker	m0	1	G	P
+marker	m1	6	E	P
+marker	m2	5	E	P
+marker	m3	5	G	P
+marker	m4	4	G	P
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	m0
+step	start	2	=>	
+step	frame	1	0	=>	m0
+step	frame	4	0	=>	m4
+step	frame	5.75	1	=>	m2,m3
+step	frame	7	1	=>	m1
+step	frame	7	0	=>	
+step	frame	7	0	=>	
+step	frame	0.25	1	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+case	306	23	5
+marker	m0	4	G	S
+marker	m1	14	G	S
+step	scrub	0	=>	
+step	frame	6	0	=>	
+step	frame	6.25	1	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+case	307	2	1
+marker	m0	2	E	S
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	1.5	1	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	1.75	1	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	2	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	2	0	=>	
+step	frame	2	0	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+case	308	25	6
+marker	m0	12	G	P
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	7.5	1	=>	
+step	frame	6.5	0	=>	
+step	frame	7.25	1	=>	
+step	start	23	=>	
+step	frame	23.5	1	=>	
+step	start	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	1.25	1	=>	
+step	frame	14	0	=>	
+case	309	13	11
+marker	m0	2	E	S
+step	reload	=>	
+step	frame	12.5	1	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	start	4	=>	
+step	frame	3	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	9	0	=>	
+step	frame	9.25	1	=>	
+step	scrub	1	=>	
+step	frame	10.25	0	=>	
+step	start	2	=>	
+step	scrub	1	=>	
+step	frame	3	0	=>	
+step	start	13	=>	
+step	frame	12	0	=>	
+step	frame	11.5	0	=>	
+case	310	0	0
+marker	m0	0	E	P
+marker	m1	0	G	N
+marker	m2	0	E	P
+marker	m3	0	E	P
+marker	m4	0	G	N
+marker	m5	0	E	N
+marker	m6	0	G	P
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	start	0	=>	m0,m2,m3,m6
+step	frame	0	1	=>	
+step	frame	0.25	1	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	m0,m2,m3,m6
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	start	0	=>	m0,m2,m3,m6
+step	frame	0	1	=>	
+step	start	0	=>	m0,m2,m3,m6
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+case	311	0	0
+marker	m0	0	G	P
+marker	m1	0	G	P
+marker	m2	0	E	P
+marker	m3	0	G	S
+step	frame	0.25	1	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	reload	=>	
+case	312	17	0
+marker	m0	17	G	N
+marker	m1	0	G	P
+marker	m2	17	G	S
+marker	m3	4	G	P
+marker	m4	0	E	P
+marker	m5	17	E	P
+step	press	=>	
+step	frame	0.75	1	=>	
+step	frame	3.75	0	=>	
+step	frame	4.75	0	=>	m3
+step	frame	5.25	1	=>	
+step	press	=>	
+step	press	=>	
+step	frame	5.75	1	=>	
+step	frame	4.75	0	=>	
+step	press	=>	
+step	start	5	=>	
+case	313	31	6
+marker	m0	2	G	P
+step	frame	7	0	=>	
+step	frame	4	0	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	frame	1	1	=>	
+step	frame	2.25	1	=>	m0
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	start	19	=>	
+case	314	29	0
+marker	m0	15	G	S
+step	press	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	press	=>	
+step	start	6	=>	
+step	frame	7	1	=>	
+step	press	=>	
+step	frame	8.25	1	=>	
+case	315	1	0
+marker	m0	0	G	N
+marker	m1	1	E	P
+marker	m2	0	G	N
+marker	m3	1	G	S
+marker	m4	1	E	P
+marker	m5	0	G	P
+marker	m6	1	G	P
+marker	m7	1	E	P
+step	frame	0.5	0	=>	
+step	frame	0	1	=>	m1,m4,m7,m6,m5
+step	start	0	=>	m5
+step	frame	0.5	1	=>	
+step	frame	0.25	1	=>	m1,m4,m7,m6,m5
+step	scrub	0	=>	
+step	frame	0	1	=>	m1,m4,m7,m6,m5
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m1,m4,m7,m6
+step	frame	1	0	=>	
+step	frame	0.5	1	=>	m5
+step	start	0	=>	m5
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	m5
+step	press	=>	
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	m1,m4,m7,m6
+step	start	0	=>	m5
+step	frame	0.25	1	=>	
+step	scrub	1	=>	
+case	316	5	2
+marker	m0	5	G	N
+marker	m1	3	E	P
+marker	m2	4	E	S
+step	frame	1.5	0	=>	
+step	frame	2.5	1	=>	
+step	frame	1	0	=>	
+step	frame	2.75	1	=>	
+step	scrub	1	=>	
+step	frame	3	0	=>	m1
+step	scrub	1	=>	
+case	317	8	8
+marker	m0	7	E	P
+marker	m1	5	G	S
+marker	m2	2	G	N
+marker	m3	2	G	P
+marker	m4	8	G	P
+marker	m5	1	G	P
+step	frame	0	1	=>	
+step	frame	0.5	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	start	6	=>	
+step	frame	3	0	=>	
+step	frame	7	0	=>	m0
+step	frame	6	0	=>	
+step	frame	8	1	=>	m0,m4
+step	press	=>	
+step	frame	1	1	=>	m5
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0	0	=>	
+case	318	5	0
+marker	m0	1	G	P
+step	frame	1.25	1	=>	m0
+step	frame	0.25	0	=>	m0
+step	frame	1	0	=>	m0
+step	scrub	1	=>	
+step	frame	3	0	=>	
+step	frame	3.75	1	=>	
+step	frame	4	0	=>	
+step	frame	3	0	=>	
+step	scrub	0	=>	
+step	frame	4	1	=>	
+step	frame	5	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	4	0	=>	
+step	frame	1	0	=>	m0
+case	319	24	0
+marker	m0	24	G	P
+marker	m1	15	G	P
+marker	m2	18	E	P
+marker	m3	3	G	P
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	20	0	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	frame	7	0	=>	
+step	frame	12	0	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	14	0	=>	
+step	frame	3	0	=>	m3
+step	scrub	1	=>	
+step	scrub	1	=>	
+case	320	15	0
+marker	m0	14	E	N
+marker	m1	5	G	P
+marker	m2	1	E	P
+marker	m3	14	G	P
+marker	m4	14	G	S
+marker	m5	4	G	N
+step	press	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	2	1	=>	m2
+step	scrub	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+case	321	1	1
+marker	m0	0	E	S
+marker	m1	0	G	S
+marker	m2	1	G	N
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	start	1	=>	
+step	frame	0.25	1	=>	
+step	frame	0.75	1	=>	
+case	322	37	2
+marker	m0	12	G	N
+marker	m1	11	G	P
+marker	m2	5	G	P
+marker	m3	4	G	S
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	7	0	=>	
+step	frame	9	1	=>	
+step	frame	9.5	1	=>	
+step	frame	11.25	1	=>	m1
+step	reload	=>	
+step	frame	13	1	=>	
+step	frame	13.75	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	start	20	=>	
+step	start	16	=>	
+case	323	1	0
+marker	m0	0	G	P
+marker	m1	1	G	N
+marker	m2	1	G	S
+marker	m3	0	G	P
+marker	m4	0	E	P
+marker	m5	0	G	N
+marker	m6	0	E	P
+marker	m7	0	G	P
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	0	1	=>	m4,m6,m0,m3,m7
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	m4,m6,m0,m3,m7
+step	frame	0	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	m4,m6,m0,m3,m7
+step	frame	0	1	=>	
+case	324	36	2
+marker	m0	26	G	S
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	1	1	=>	
+step	frame	1.75	1	=>	
+case	325	32	13
+step	frame	14	0	=>	
+step	frame	8	0	=>	
+step	frame	7	0	=>	
+step	frame	8.5	1	=>	
+step	frame	7.5	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	9.5	1	=>	
+step	frame	10.5	0	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	12	0	=>	
+step	frame	9	0	=>	
+step	reload	=>	
+step	frame	9.5	1	=>	
+case	326	22	22
+marker	m0	2	G	P
+marker	m1	6	G	P
+marker	m2	17	E	N
+marker	m3	1	E	S
+step	start	4	=>	
+step	frame	18	0	=>	
+step	frame	19	1	=>	
+step	frame	17.5	0	=>	
+step	press	=>	
+step	frame	16.5	0	=>	
+step	frame	15.5	0	=>	
+step	frame	17	0	=>	
+step	frame	16	0	=>	
+step	frame	17	0	=>	
+step	start	0	=>	
+step	frame	0.75	1	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	start	0	=>	
+step	scrub	1	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	start	0	=>	
+case	327	26	17
+marker	m0	8	G	N
+marker	m1	26	G	P
+marker	m2	22	E	P
+marker	m3	11	G	P
+marker	m4	15	G	P
+marker	m5	10	G	S
+step	scrub	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	1.5	1	=>	
+step	frame	3.5	0	=>	
+step	frame	4.5	1	=>	
+step	press	=>	
+step	frame	6.5	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	9.5	0	=>	
+step	frame	6.5	0	=>	
+step	frame	17	0	=>	m4
+step	start	6	=>	
+step	frame	25	0	=>	m2
+step	reload	=>	
+step	frame	25	0	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+case	328	1	1
+marker	m0	0	G	N
+marker	m1	0	G	S
+marker	m2	0	E	S
+marker	m3	1	E	P
+marker	m4	1	E	P
+marker	m5	1	E	N
+step	frame	0.75	1	=>	
+step	frame	0.75	1	=>	
+step	frame	1	0	=>	m3,m4
+step	start	1	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0.5	1	=>	
+step	frame	0	1	=>	m3,m4
+step	press	=>	
+step	start	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+case	329	2	0
+marker	m0	0	G	N
+step	frame	1	1	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	1.5	1	=>	
+step	reload	=>	
+step	frame	0	1	=>	
+step	start	1	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	frame	0	1	=>	
+case	330	2	0
+marker	m0	2	G	P
+marker	m1	2	G	P
+marker	m2	2	G	P
+marker	m3	2	E	N
+marker	m4	2	G	P
+marker	m5	1	G	S
+step	press	=>	
+step	frame	1.5	1	=>	
+step	frame	2	0	=>	m0,m1,m2,m4
+step	scrub	0	=>	
+step	press	=>	
+step	frame	0.5	0	=>	
+step	scrub	1	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	331	33	0
+marker	m0	24	E	P
+marker	m1	21	G	P
+marker	m2	29	G	P
+marker	m3	3	E	P
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	1.75	1	=>	
+step	frame	3.25	1	=>	m3
+step	frame	3.5	1	=>	
+step	frame	3.75	1	=>	
+step	press	=>	
+step	frame	4.75	0	=>	
+step	start	2	=>	
+step	press	=>	
+step	frame	3	0	=>	
+step	frame	20	0	=>	
+case	332	1	0
+marker	m0	0	G	N
+marker	m1	0	G	S
+marker	m2	0	G	S
+marker	m3	0	E	N
+marker	m4	0	E	N
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	1	0	=>	
+case	333	25	25
+marker	m0	21	E	N
+marker	m1	10	G	P
+marker	m2	9	G	P
+marker	m3	16	E	P
+marker	m4	7	E	S
+marker	m5	19	E	P
+marker	m6	21	E	S
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	25	0	=>	
+step	frame	25	0	=>	
+step	frame	25	0	=>	
+step	frame	25	0	=>	
+step	start	20	=>	
+step	frame	24	0	=>	
+step	frame	21	0	=>	
+step	reload	=>	
+step	frame	22.75	1	=>	
+step	frame	23.75	0	=>	
+step	frame	24	1	=>	
+step	frame	25	0	=>	
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	
+step	frame	3.5	0	=>	
+step	press	=>	
+case	334	1	1
+marker	m0	0	E	P
+step	frame	0	0	=>	m0
+step	frame	0.5	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0.5	1	=>	
+step	start	0	=>	m0
+step	reload	=>	
+step	start	1	=>	
+step	start	0	=>	m0
+step	frame	0	1	=>	
+step	start	1	=>	
+step	press	=>	
+step	frame	0	1	=>	m0
+step	scrub	1	=>	
+step	frame	1	0	=>	
+step	start	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	0	1	=>	m0
+case	335	39	36
+marker	m0	29	G	P
+marker	m1	2	E	N
+step	frame	36.75	1	=>	
+step	scrub	0	=>	
+step	start	37	=>	
+step	frame	37.5	1	=>	
+step	frame	36.5	0	=>	
+step	frame	38.25	1	=>	
+step	press	=>	
+step	start	5	=>	
+step	scrub	1	=>	
+step	start	12	=>	
+step	frame	13	0	=>	
+step	frame	13	0	=>	
+step	frame	10	0	=>	
+step	scrub	0	=>	
+step	frame	12	1	=>	
+step	frame	11	0	=>	
+step	frame	12.5	1	=>	
+step	frame	10.5	0	=>	
+step	frame	11.75	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	12	1	=>	
+step	start	3	=>	
+step	frame	4	0	=>	
+step	start	14	=>	
+case	336	37	0
+marker	m0	34	G	S
+marker	m1	29	E	P
+marker	m2	18	E	S
+marker	m3	35	G	N
+marker	m4	18	E	S
+marker	m5	35	G	P
+marker	m6	5	E	N
+step	frame	14	0	=>	
+step	frame	15	0	=>	
+step	frame	14	0	=>	
+step	press	=>	
+step	frame	14.5	0	=>	
+step	frame	14	0	=>	
+step	press	=>	
+case	337	0	0
+marker	m0	0	E	P
+marker	m1	0	E	S
+marker	m2	0	G	P
+marker	m3	0	E	S
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	start	0	=>	m0,m2
+step	frame	0	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	m0,m2
+step	scrub	0	=>	
+step	start	0	=>	m0,m2
+step	reload	=>	
+step	reload	=>	
+case	338	23	20
+step	frame	21.75	1	=>	
+step	press	=>	
+step	start	0	=>	
+step	frame	12	0	=>	
+step	frame	12.75	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	11.25	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	8	0	=>	
+step	scrub	0	=>	
+case	339	39	0
+marker	m0	15	E	N
+marker	m1	34	E	P
+marker	m2	13	E	P
+marker	m3	35	E	N
+marker	m4	21	E	S
+marker	m5	8	G	P
+marker	m6	2	G	N
+step	frame	1	1	=>	
+step	frame	1.25	1	=>	
+step	frame	1.75	1	=>	
+step	frame	3.75	1	=>	
+step	frame	4.5	1	=>	
+step	frame	5.5	0	=>	
+step	frame	7.5	0	=>	
+step	frame	8.5	1	=>	m5
+step	reload	=>	
+case	340	8	0
+marker	m0	0	G	P
+marker	m1	2	G	N
+marker	m2	1	E	N
+marker	m3	5	E	P
+marker	m4	2	E	P
+marker	m5	3	G	P
+marker	m6	1	E	P
+marker	m7	8	G	S
+step	frame	3	0	=>	m5
+step	frame	3.25	1	=>	
+step	frame	5.25	1	=>	m3
+step	frame	5.75	1	=>	
+step	frame	7.75	1	=>	
+step	frame	7	0	=>	
+step	frame	0	1	=>	m0
+step	start	0	=>	m0
+step	scrub	0	=>	
+step	frame	2	1	=>	m6,m4
+step	frame	3.25	1	=>	m5
+step	press	=>	
+step	reload	=>	
+step	frame	3	0	=>	m5
+step	scrub	1	=>	
+step	frame	3.5	1	=>	
+step	frame	8	0	=>	
+step	start	0	=>	m0
+step	press	=>	
+step	scrub	1	=>	
+case	341	1	0
+marker	m0	0	E	P
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	m0
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	1	1	=>	
+step	start	0	=>	m0
+step	frame	1	0	=>	
+step	frame	0	1	=>	m0
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	1	=>	
+step	frame	1	0	=>	
+step	start	0	=>	m0
+step	start	0	=>	m0
+step	start	0	=>	m0
+step	frame	0.25	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	start	1	=>	
+step	scrub	0	=>	
+step	reload	=>	
+case	342	2	2
+marker	m0	0	G	N
+marker	m1	1	G	P
+marker	m2	1	E	P
+marker	m3	1	G	P
+marker	m4	2	E	N
+step	frame	1	1	=>	m2,m1,m3
+step	frame	0	1	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	0.75	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0.5	0	=>	
+step	frame	0	1	=>	m2,m1,m3
+case	343	29	0
+marker	m0	12	G	P
+marker	m1	3	G	N
+marker	m2	5	G	N
+marker	m3	17	G	S
+marker	m4	0	G	S
+marker	m5	0	G	P
+marker	m6	16	E	P
+step	scrub	0	=>	
+step	frame	21	0	=>	
+step	reload	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	20	0	=>	
+step	start	8	=>	
+step	frame	5	0	=>	
+step	start	2	=>	
+step	scrub	1	=>	
+step	frame	2	0	=>	
+step	frame	4	0	=>	
+step	start	17	=>	
+step	press	=>	
+step	frame	17.75	1	=>	
+step	frame	17.25	0	=>	
+step	start	22	=>	
+step	frame	26	0	=>	
+case	344	14	0
+marker	m0	7	E	P
+marker	m1	0	G	P
+marker	m2	11	G	S
+marker	m3	8	E	P
+marker	m4	10	E	S
+step	frame	0	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	1.25	1	=>	
+step	frame	0.25	0	=>	
+step	scrub	0	=>	
+step	scrub	0	=>	
+case	345	2	1
+marker	m0	0	G	N
+marker	m1	1	G	S
+marker	m2	0	G	S
+marker	m3	1	G	N
+marker	m4	1	G	P
+marker	m5	1	G	P
+marker	m6	1	G	P
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	m4,m5,m6
+step	frame	0	1	=>	
+step	frame	1	0	=>	m4,m5,m6
+step	frame	2	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	m4,m5,m6
+step	scrub	0	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1.5	1	=>	m4,m5,m6
+step	reload	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	0.5	0	=>	m4,m5,m6
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	1.5	0	=>	m4,m5,m6
+step	frame	2	1	=>	
+step	frame	0	0	=>	
+step	frame	1.75	1	=>	m4,m5,m6
+step	start	1	=>	
+step	frame	2	0	=>	
+case	346	0	0
+marker	m0	0	E	N
+marker	m1	0	G	P
+step	frame	1	1	=>	
+step	frame	0	0	=>	m1
+step	reload	=>	
+step	start	0	=>	m1
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+case	347	30	17
+marker	m0	14	E	P
+step	start	19	=>	
+step	frame	19	0	=>	
+step	frame	22	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	22.5	1	=>	
+step	scrub	0	=>	
+step	start	2	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	3.75	1	=>	
+step	frame	24	0	=>	m0
+step	frame	23	0	=>	
+step	frame	23	0	=>	
+step	press	=>	
+step	frame	22	0	=>	
+step	press	=>	
+step	frame	21	0	=>	
+step	frame	22	1	=>	
+step	frame	21	0	=>	
+step	frame	21.5	1	=>	
+step	start	1	=>	
+case	348	7	2
+marker	m0	7	E	S
+marker	m1	5	E	P
+marker	m2	6	E	P
+marker	m3	1	G	P
+marker	m4	1	G	P
+marker	m5	2	G	S
+marker	m6	2	G	P
+step	frame	2.75	1	=>	
+step	frame	2.75	0	=>	
+step	frame	4.5	1	=>	
+step	press	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	frame	3.5	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	4.25	1	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	frame	4	0	=>	
+step	frame	3	0	=>	
+step	frame	7	0	=>	
+step	frame	6	0	=>	m2
+step	reload	=>	
+step	frame	0	1	=>	
+case	349	19	0
+marker	m0	1	E	P
+marker	m1	15	G	S
+marker	m2	2	G	P
+marker	m3	7	G	P
+marker	m4	18	E	N
+marker	m5	13	G	P
+marker	m6	3	G	P
+step	frame	1	0	=>	m0
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	2	0	=>	m2
+step	frame	0	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+case	350	22	0
+marker	m0	10	E	P
+marker	m1	0	G	P
+marker	m2	1	E	N
+step	frame	5	0	=>	
+step	frame	2	0	=>	
+step	reload	=>	
+step	frame	3.25	1	=>	
+step	frame	14	0	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	start	8	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	9.75	1	=>	
+step	frame	10.75	0	=>	m0
+step	frame	11.75	0	=>	
+step	scrub	0	=>	
+step	frame	10.75	0	=>	
+step	frame	11.25	1	=>	
+step	press	=>	
+case	351	0	0
+marker	m0	0	G	S
+marker	m1	0	G	N
+marker	m2	0	G	N
+marker	m3	0	G	N
+marker	m4	0	G	P
+marker	m5	0	G	P
+marker	m6	0	E	P
+marker	m7	0	E	S
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	press	=>	
+step	start	0	=>	m6,m4,m5
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	frame	0	0	=>	m6,m4,m5
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+case	352	39	35
+step	start	7	=>	
+step	press	=>	
+step	press	=>	
+step	frame	8.25	1	=>	
+step	press	=>	
+step	start	21	=>	
+step	frame	20	0	=>	
+step	frame	20.25	1	=>	
+step	press	=>	
+step	frame	21.25	0	=>	
+step	frame	22.25	1	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	frame	0.5	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+case	353	2	2
+marker	m0	1	G	P
+marker	m1	0	E	P
+marker	m2	1	E	N
+marker	m3	1	G	P
+step	scrub	0	=>	
+step	frame	1	0	=>	m0,m3
+step	frame	0	0	=>	m1
+step	frame	2	1	=>	m0,m3
+step	frame	2	0	=>	
+step	frame	1	0	=>	m0,m3
+step	frame	0	1	=>	m1
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	start	0	=>	m1
+step	reload	=>	
+step	press	=>	
+step	reload	=>	
+case	354	2	2
+marker	m0	2	E	P
+marker	m1	0	G	N
+step	frame	2	0	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	1	=>	
+step	frame	2	0	=>	m0
+step	frame	0.25	1	=>	
+step	start	1	=>	
+step	frame	0	1	=>	m0
+step	scrub	0	=>	
+step	start	1	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0.25	1	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+case	355	0	0
+marker	m0	0	G	N
+marker	m1	0	G	P
+marker	m2	0	E	N
+marker	m3	0	G	N
+step	reload	=>	
+step	press	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	press	=>	
+step	scrub	1	=>	
+case	356	26	10
+marker	m0	0	G	N
+marker	m1	6	G	P
+marker	m2	2	E	P
+marker	m3	4	E	P
+marker	m4	9	G	S
+marker	m5	11	G	N
+marker	m6	15	G	P
+step	frame	9	0	=>	
+step	reload	=>	
+step	frame	19	0	=>	
+step	frame	20.75	1	=>	
+step	start	12	=>	
+step	frame	14	0	=>	
+step	frame	15.25	1	=>	m6
+step	reload	=>	
+step	frame	17.25	0	=>	
+step	press	=>	
+step	start	13	=>	
+step	frame	13.25	1	=>	
+step	start	11	=>	
+step	frame	12.75	1	=>	
+step	frame	13.25	1	=>	
+step	frame	13.75	1	=>	
+step	frame	14	0	=>	
+step	press	=>	
+step	frame	15.25	1	=>	m6
+step	frame	14.25	0	=>	m6
+step	frame	13.75	0	=>	
+step	frame	14.5	1	=>	
+case	357	34	22
+marker	m0	8	G	P
+step	scrub	0	=>	
+step	frame	22.75	1	=>	
+step	frame	28	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	11	0	=>	
+step	frame	12	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	13	1	=>	
+step	frame	14	0	=>	
+step	frame	13	0	=>	
+step	frame	13.5	1	=>	
+step	frame	11.5	0	=>	
+step	frame	12.5	0	=>	
+step	frame	13.75	1	=>	
+step	frame	14.75	1	=>	
+step	press	=>	
+step	frame	16	1	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	start	15	=>	
+step	frame	14	0	=>	
+step	frame	13	0	=>	
+case	358	24	22
+step	frame	23	0	=>	
+step	frame	0	1	=>	
+step	frame	8	0	=>	
+step	frame	6	0	=>	
+step	frame	7.25	1	=>	
+step	frame	11	0	=>	
+step	reload	=>	
+step	start	11	=>	
+step	frame	12	0	=>	
+step	reload	=>	
+step	frame	13	1	=>	
+step	frame	12	0	=>	
+step	reload	=>	
+step	start	0	=>	
+case	359	34	14
+marker	m0	21	E	P
+marker	m1	15	E	P
+marker	m2	3	G	P
+marker	m3	0	G	N
+marker	m4	24	G	S
+marker	m5	31	G	P
+step	frame	15.75	1	=>	m1
+step	press	=>	
+step	frame	12.75	0	=>	
+step	start	10	=>	
+step	press	=>	
+step	frame	25	0	=>	
+step	scrub	1	=>	
+step	frame	7	0	=>	
+step	press	=>	
+step	start	9	=>	
+step	press	=>	
+step	press	=>	
+step	press	=>	
+step	frame	10	1	=>	
+step	start	18	=>	
+case	360	6	0
+marker	m0	1	E	P
+step	frame	6	0	=>	
+step	press	=>	
+step	start	3	=>	
+step	frame	4.5	1	=>	
+step	frame	5	0	=>	
+step	frame	1	0	=>	m0
+step	frame	0	0	=>	
+step	start	6	=>	
+step	frame	0.25	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	6	0	=>	
+step	frame	0.5	1	=>	
+case	361	1	0
+marker	m0	0	E	P
+marker	m1	1	E	P
+step	frame	0	1	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	frame	1	0	=>	m1
+step	frame	0	1	=>	m0
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	0	=>	m0
+step	frame	0.5	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0	1	=>	m0
+step	start	0	=>	m0
+case	362	11	0
+step	scrub	1	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	frame	1.5	1	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	reload	=>	
+step	start	5	=>	
+step	start	6	=>	
+step	frame	7	0	=>	
+step	press	=>	
+step	frame	6	0	=>	
+step	scrub	1	=>	
+step	frame	7.5	1	=>	
+step	frame	9.5	0	=>	
+step	start	1	=>	
+step	reload	=>	
+step	start	0	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	2	0	=>	
+step	frame	0	0	=>	
+case	363	25	20
+marker	m0	3	G	P
+marker	m1	16	E	N
+marker	m2	4	G	P
+marker	m3	11	G	N
+marker	m4	16	G	N
+step	scrub	0	=>	
+step	reload	=>	
+step	start	0	=>	
+step	frame	16	0	=>	
+step	frame	17	0	=>	
+step	reload	=>	
+step	frame	19	0	=>	
+step	scrub	0	=>	
+step	frame	19.25	1	=>	
+step	start	7	=>	
+step	start	19	=>	
+case	364	23	0
+marker	m0	13	G	N
+marker	m1	1	G	S
+marker	m2	2	G	P
+marker	m3	17	G	P
+step	reload	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	0.25	1	=>	
+step	frame	1.75	0	=>	
+step	press	=>	
+step	start	18	=>	
+step	press	=>	
+step	frame	17	0	=>	m3
+step	frame	20	0	=>	
+step	start	13	=>	
+step	frame	1	0	=>	m2
+step	frame	1.75	1	=>	
+step	scrub	0	=>	
+step	frame	23	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+case	365	0	0
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	0	1	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+case	366	2	0
+marker	m0	0	G	P
+marker	m1	1	G	P
+marker	m2	2	G	P
+marker	m3	2	G	S
+marker	m4	0	G	P
+marker	m5	1	G	P
+step	reload	=>	
+step	frame	1	0	=>	m1,m5
+step	frame	0	0	=>	m0,m4
+step	press	=>	
+step	start	0	=>	m0,m4
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	1	0	=>	m1,m5
+step	frame	0	1	=>	m2,m0,m4
+step	frame	1	0	=>	m1,m5
+step	frame	2	0	=>	m2
+step	frame	2	0	=>	
+step	scrub	0	=>	
+step	frame	2	0	=>	
+case	367	32	20
+marker	m0	5	E	S
+marker	m1	11	G	P
+marker	m2	14	E	N
+marker	m3	31	G	P
+step	frame	21	0	=>	
+step	frame	18.5	0	=>	
+step	frame	19.5	0	=>	
+step	start	20	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	22.5	0	=>	
+step	press	=>	
+step	frame	21	0	=>	
+step	frame	22	0	=>	
+step	scrub	1	=>	
+step	frame	21	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	reload	=>	
+case	368	10	2
+step	press	=>	
+step	frame	2.75	1	=>	
+step	frame	4	1	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	start	4	=>	
+step	frame	1.5	0	=>	
+step	scrub	0	=>	
+step	frame	2.5	1	=>	
+step	frame	1.5	0	=>	
+step	frame	2.5	1	=>	
+step	press	=>	
+step	reload	=>	
+step	start	8	=>	
+step	frame	9.5	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	369	0	0
+marker	m0	0	E	P
+marker	m1	0	G	P
+marker	m2	0	G	P
+marker	m3	0	E	S
+marker	m4	0	G	P
+step	frame	1	1	=>	
+step	frame	0	0	=>	m0,m1,m2,m4
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	frame	1	1	=>	
+case	370	11	7
+step	press	=>	
+step	frame	8.75	1	=>	
+step	reload	=>	
+step	press	=>	
+step	frame	9	1	=>	
+step	start	11	=>	
+step	reload	=>	
+step	frame	10.5	0	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	2	1	=>	
+step	frame	2.25	1	=>	
+step	frame	3	1	=>	
+step	frame	4.5	0	=>	
+step	frame	1.5	0	=>	
+step	frame	2.5	0	=>	
+step	scrub	0	=>	
+step	frame	1.5	0	=>	
+case	371	17	9
+marker	m0	1	E	P
+marker	m1	6	E	P
+step	frame	8	0	=>	
+step	start	13	=>	
+step	frame	13.75	1	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	frame	12.75	0	=>	
+step	frame	14	1	=>	
+step	start	2	=>	
+step	frame	2.5	1	=>	
+step	frame	3.5	1	=>	
+step	frame	4.75	1	=>	
+step	scrub	1	=>	
+step	frame	9	0	=>	m1
+step	frame	6.5	0	=>	
+step	frame	7.5	0	=>	
+step	scrub	0	=>	
+step	frame	9	1	=>	
+step	reload	=>	
+step	frame	11	1	=>	
+step	frame	7	0	=>	
+step	scrub	0	=>	
+step	frame	7.75	1	=>	
+step	frame	9.25	0	=>	
+step	frame	9.5	1	=>	
+step	frame	8.5	0	=>	
+step	frame	10	0	=>	
+step	frame	9	0	=>	
+case	372	28	21
+marker	m0	21	G	P
+marker	m1	22	E	S
+marker	m2	7	G	P
+marker	m3	16	G	P
+marker	m4	2	G	N
+step	scrub	0	=>	
+step	frame	21.25	1	=>	
+step	frame	20.25	0	=>	m0
+step	frame	21.25	0	=>	m0
+step	frame	20.25	0	=>	m0
+step	press	=>	
+step	frame	21.25	0	=>	m0
+step	frame	20.25	0	=>	m0
+step	frame	21.25	0	=>	m0
+step	frame	22.75	0	=>	
+step	frame	23.25	0	=>	
+step	frame	20.25	0	=>	
+step	frame	21.75	0	=>	
+step	frame	22.5	1	=>	
+step	frame	23.25	1	=>	
+step	frame	24.25	0	=>	
+case	373	26	25
+marker	m0	6	G	N
+marker	m1	18	G	N
+step	frame	24	0	=>	
+step	frame	14	0	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	frame	0	0	=>	
+step	start	2	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	frame	3	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+step	frame	3	0	=>	
+step	frame	4.5	0	=>	
+step	frame	5.75	1	=>	
+step	scrub	1	=>	
+step	frame	11	0	=>	
+step	frame	12.5	0	=>	
+step	frame	10	0	=>	
+case	374	2	0
+marker	m0	1	E	N
+marker	m1	0	G	P
+marker	m2	2	G	P
+marker	m3	2	G	P
+marker	m4	2	E	P
+marker	m5	2	G	N
+marker	m6	0	E	P
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	1.5	1	=>	
+step	frame	0.5	0	=>	
+step	frame	0	0	=>	m6,m1
+step	frame	0	0	=>	
+step	start	0	=>	m6,m1
+step	scrub	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	frame	1	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	0	0	=>	m6,m1
+step	reload	=>	
+step	frame	2	0	=>	m4,m2,m3
+step	frame	0	1	=>	m6,m1
+step	start	0	=>	m6,m1
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	1.5	0	=>	
+step	frame	0.5	0	=>	
+step	frame	1.75	1	=>	
+case	375	13	0
+marker	m0	10	G	N
+marker	m1	7	E	P
+marker	m2	0	G	P
+marker	m3	10	E	S
+marker	m4	4	G	N
+step	start	0	=>	m2
+step	start	0	=>	m2
+step	frame	1.5	1	=>	
+step	press	=>	
+step	frame	3.25	1	=>	
+step	frame	11	0	=>	
+step	start	0	=>	m2
+step	frame	1.25	1	=>	
+step	frame	3.25	1	=>	
+step	frame	4.25	0	=>	
+step	reload	=>	
+case	376	24	0
+marker	m0	1	G	P
+marker	m1	1	G	N
+marker	m2	0	E	P
+step	press	=>	
+step	start	17	=>	
+step	frame	16	0	=>	
+step	scrub	0	=>	
+step	reload	=>	
+step	frame	3	0	=>	
+step	frame	4	0	=>	
+step	start	24	=>	
+step	frame	24	0	=>	
+step	frame	24	0	=>	
+step	frame	23	0	=>	
+step	press	=>	
+step	reload	=>	
+case	377	19	16
+marker	m0	19	G	P
+marker	m1	7	E	P
+marker	m2	14	G	P
+marker	m3	13	E	N
+marker	m4	0	E	S
+step	scrub	1	=>	
+step	start	5	=>	
+step	frame	6	0	=>	
+step	frame	6.5	1	=>	
+step	reload	=>	
+step	frame	7	1	=>	m1
+step	scrub	0	=>	
+step	reload	=>	
+step	start	15	=>	
+step	frame	15.5	1	=>	
+step	reload	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	19	0	=>	m0
+step	frame	0	1	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	3	1	=>	
+step	start	0	=>	
+step	reload	=>	
+step	frame	1.25	1	=>	
+step	frame	2.75	0	=>	
+step	frame	1.75	0	=>	
+step	start	15	=>	
+step	frame	15.75	1	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+case	378	16	3
+marker	m0	10	E	P
+marker	m1	3	G	P
+marker	m2	16	G	S
+marker	m3	14	G	P
+step	reload	=>	
+step	frame	3	0	=>	
+step	start	0	=>	
+step	press	=>	
+step	frame	1.75	1	=>	
+step	frame	2.25	1	=>	
+step	frame	3.75	1	=>	m1
+step	frame	4.25	1	=>	
+step	start	4	=>	
+step	reload	=>	
+step	frame	5	0	=>	
+step	start	0	=>	
+step	frame	0.25	1	=>	
+step	frame	1.75	1	=>	
+step	frame	0.75	0	=>	
+step	frame	1.5	1	=>	
+step	start	0	=>	
+step	frame	1	0	=>	
+step	scrub	1	=>	
+step	frame	4	0	=>	
+case	379	15	11
+marker	m0	10	E	N
+step	start	0	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	2.5	0	=>	
+step	frame	7	0	=>	
+step	press	=>	
+step	frame	8	1	=>	
+step	frame	9	0	=>	
+step	reload	=>	
+step	frame	10	1	=>	
+step	frame	12.5	0	=>	
+step	press	=>	
+step	frame	14.5	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	start	6	=>	
+step	start	7	=>	
+step	start	10	=>	
+step	scrub	1	=>	
+step	frame	12	1	=>	
+step	frame	13.75	1	=>	
+step	frame	14.75	0	=>	
+step	start	14	=>	
+step	frame	0	1	=>	
+step	frame	10	0	=>	
+case	380	34	8
+marker	m0	29	G	P
+step	frame	9.75	1	=>	
+step	scrub	1	=>	
+step	frame	8.75	0	=>	
+step	frame	9.75	0	=>	
+step	press	=>	
+step	reload	=>	
+case	381	31	14
+marker	m0	13	G	S
+marker	m1	16	E	P
+marker	m2	6	G	P
+marker	m3	12	G	P
+marker	m4	5	G	N
+marker	m5	6	G	P
+marker	m6	6	G	N
+step	reload	=>	
+step	press	=>	
+step	frame	15	0	=>	
+step	frame	15	0	=>	
+step	press	=>	
+step	frame	17.5	0	=>	
+case	382	1	1
+marker	m0	1	G	P
+marker	m1	1	E	N
+marker	m2	1	G	N
+marker	m3	1	E	P
+marker	m4	0	E	S
+marker	m5	1	G	P
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	0.25	1	=>	
+step	frame	1	0	=>	m3,m0,m5
+step	press	=>	
+step	start	1	=>	
+step	frame	1	0	=>	
+step	frame	0.25	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0.5	1	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	m3,m0,m5
+step	start	0	=>	
+step	press	=>	
+step	press	=>	
+step	start	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	m3,m0,m5
+step	frame	1	0	=>	
+step	start	0	=>	
+step	frame	1	0	=>	m3,m0,m5
+step	press	=>	
+step	press	=>	
+step	frame	1	1	=>	
+step	scrub	1	=>	
+case	383	15	8
+marker	m0	7	G	P
+marker	m1	10	G	P
+marker	m2	14	G	P
+marker	m3	11	G	P
+step	press	=>	
+step	press	=>	
+step	frame	4	0	=>	
+step	frame	4.5	1	=>	
+step	frame	6	0	=>	
+step	frame	13	0	=>	
+step	frame	15	0	=>	
+step	scrub	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	15	0	=>	
+step	start	0	=>	
+step	start	15	=>	
+step	start	3	=>	
+case	384	22	8
+marker	m0	21	E	N
+marker	m1	18	E	P
+marker	m2	21	G	S
+marker	m3	4	G	P
+marker	m4	11	G	S
+marker	m5	17	E	P
+step	frame	8.5	1	=>	
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	3.25	1	=>	
+step	frame	4.5	1	=>	m3
+step	start	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	1.5	1	=>	
+step	press	=>	
+step	frame	3.25	1	=>	
+step	frame	4.25	0	=>	m3
+step	frame	4.5	1	=>	
+step	frame	6.25	1	=>	
+step	frame	16	0	=>	
+step	press	=>	
+step	frame	16.75	1	=>	
+step	scrub	1	=>	
+step	frame	18.5	1	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	frame	17.5	0	=>	m1
+step	frame	16.5	0	=>	m5
+step	frame	18.25	1	=>	
+step	frame	18	0	=>	
+step	press	=>	
+step	reload	=>	
+case	385	1	1
+marker	m0	0	G	P
+marker	m1	1	E	N
+marker	m2	0	E	P
+step	frame	0	0	=>	m2,m0
+step	press	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	press	=>	
+step	frame	0.25	1	=>	
+step	frame	0.5	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	0	1	=>	m2,m0
+case	386	35	0
+marker	m0	5	G	N
+marker	m1	11	E	S
+marker	m2	25	E	P
+marker	m3	14	E	S
+marker	m4	22	G	N
+marker	m5	29	E	P
+marker	m6	34	G	P
+step	frame	1	0	=>	
+step	reload	=>	
+step	scrub	1	=>	
+step	frame	3	1	=>	
+step	start	23	=>	
+step	press	=>	
+step	press	=>	
+step	frame	23.25	1	=>	
+step	frame	24.75	1	=>	
+step	scrub	0	=>	
+step	start	0	=>	
+case	387	35	16
+step	frame	16.25	1	=>	
+step	frame	27	0	=>	
+step	frame	27.25	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	27.75	1	=>	
+step	frame	26.75	0	=>	
+step	reload	=>	
+step	frame	26.25	0	=>	
+step	frame	16	0	=>	
+step	scrub	0	=>	
+step	start	33	=>	
+step	start	0	=>	
+step	frame	1.75	1	=>	
+step	reload	=>	
+case	388	26	8
+step	start	12	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	5	0	=>	
+step	start	6	=>	
+step	reload	=>	
+step	start	9	=>	
+step	frame	8	0	=>	
+step	scrub	0	=>	
+step	frame	9	0	=>	
+step	frame	10	1	=>	
+step	frame	3	0	=>	
+step	frame	5	1	=>	
+step	frame	5.5	1	=>	
+step	frame	6.75	1	=>	
+step	frame	8.5	1	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	scrub	0	=>	
+step	frame	11	0	=>	
+case	389	6	0
+marker	m0	5	E	S
+step	reload	=>	
+step	frame	2	0	=>	
+step	frame	3	0	=>	
+step	start	0	=>	
+step	frame	1.5	1	=>	
+step	start	0	=>	
+step	reload	=>	
+step	scrub	0	=>	
+step	frame	0.5	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0	0	=>	
+step	frame	5	0	=>	
+step	start	5	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+step	frame	0	0	=>	
+case	390	2	0
+marker	m0	2	G	N
+marker	m1	0	E	P
+marker	m2	1	G	S
+marker	m3	2	E	P
+marker	m4	0	G	P
+marker	m5	2	G	N
+marker	m6	2	G	P
+step	frame	2	0	=>	m3,m6
+step	frame	2	0	=>	
+step	press	=>	
+step	frame	0	1	=>	m1,m4
+step	frame	1	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	0	1	=>	m3,m6,m1,m4
+step	press	=>	
+step	reload	=>	
+step	start	0	=>	m1,m4
+step	scrub	0	=>	
+step	frame	1.25	1	=>	
+step	frame	1.5	1	=>	
+step	start	0	=>	m1,m4
+step	press	=>	
+case	391	15	6
+marker	m0	13	G	S
+marker	m1	11	G	P
+marker	m2	11	G	P
+step	frame	4	0	=>	
+step	frame	3.5	0	=>	
+step	start	2	=>	
+step	frame	3	1	=>	
+step	frame	3.75	1	=>	
+step	frame	4	1	=>	
+step	frame	2.5	0	=>	
+step	frame	3.25	1	=>	
+step	frame	4.5	1	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	2	0	=>	
+step	frame	6	0	=>	
+step	frame	7.25	1	=>	
+step	frame	6.25	0	=>	
+step	frame	7.25	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	reload	=>	
+step	frame	11	0	=>	m1,m2
+step	frame	11.5	1	=>	
+step	frame	11.75	1	=>	
+step	reload	=>	
+step	frame	10.25	0	=>	
+step	reload	=>	
+step	frame	11.75	0	=>	
+step	frame	10.75	0	=>	m1,m2
+step	frame	11.75	0	=>	m1,m2
+case	392	1	0
+step	reload	=>	
+step	press	=>	
+step	start	0	=>	
+step	start	0	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	frame	0	0	=>	
+step	frame	0	1	=>	
+step	frame	0	0	=>	
+case	393	27	5
+marker	m0	4	G	P
+marker	m1	23	E	N
+marker	m2	27	G	P
+marker	m3	12	G	P
+step	frame	5.25	1	=>	
+step	frame	17	0	=>	
+step	reload	=>	
+step	frame	19.5	0	=>	
+step	scrub	1	=>	
+step	scrub	0	=>	
+step	press	=>	
+step	frame	20.25	1	=>	
+step	press	=>	
+case	394	9	8
+marker	m0	5	E	P
+marker	m1	3	E	P
+marker	m2	2	E	S
+step	frame	0	1	=>	
+step	frame	3	0	=>	m1
+step	scrub	1	=>	
+step	frame	3.75	1	=>	
+step	scrub	0	=>	
+step	frame	5.5	1	=>	m0
+case	395	8	6
+step	press	=>	
+step	frame	5	0	=>	
+step	frame	6	0	=>	
+step	frame	7.5	1	=>	
+step	reload	=>	
+step	press	=>	
+step	scrub	1	=>	
+step	press	=>	
+step	frame	5	0	=>	
+step	press	=>	
+step	reload	=>	
+step	frame	4	0	=>	
+step	frame	4.75	1	=>	
+step	frame	5.25	0	=>	
+step	scrub	0	=>	
+step	frame	6.25	0	=>	
+step	scrub	0	=>	
+case	396	9	6
+marker	m0	8	G	P
+marker	m1	9	E	P
+marker	m2	9	E	P
+marker	m3	2	G	P
+marker	m4	4	G	P
+marker	m5	2	E	P
+step	frame	6.75	1	=>	
+step	press	=>	
+step	frame	8.75	1	=>	m0
+step	frame	7	0	=>	
+step	scrub	1	=>	
+step	reload	=>	
+step	frame	8.5	1	=>	
+step	start	4	=>	
+step	start	0	=>	
+step	frame	0	0	=>	
+step	frame	2	0	=>	m5,m3
+step	press	=>	
+step	start	1	=>	
+step	frame	3	1	=>	
+step	scrub	1	=>	
+step	frame	5	0	=>	m4
+step	frame	6	1	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	frame	1	0	=>	
+case	397	1	0
+step	scrub	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0	1	=>	
+step	reload	=>	
+step	start	1	=>	
+step	reload	=>	
+step	frame	0.75	1	=>	
+step	frame	0.75	1	=>	
+step	frame	0.75	1	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	start	0	=>	
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	frame	1	0	=>	
+case	398	18	14
+marker	m0	12	G	P
+step	press	=>	
+step	scrub	0	=>	
+step	frame	14.5	0	=>	
+step	frame	15	1	=>	
+step	frame	15.5	1	=>	
+step	frame	15	0	=>	
+step	frame	9	0	=>	
+step	reload	=>	
+step	reload	=>	
+step	frame	10	0	=>	
+step	frame	11.75	1	=>	
+step	frame	11.25	0	=>	
+step	frame	10.25	0	=>	
+step	frame	12.75	0	=>	
+step	reload	=>	
+step	frame	10.25	0	=>	
+case	399	1	0
+marker	m0	1	E	N
+marker	m1	1	G	P
+marker	m2	1	G	S
+marker	m3	1	G	P
+marker	m4	1	E	N
+marker	m5	0	G	N
+marker	m6	0	G	P
+marker	m7	1	E	S
+step	scrub	0	=>	
+step	scrub	1	=>	
+step	start	1	=>	
+step	frame	0	0	=>	m6
+step	frame	1	1	=>	m1,m3
+step	frame	1	0	=>	
+step	frame	0	0	=>	
+step	press	=>	
+step	start	1	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	frame	0.75	1	=>	
+step	press	=>	
+step	start	0	=>	m6
+step	frame	1	0	=>	m1,m3
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	press	=>	
+step	press	=>	
+step	frame	1	0	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	frame	1	0	=>	
+step	reload	=>	
+step	start	1	=>	
+step	frame	0	1	=>	m6
+step	scrub	1	=>	
