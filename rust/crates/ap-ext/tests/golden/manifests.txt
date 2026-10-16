@@ -1,0 +1,749 @@
+#group	clash
+!	Note	flagclash	it has no version.
+!	Note	models	it has no version.
+M	clash	1		␀	␀	weapon	␀	␀	␀	␀
+S	S	␀	0	␀
+F	damagedamageSNumber000.10␀clash	␀	-1
+F	clOwnclOwnSText0010␀clash	␀	-1
+F	wtFireTimeMswtFireTimeMsSNumber000.10␀clash	␀	-1
+I	damageclOwnwtFireTimeMs
+M	flagclash			␀	␀	weapon	clipSize	␀	␀	␀
+N	it has no version.
+S	F	␀	0	␀
+F	clipSizeEnabledFToggleTurns flagclash on for this asset and the assets based on it. Off hides its settings; their values are kept.00010␀flagclash	␀	-1
+F	fcAfcAFText0010␀flagclash	␀	-1
+I	clipSizefcA
+M	models			␀	␀	xmodel	␀	␀	␀	␀
+N	it has no version.
+S	M	␀	0	␀
+F	mAmAMText0010␀models	␀	-1
+I	mA
+M	weapon-tech	0.1.0-fixture	Weapon tech	Weapon tech is off for this weapon.	The game doesn't read these yet. Copy this weapon's section into weapon_tech.cfg.	weapon	wtEnabled	ini-section[weapon:{asset}]Copy as weapon_tech.cfg	bin/linkerhook.dllgenerated:apex-gdtx	␀
+S	Weapon tech	␀	0	␀
+F	wtEnabledEnabledWeapon techToggleTurns weapon-tech on for this weapon and the weapons based on it. Off hides its settings; their values are kept.00010␀weapon-tech	␀	-1
+F	wtSourceRecoil fromWeapon techAssetRefAnother weapon (variant name) whose kick block this one copies first (wop_alias); its own values go on top. Locomotion, sway, IK, segmented reload, inspect and interrupts treat it as an alias too.0010␀weaponweapon-tech	␀	-1
+F	wtRecoilKick and recoilWeapon techToggleOff leaves out this weapon's kick, spring, tilt and curve keys (wtRecoil = off).10010␀weapon-tech	␀	-1
+F	wtSwaySwayWeapon techToggleOff leaves out this weapon's sway keys (wtSway = off).10010␀weapon-tech	␀	-1
+F	wtLocoLocomotionWeapon techToggleOff leaves out this weapon's walk, jog and idle-active keys (wtLoco = off).10010␀weapon-tech	␀	-1
+I	wtEnabledwtSourcewtRecoilwtSwaywtLoco
+S	Kick	wtRecoil	0	␀
+F	wtFireTimeMsFire time (ms)KickNumberMilliseconds between shots as the IW8 kick sees them (wop_weapon).1000010␀weapon-tech	␀	-1
+F	wtKickPctKick percentKickTextstartBullets,endBullets then 8 floats (wop_kickpct). Default 1.0.0010␀weapon-tech	␀	-1
+F	wtSpringViewHipSpring, view, hipKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 0,0). Replaces BO3's kick integrator.0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtSpringViewAdsSpring, view, ADSKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 0,1).0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtSpringGunHipSpring, gun, hipKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 1,0).0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtSpringGunAdsSpring, gun, ADSKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 1,1).0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtTiltTiltKickText8 floats (wop_tilt). Default 0.0010␀weapon-tech	␀	-1
+F	wtWopCurveHoldSlowCurve: hold, slowKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 0).0010␀weapon-tech	␀	-1
+F	wtWopCurveHoldFastCurve: hold, fastKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 1).0010␀weapon-tech	␀	-1
+F	wtWopCurveKickCurve: kickKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 2).0010␀weapon-tech	␀	-1
+F	wtWopCurveSnapDecayCurve: snap decayKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 3).0010␀weapon-tech	␀	-1
+F	wtWopCurveAdsCurve: ADSKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 4).0010␀weapon-tech	␀	-1
+F	wtWopCurveAlwaysOnCurve: always onKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 5).0010␀weapon-tech	␀	-1
+F	wtKickReturnKick returnKickChoicePer-weapon wop_kickreturn. Unset: the cfg's global wop_kickreturn decides (off by default).0010onoff␀weapon-tech	␀	-1
+F	wtKickMaintainKick return maintainKickNumberHow much kick is maintained on return (wop_kickreturn's maintain).0010.010␀weapon-tech	␀	-1
+F	wtKickNoDampeningKick return without dampeningKickTogglewop_kickreturn's noDampening.00010␀weapon-tech	␀	-1
+L	wtKick#Kick patternsKickTextIW8 angular kick sets (wop_kick), one per row, in file order. Up to 24; any row installs the fire hook.0010␀weapon-tech	wtKick	24	␀	␀		g0,c2,c3,c4,c5,c6,c7
+C	ads		0	0	0	adsADSKickToggleOn: the set applies while aiming down sights (source: bo3_wop.h).0010␀weapon-tech
+C	gun		0	0	0	gunTargetKickChoice0: the view kick, 1: the gun kick, as wop_spring's gun 0|1 (source: bo3_wop.h).001001␀weapon-tech
+C	bullet		0	0	0	bulletFrom shotKickNumberThe shot of a burst this set starts at (bullet).0011␀weapon-tech
+C	dir		0	0	0	dirDirectionKickNumberdir.000.10␀weapon-tech
+C	dev		0	0	0	devDeviationKickNumberdev.000.10␀weapon-tech
+C	sMin		0	0	0	sMinStrength minKickNumbersMin.000.10␀weapon-tech
+C	sMax		0	0	0	sMaxStrength maxKickNumbersMax.000.10␀weapon-tech
+C	pitchScale		0	0	0	pitchScalePitch scaleKickNumberpitchScale.000.10␀weapon-tech
+G	ads+gun	0,1	ads+gunApplies toKickChoiceWhich kick this set drives.00100,00,11,01,1Hip viewHip gunADS viewADS gunweapon-tech
+I	wtFireTimeMswtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtTiltwtWopCurveHoldSlowwtWopCurveHoldFastwtWopCurveKickwtWopCurveSnapDecaywtWopCurveAdswtWopCurveAlwaysOnwtKickReturnwtKickMaintainwtKickNoDampeningwtKick#
+S	Camera	␀	0	␀
+F	wtCameraFreeCamera freeCameraNumber1: IW8 camera anims move only the camera (tag_camera); the viewmodel stays put. Unset: the global camera_free.010.010␀weapon-tech	␀	-1
+F	wtCamShakeAnglesShake: pitch and yawCameraNumbercam_shake pitch/yaw scale. -1 falls back to the alias source, then the global.-1000.10␀weapon-tech	␀	-1
+F	wtCamShakeRollShake: rollCameraNumbercam_shake roll scale. -1 falls back to the alias source, then the global.-1000.10␀weapon-tech	␀	-1
+F	wtCamShakeOriginShake: originCameraNumbercam_shake origin scale. -1 falls back to the alias source, then the global.-1000.10␀weapon-tech	␀	-1
+F	wtCamShakePitchUpShake: pitch upCameraChoicecam_shake pitchUp. Unset: falls back to the alias source, then the global.0010onoff␀weapon-tech	␀	-1
+I	wtCameraFreewtCamShakeAngleswtCamShakeRollwtCamShakeOriginwtCamShakePitchUp
+S	Sway	wtSway	0	␀
+F	wtSwayAdvTorsoSwayText15 floats, masses above 0 (sway_adv). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayAdvGunGunSwayText15 floats, masses above 0 (sway_advgun). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayAdvFireFireSwayTextfireMs,startMs,finishMs,dzScale,toGun (sway_advfire).300,200,200,0.5,0.50010␀weapon-tech	␀	5
+P	fireMsFire (ms)SwayNumber0011␀weapon-tech
+P	startMsStart (ms)SwayNumber0011␀weapon-tech
+P	finishMsFinish (ms)SwayNumber0011␀weapon-tech
+P	dzScaleDeadzone scaleSwayNumber000.10␀weapon-tech
+P	toGunTo gunSwayNumber0.5000.10␀weapon-tech
+F	wtSwayIdle1Idle 1SwayText16 floats (sway_idle 1). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayIdle2Idle 2SwayText16 floats (sway_idle 2). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayIdleMiscIdle: crouch, prone, gaspSwayTextcrouch,prone,gasp (sway_idlemisc).1,1,00010␀weapon-tech	␀	-1
+F	wtSwayStanceStanceSwayText16 floats (sway_stance). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayAdsBobADS bobSwayTextpitch,yaw,tiltP,tiltY,tiltR,tiltOffset,crouch (sway_adsbob). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayGraphDeadzoneGraph: deadzoneSwayTextx0,y0,... with 2 to 16 knots (sway_graph 0). Linear when unset.0010␀weapon-tech	␀	-1
+F	wtSwayGraphGunGraph: gunSwayTextx0,y0,... with 2 to 16 knots (sway_graph 1). Linear when unset.0010␀weapon-tech	␀	-1
+I	wtSwayAdvwtSwayAdvGunwtSwayAdvFirewtSwayIdle1wtSwayIdle2wtSwayIdleMiscwtSwayStancewtSwayAdsBobwtSwayGraphDeadzonewtSwayGraphGun
+S	Locomotion	wtLoco	0	␀
+F	wtLocoWalkStridesWalk stridesLocomotionNumberLocks the walk anim to the bob cycle over this many strides (locomotion walk). Unset: no walk lock.16411␀weapon-tech	␀	-1
+F	wtLocoWalkRateWalk rateLocomotionNumberThe walk lock's rate.000.10␀weapon-tech	wtLocoWalkStrides > 0	-1
+F	wtLocoJogLeafJog leafLocomotionNumberJuke leaf (185 to 192, root 184) for a visual-only jog loop. Unset: no jog.18519211␀weapon-tech	␀	-1
+F	wtLocoJogWeightJog weightLocomotionNumberThe jog layer's weight.1020.010␀weapon-tech	wtLocoJogLeaf > 0	-1
+F	wtLocoJogRateJog rateLocomotionNumberThe jog loop's rate.1000.10␀weapon-tech	wtLocoJogLeaf > 0	-1
+F	wtLocoJogStridesJog stridesLocomotionNumberStrides per jog loop.0011␀weapon-tech	wtLocoJogLeaf > 0	-1
+F	wtIdleActiveAnimIdle active animLocomotionAssetRefIW8's hip idle-active additive (idle_active). * keeps the slot's own anim.0010␀xanimweapon-tech	␀	-1
+F	wtIdleActiveLeafIdle active leafLocomotionChoiceThe leaf it plays in. Refused when it shares a root with this weapon's additive or jog.1940010194196185186187188189190191192␀weapon-tech	wtIdleActiveAnim != ""	-1
+F	wtIdleActiveWeightIdle active weightLocomotionNumberThe idle-active layer's weight.1020.010␀weapon-tech	wtIdleActiveAnim != ""	-1
+F	wtIdleActiveRateIdle active rateLocomotionNumberThe idle-active layer's rate.1000.10␀weapon-tech	wtIdleActiveAnim != ""	-1
+I	wtLocoWalkStrideswtLocoWalkRatewtLocoJogLeafwtLocoJogWeightwtLocoJogRatewtLocoJogStrideswtIdleActiveAnimwtIdleActiveLeafwtIdleActiveWeightwtIdleActiveRate
+S	Additives	␀	0	␀
+F	wtAdditiveEmptyAnimEmpty animAdditivesAssetRefThe empty layer's xanim (additive empty). Written into slot root+1; changing it needs a restart.0010␀xanimweapon-tech	␀	-1
+F	wtAdditiveEmptyRootEmpty rootAdditivesChoiceThe empty layer's additive root.1950010193195␀weapon-tech	wtAdditiveEmptyAnim != ""	-1
+F	wtAdditiveEmptyWeightEmpty weightAdditivesNumberThe empty layer's weight.1000.10␀weapon-tech	wtAdditiveEmptyAnim != ""	-1
+F	wtAdditiveRecoilAnimRecoil animAdditivesAssetRefThe recoil layer's xanim (additive recoil).0010␀xanimweapon-tech	␀	-1
+F	wtAdditiveRecoilRootRecoil rootAdditivesChoiceThe recoil layer's additive root.1950010193195␀weapon-tech	wtAdditiveRecoilAnim != ""	-1
+F	wtAdditiveRecoilWeightRecoil weightAdditivesNumberThe recoil layer's weight.1000.10␀weapon-tech	wtAdditiveRecoilAnim != ""	-1
+F	wtAdditiveRecoilRateRecoil rateAdditivesNumberThe recoil layer's rate.000.10␀weapon-tech	wtAdditiveRecoilAnim != ""	-1
+F	wtAdditiveBulletAnimBullet animAdditivesAssetRefThe bullets layer's xanim (additive bullet). Needs a mag size above 0.0010␀xanimweapon-tech	␀	-1
+F	wtAdditiveBulletRootBullet rootAdditivesChoiceThe bullets layer's additive root.1930010193195␀weapon-tech	wtAdditiveBulletAnim != ""	-1
+F	wtAdditiveBulletWeightBullet weightAdditivesNumberThe bullets layer's weight.1000.10␀weapon-tech	wtAdditiveBulletAnim != ""	-1
+F	wtAdditiveBulletMagBullet mag sizeAdditivesNumberThe magazine size the bullets anim is made for (above 0).0011␀weapon-tech	wtAdditiveBulletAnim != ""	-1
+L	wtAdditiveSlot#Purpose slotsAdditivesTextPurpose-slot additive lines (additive=<weapon>,<kind>,slot:<purpose>,...), one per row. One line per purpose and side.0010␀weapon-tech	wtAdditiveSlot	␀	␀	␀	purposeside	c0,c1,c2,c3,c4,c5
+C	kind		0	0	0	kindKindAdditivesChoiceThe layer's kind.0010emptybulletrecoil␀weapon-tech
+C	purpose	slot:	0	0	0	purposePurposeAdditivesChoicebullets (root 192), empty (190), recoil_ads (189), idle / recoil (the old 193 / 195). empty_left and bullets_left are side:left of empty and bullets.0010bulletsemptyrecoil_adsidlerecoilempty_leftbullets_left␀weapon-tech
+C	xanim		0	0	0	xanimXanimAdditivesAssetRefThe layer's xanim. A side:left one must key the left gun's bones.0010␀xanimweapon-tech
+C	weight		0	1	0	weightWeightAdditivesNumberThe layer's weight.1000.10␀weapon-tech
+C	magOrRate		0	1	0	magOrRateMag or rateAdditivesNumberA bullet line's mag size (above 0), or a recoil line's rate.000.10␀weapon-tech
+C	side	side:	1	1	0	sideSideAdditivesChoiceWhich gun of a dual-wield weapon the line follows. side:left works on empty and bullets; side:both is refused.right0010rightleft␀weapon-tech
+K	kind == "bullet" && !(magOrRate > 0)	A bullet line needs a mag size above 0 after the weight.
+K	side == "left" && purpose != "empty" && purpose != "bullets"	side:left works on empty and bullets only: there is no left recoil layer.
+K	purpose == "recoil_ads" && kind != "recoil"	slot:recoil_ads takes a recoil line.
+K	purpose == "empty_left" && kind != "empty"	slot:empty_left takes an empty line.
+K	purpose == "bullets_left" && kind != "bullet"	slot:bullets_left takes a bullet line.
+I	wtAdditiveEmptyAnimwtAdditiveEmptyRootwtAdditiveEmptyWeightwtAdditiveRecoilAnimwtAdditiveRecoilRootwtAdditiveRecoilWeightwtAdditiveRecoilRatewtAdditiveBulletAnimwtAdditiveBulletRootwtAdditiveBulletWeightwtAdditiveBulletMagwtAdditiveSlot#
+S	Ammo hide	␀	1	␀
+F	wtAmmoHideJointsAmmo hideTextjoint1,joint2,... (up to 24): joint k hides while the clip holds fewer than k rounds (ammohide).0010␀weapon-tech	␀	-1
+F	wtAmmoHideOrderSpend orderAmmo hideTextjoint,joint,... first spent first (ammohide_order). Usually generated by tools/ammohide_order.py.0010␀weapon-tech	␀	-1
+F	wtAmmoHideSpendSpend clipsAmmo hideTextjoint:clip,... a joint hides at that clip or fewer (ammohide_spend). Usually generated.0010␀weapon-tech	␀	-1
+F	wtAmmoHideReverseReverse orderAmmo hideTextammohide_reverse: reverses the built-in order. A last resort when neither generated list fits.0010␀weapon-tech	␀	-1
+F	wtAmmoHideAutoAuto hideAmmo hideChoiceSpent-round hide for a weapon with a bullet layer and no joints list (ammohide_auto). Unset: the global (on).0010onoff␀weapon-tech	␀	-1
+I	wtAmmoHidewtAmmoHideOrderwtAmmoHideSpendwtAmmoHideReversewtAmmoHideAuto
+S	Hand IK	␀	1	Experimental.
+F	wtIkHand IKHand IKToggleTurns hand IK on for this weapon (ik).00010␀weapon-tech	␀	-1
+F	wtIkHandsHandsHand IKChoiceWhich hands IK moves.lr0010lrlr␀weapon-tech	wtIk	-1
+F	wtIkNotelessWeightWeight without notetracksHand IKNumberThe IK weight for anims without ik_in / ik_out notetracks.1000.10␀weapon-tech	wtIk	-1
+F	wtIkOrientOrientHand IKToggleAlso orients the hands.10010␀weapon-tech	wtIk	-1
+I	wtIkwtIkHandswtIkNotelessWeightwtIkOrient
+S	Inspect and reloads	␀	0	␀
+F	wtInspectInspectInspect and reloadsToggleThis weapon can be inspected (inspect). Needs [features] inspect = on.00010␀weapon-tech	␀	-1
+F	wtInspectTimeInspect time (s)Inspect and reloadsNumberOverrides the inspect length. Unset: the GDT's lowReadyLoopTime, else the xanim's own length.000.10␀weapon-tech	wtInspect	-1
+F	wtSegReloadEmptySegmented reload, emptyInspect and reloadsChoiceWhere a segmented reload from empty chambers a round (segreload_empty). Unset: none.0010endstartmwmw19mw2019mwiimw2mw22off␀weapon-tech	␀	-1
+F	wtEmptyLastShotEmpty layer after the last shotInspect and reloadsChoiceWhen the empty layer comes on after the last round (empty_lastshot). Unset: the cfg's default (auto).0010autoiwholdAutomaticAs IW doesholdweapon-tech	␀	-1
+I	wtInspectwtInspectTimewtSegReloadEmptywtEmptyLastShot
+M	zz-other	1		␀	␀	weapontestweapon	␀	␀	␀	␀
+S	O	␀	0	␀
+L	wtKick#wtKick#OText0010␀zz-other	wtKick	␀	␀	␀		c0
+C	a		0	0	0	aaOText0010␀zz-other
+L	tsSlot#tsSlot#OText0010␀zz-other	tsSlot	␀	␀	␀		c0
+C	a		0	0	0	aaOText0010␀zz-other
+I	wtKick#tsSlot#
+#group	edges
+!	Disabled	apex10	it is written for apexSchema 1.0; this Apex reads apexSchema 1. The extension was left out.
+!	Disabled	badline	its extension.json isn't valid JSON (line 5), so it was left out.
+!	Note	badutf	it has no version.
+!	Note	badutf	Apex doesn't know the manifest member 'x', so it was ignored.
+!	Disabled	bom	its extension.json isn't valid JSON (line 1), so it was left out.
+!	Note	comments	cmA: integer isn't true or false, so it was ignored.
+!	Note	comments	cmA's max isn't above its min, so it has no range.
+!	Note	comments	cmA's step isn't above 0, so it was ignored.
+!	Note	comments	cmA's default (x) isn't a number.
+!	Note	comments	cmD's default (yes) isn't 0 or 1, so it is 0.
+!	Note	comments	cmD: min applies to number fields only, so it was ignored.
+!	Note	comments	cmE is a choice with no choices list, so any value is accepted.
+!	Note	comments	cmF's default ([1]) isn't a value Apex can write, so it was ignored.
+!	Note	comments	cmF: choices apply to choice fields only, so they were ignored.
+!	Note	comments	cmF: refType applies to assetRef fields only, so it was ignored.
+!	Skipped	comments	cmG's visibleWhen isn't a string, so it always shows.
+!	Note	comments	cmH lists the choice A twice; the first is used.
+!	Note	comments	cmH: a choice (true) isn't a string, a number or a { value, label }, so it was ignored.
+!	Note	comments	cmI's description isn't a string, so it was ignored.
+!	Note	deep	it has no version.
+!	Note	deep	Apex doesn't know the manifest member 'x', so it was ignored.
+!	Disabled	deeper	its extension.json isn't valid JSON (line 1), so it was left out.
+!	Note	enabled	it has no version.
+!	Note	enabled	a target ("") isn't a type name, so it was ignored.
+!	Note	enabled	a target (5) isn't a type name, so it was ignored.
+!	Disabled	enabled	its enabledBy ("en Bad") isn't a key name. The extension was left out.
+!	Note	other-name	its folder is named folder-name, not other-name.
+!	Note	other-name	its version isn't a string, so it was ignored.
+!	Skipped	other-name	a section (5) isn't an object, so it was left out.
+!	Skipped	other-name	a section has no title, so it was left out.
+!	Skipped	other-name	section S's visibleWhen isn't valid (it ends where a value should be (at character 2)), so the section always shows.
+!	Skipped	other-name	section S's fields isn't a list, so it has none.
+!	Skipped	other-name	section S's records isn't a list, so it has none.
+!	Note	nosections	it has no version.
+!	Disabled	nosections	it has no sections list. The extension was left out.
+!	Disabled	notobject	its extension.json isn't a JSON object. The extension was left out.
+!	Note	question	its version is longer than 32 characters, so only the first 32 are shown.
+!	Note	reads	it has no version.
+!	Note	reads	section R's visibleWhen reads rdOn, which isn't one of its fields, so it reads as empty.
+!	Note	reads	section R's visibleWhen reads rdNope, which isn't one of its fields, so it reads as empty.
+!	Note	reads	rdA's visibleWhen reads rdB, which isn't one of its fields, so it reads as empty.
+!	Note	second	its manifest names 'id' more than once; Apex reads the last.
+!	Note	second	edgeHuge's default (1e400) is too large to be a number, so it was ignored.
+!	Note	second	edgeTwice names 'default' more than once; Apex reads the last.
+M	badutf			␀	␀	weapon	␀	␀	␀	␀
+N	it has no version.
+N	Apex doesn't know the manifest member 'x', so it was ignored.
+M	comments	1		␀	␀	weapon	␀	␀	␀	␀
+N	cmA: integer isn't true or false, so it was ignored.
+N	cmA's max isn't above its min, so it has no range.
+N	cmA's step isn't above 0, so it was ignored.
+N	cmA's default (x) isn't a number.
+N	cmD's default (yes) isn't 0 or 1, so it is 0.
+N	cmD: min applies to number fields only, so it was ignored.
+N	cmE is a choice with no choices list, so any value is accepted.
+N	cmF's default ([1]) isn't a value Apex can write, so it was ignored.
+N	cmF: choices apply to choice fields only, so they were ignored.
+N	cmF: refType applies to assetRef fields only, so it was ignored.
+N	cmG's visibleWhen isn't a string, so it always shows.
+N	cmH lists the choice A twice; the first is used.
+N	cmH: a choice (true) isn't a string, a number or a { value, label }, so it was ignored.
+N	cmI's description isn't a string, so it was ignored.
+S	C	␀	0	␀
+F	cmAcmACNumberx000.10␀comments	␀	-1
+F	cmBcmBCNumber025010␀comments	␀	-1
+F	cmCcmCCNumber 0.5 -110.010␀comments	␀	-1
+F	cmDcmDCToggle00010␀comments	␀	-1
+F	cmEcmECChoice0010␀comments	␀	-1
+F	cmFcmFCText0010␀comments	␀	-1
+F	cmGcmGCAssetRef0010␀xanimcomments	␀	-1
+F	cmHcmHCChoice0010a2.50␀comments	␀	-1
+F	cmIcmICText0010␀comments	␀	-1
+I	cmAcmBcmCcmDcmEcmFcmGcmHcmI
+M	deep			␀	␀	weapon	␀	␀	␀	␀
+N	it has no version.
+N	Apex doesn't know the manifest member 'x', so it was ignored.
+M	other-name		T	Off	␀	weapon	onKey	␀	␀	␀
+N	its folder is named folder-name, not other-name.
+N	its version isn't a string, so it was ignored.
+N	a section (5) isn't an object, so it was left out.
+N	a section has no title, so it was left out.
+N	section S's visibleWhen isn't valid (it ends where a value should be (at character 2)), so the section always shows.
+N	section S's fields isn't a list, so it has none.
+N	section S's records isn't a list, so it has none.
+S	S	␀	1	n
+F	onKeyEnabledSToggleTurns other-name on for this asset and the assets based on it. Off hides its settings; their values are kept.00010␀other-name	␀	-1
+I	onKey
+M	question	1)Apex checked this module and i		␀	␀	weapon	␀	␀	␀	␀
+N	its version is longer than 32 characters, so only the first 32 are shown.
+S	Fixture	␀	0	␀
+F	qGainGainFixtureNumberline one\nlinetwo1000.10␀question	␀	-1
+I	qGain
+M	reads			␀	␀	weapon	rdOn	␀	␀	␀
+N	it has no version.
+N	section R's visibleWhen reads rdOn, which isn't one of its fields, so it reads as empty.
+N	section R's visibleWhen reads rdNope, which isn't one of its fields, so it reads as empty.
+N	rdA's visibleWhen reads rdB, which isn't one of its fields, so it reads as empty.
+S	R	rdOn && rdNope	0	␀
+F	rdOnEnabledRToggleTurns reads on for this asset and the assets based on it. Off hides its settings; their values are kept.00010␀reads	␀	-1
+F	rdArdARText0010␀reads	rdList3 == 1 || rdB	-1
+L	rdList#rdList#RText0010␀reads	rdList	␀	rdA	␀		c0
+C	x		0	0	0	xxRText0010␀reads
+I	rdOnrdArdList#
+M	second	1		␀	␀	weapon	␀	␀	␀	␀
+N	its manifest names 'id' more than once; Apex reads the last.
+N	edgeHuge's default (1e400) is too large to be a number, so it was ignored.
+N	edgeTwice names 'default' more than once; Apex reads the last.
+S	T	␀	0	␀
+F	edgeHugeedgeHugeTNumber000.10␀second	␀	-1
+F	edgeTwiceedgeTwiceTNumber2000.10␀second	␀	-1
+I	edgeHugeedgeTwice
+#group	grammar
+!	Note	badg	bgRow#.b is hidden but has no default to write, so it shows.
+!	Skipped	badg	a combine of bgRow# names "c", a hidden column, so its columns show as they are.
+!	Note	badg	bgRow#'s after names bgNope, which isn't a field of section B, so the table goes after its fields.
+M	badg	1		␀	␀	weapon	␀	␀	␀	␀
+N	bgRow#.b is hidden but has no default to write, so it shows.
+N	a combine of bgRow# names "c", a hidden column, so its columns show as they are.
+N	bgRow#'s after names bgNope, which isn't a field of section B, so the table goes after its fields.
+S	B	␀	0	␀
+F	bgAbgABNumber000.10␀badg	␀	-1
+L	bgRow#bgRow#BText0010␀badg	bgRow	␀	␀	bgNope		c0,c1
+C	a		0	0	0	aaBToggle0010␀badg
+C	b		0	0	0	bbBToggle0010␀badg
+C	c		0	0	1	ccBToggle00010␀badg
+I	bgAbgRow#
+M	grammar	1		␀	␀	weapon	grOn	ini-section[g:{asset}]Copy	␀	␀
+S	Grammar	␀	0	␀
+F	grOnOnGrammarToggle10010␀grammar	␀	-1
+F	grBeforeBefore the tableGrammarNumber0000.10␀grammar	␀	-1
+F	grAfterAfter the tableGrammarNumber0000.10␀grammar	␀	-1
+L	grTail#TailGrammarText0010␀grammar	grTail	␀	␀	␀		c0
+C	t		0	0	0	ttGrammarText0010␀grammar
+L	grRow#RowsGrammarText0010␀grammar	grRow	8	␀	grBefore		c0,c1
+C	a		0	0	0	aAGrammarNumber00011␀grammar
+C	b		0	0	0	bBGrammarNumber00011␀grammar
+C	scale		0	0	1	scaleScaleGrammarNumber1000.10␀grammar
+I	grOngrBeforegrRow#grAftergrTail#
+#group	main
+M	weapon-tech	0.1.0-fixture	Weapon tech	Weapon tech is off for this weapon.	The game doesn't read these yet. Copy this weapon's section into weapon_tech.cfg.	weapon	wtEnabled	ini-section[weapon:{asset}]Copy as weapon_tech.cfg	bin/linkerhook.dllgenerated:apex-gdtx	␀
+S	Weapon tech	␀	0	␀
+F	wtEnabledEnabledWeapon techToggleTurns weapon-tech on for this weapon and the weapons based on it. Off hides its settings; their values are kept.00010␀weapon-tech	␀	-1
+F	wtSourceRecoil fromWeapon techAssetRefAnother weapon (variant name) whose kick block this one copies first (wop_alias); its own values go on top. Locomotion, sway, IK, segmented reload, inspect and interrupts treat it as an alias too.0010␀weaponweapon-tech	␀	-1
+F	wtRecoilKick and recoilWeapon techToggleOff leaves out this weapon's kick, spring, tilt and curve keys (wtRecoil = off).10010␀weapon-tech	␀	-1
+F	wtSwaySwayWeapon techToggleOff leaves out this weapon's sway keys (wtSway = off).10010␀weapon-tech	␀	-1
+F	wtLocoLocomotionWeapon techToggleOff leaves out this weapon's walk, jog and idle-active keys (wtLoco = off).10010␀weapon-tech	␀	-1
+I	wtEnabledwtSourcewtRecoilwtSwaywtLoco
+S	Kick	wtRecoil	0	␀
+F	wtFireTimeMsFire time (ms)KickNumberMilliseconds between shots as the IW8 kick sees them (wop_weapon).1000010␀weapon-tech	␀	-1
+F	wtKickPctKick percentKickTextstartBullets,endBullets then 8 floats (wop_kickpct). Default 1.0.0010␀weapon-tech	␀	-1
+F	wtSpringViewHipSpring, view, hipKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 0,0). Replaces BO3's kick integrator.0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtSpringViewAdsSpring, view, ADSKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 0,1).0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtSpringGunHipSpring, gun, hipKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 1,0).0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtSpringGunAdsSpring, gun, ADSKickTextaccel,retAccelScale,retSpeedCurveScale,maxPitch,maxYaw (wop_spring 1,1).0010␀weapon-tech	␀	5
+P	accelStiffnessKickNumber0100010␀weapon-tech
+P	retAccelScaleReturn speedKickNumber000.10␀weapon-tech
+P	retSpeedCurveScaleReturn curveKickNumber000.10␀weapon-tech
+P	maxPitchMax climbKickNumber000.10␀weapon-tech
+P	maxYawMax driftKickNumber000.10␀weapon-tech
+F	wtTiltTiltKickText8 floats (wop_tilt). Default 0.0010␀weapon-tech	␀	-1
+F	wtWopCurveHoldSlowCurve: hold, slowKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 0).0010␀weapon-tech	␀	-1
+F	wtWopCurveHoldFastCurve: hold, fastKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 1).0010␀weapon-tech	␀	-1
+F	wtWopCurveKickCurve: kickKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 2).0010␀weapon-tech	␀	-1
+F	wtWopCurveSnapDecayCurve: snap decayKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 3).0010␀weapon-tech	␀	-1
+F	wtWopCurveAdsCurve: ADSKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 4).0010␀weapon-tech	␀	-1
+F	wtWopCurveAlwaysOnCurve: always onKickTextblend,decay,shotDecayFrac,hold,adsBegin,adsEnd,interpIn,interpOut (wop_curve 5).0010␀weapon-tech	␀	-1
+F	wtKickReturnKick returnKickChoicePer-weapon wop_kickreturn. Unset: the cfg's global wop_kickreturn decides (off by default).0010onoff␀weapon-tech	␀	-1
+F	wtKickMaintainKick return maintainKickNumberHow much kick is maintained on return (wop_kickreturn's maintain).0010.010␀weapon-tech	␀	-1
+F	wtKickNoDampeningKick return without dampeningKickTogglewop_kickreturn's noDampening.00010␀weapon-tech	␀	-1
+L	wtKick#Kick patternsKickTextIW8 angular kick sets (wop_kick), one per row, in file order. Up to 24; any row installs the fire hook.0010␀weapon-tech	wtKick	24	␀	␀		g0,c2,c3,c4,c5,c6,c7
+C	ads		0	0	0	adsADSKickToggleOn: the set applies while aiming down sights (source: bo3_wop.h).0010␀weapon-tech
+C	gun		0	0	0	gunTargetKickChoice0: the view kick, 1: the gun kick, as wop_spring's gun 0|1 (source: bo3_wop.h).001001␀weapon-tech
+C	bullet		0	0	0	bulletFrom shotKickNumberThe shot of a burst this set starts at (bullet).0011␀weapon-tech
+C	dir		0	0	0	dirDirectionKickNumberdir.000.10␀weapon-tech
+C	dev		0	0	0	devDeviationKickNumberdev.000.10␀weapon-tech
+C	sMin		0	0	0	sMinStrength minKickNumbersMin.000.10␀weapon-tech
+C	sMax		0	0	0	sMaxStrength maxKickNumbersMax.000.10␀weapon-tech
+C	pitchScale		0	0	0	pitchScalePitch scaleKickNumberpitchScale.000.10␀weapon-tech
+G	ads+gun	0,1	ads+gunApplies toKickChoiceWhich kick this set drives.00100,00,11,01,1Hip viewHip gunADS viewADS gunweapon-tech
+I	wtFireTimeMswtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtTiltwtWopCurveHoldSlowwtWopCurveHoldFastwtWopCurveKickwtWopCurveSnapDecaywtWopCurveAdswtWopCurveAlwaysOnwtKickReturnwtKickMaintainwtKickNoDampeningwtKick#
+S	Camera	␀	0	␀
+F	wtCameraFreeCamera freeCameraNumber1: IW8 camera anims move only the camera (tag_camera); the viewmodel stays put. Unset: the global camera_free.010.010␀weapon-tech	␀	-1
+F	wtCamShakeAnglesShake: pitch and yawCameraNumbercam_shake pitch/yaw scale. -1 falls back to the alias source, then the global.-1000.10␀weapon-tech	␀	-1
+F	wtCamShakeRollShake: rollCameraNumbercam_shake roll scale. -1 falls back to the alias source, then the global.-1000.10␀weapon-tech	␀	-1
+F	wtCamShakeOriginShake: originCameraNumbercam_shake origin scale. -1 falls back to the alias source, then the global.-1000.10␀weapon-tech	␀	-1
+F	wtCamShakePitchUpShake: pitch upCameraChoicecam_shake pitchUp. Unset: falls back to the alias source, then the global.0010onoff␀weapon-tech	␀	-1
+I	wtCameraFreewtCamShakeAngleswtCamShakeRollwtCamShakeOriginwtCamShakePitchUp
+S	Sway	wtSway	0	␀
+F	wtSwayAdvTorsoSwayText15 floats, masses above 0 (sway_adv). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayAdvGunGunSwayText15 floats, masses above 0 (sway_advgun). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayAdvFireFireSwayTextfireMs,startMs,finishMs,dzScale,toGun (sway_advfire).300,200,200,0.5,0.50010␀weapon-tech	␀	5
+P	fireMsFire (ms)SwayNumber0011␀weapon-tech
+P	startMsStart (ms)SwayNumber0011␀weapon-tech
+P	finishMsFinish (ms)SwayNumber0011␀weapon-tech
+P	dzScaleDeadzone scaleSwayNumber000.10␀weapon-tech
+P	toGunTo gunSwayNumber0.5000.10␀weapon-tech
+F	wtSwayIdle1Idle 1SwayText16 floats (sway_idle 1). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayIdle2Idle 2SwayText16 floats (sway_idle 2). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayIdleMiscIdle: crouch, prone, gaspSwayTextcrouch,prone,gasp (sway_idlemisc).1,1,00010␀weapon-tech	␀	-1
+F	wtSwayStanceStanceSwayText16 floats (sway_stance). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayAdsBobADS bobSwayTextpitch,yaw,tiltP,tiltY,tiltR,tiltOffset,crouch (sway_adsbob). Off when unset.0010␀weapon-tech	␀	-1
+F	wtSwayGraphDeadzoneGraph: deadzoneSwayTextx0,y0,... with 2 to 16 knots (sway_graph 0). Linear when unset.0010␀weapon-tech	␀	-1
+F	wtSwayGraphGunGraph: gunSwayTextx0,y0,... with 2 to 16 knots (sway_graph 1). Linear when unset.0010␀weapon-tech	␀	-1
+I	wtSwayAdvwtSwayAdvGunwtSwayAdvFirewtSwayIdle1wtSwayIdle2wtSwayIdleMiscwtSwayStancewtSwayAdsBobwtSwayGraphDeadzonewtSwayGraphGun
+S	Locomotion	wtLoco	0	␀
+F	wtLocoWalkStridesWalk stridesLocomotionNumberLocks the walk anim to the bob cycle over this many strides (locomotion walk). Unset: no walk lock.16411␀weapon-tech	␀	-1
+F	wtLocoWalkRateWalk rateLocomotionNumberThe walk lock's rate.000.10␀weapon-tech	wtLocoWalkStrides > 0	-1
+F	wtLocoJogLeafJog leafLocomotionNumberJuke leaf (185 to 192, root 184) for a visual-only jog loop. Unset: no jog.18519211␀weapon-tech	␀	-1
+F	wtLocoJogWeightJog weightLocomotionNumberThe jog layer's weight.1020.010␀weapon-tech	wtLocoJogLeaf > 0	-1
+F	wtLocoJogRateJog rateLocomotionNumberThe jog loop's rate.1000.10␀weapon-tech	wtLocoJogLeaf > 0	-1
+F	wtLocoJogStridesJog stridesLocomotionNumberStrides per jog loop.0011␀weapon-tech	wtLocoJogLeaf > 0	-1
+F	wtIdleActiveAnimIdle active animLocomotionAssetRefIW8's hip idle-active additive (idle_active). * keeps the slot's own anim.0010␀xanimweapon-tech	␀	-1
+F	wtIdleActiveLeafIdle active leafLocomotionChoiceThe leaf it plays in. Refused when it shares a root with this weapon's additive or jog.1940010194196185186187188189190191192␀weapon-tech	wtIdleActiveAnim != ""	-1
+F	wtIdleActiveWeightIdle active weightLocomotionNumberThe idle-active layer's weight.1020.010␀weapon-tech	wtIdleActiveAnim != ""	-1
+F	wtIdleActiveRateIdle active rateLocomotionNumberThe idle-active layer's rate.1000.10␀weapon-tech	wtIdleActiveAnim != ""	-1
+I	wtLocoWalkStrideswtLocoWalkRatewtLocoJogLeafwtLocoJogWeightwtLocoJogRatewtLocoJogStrideswtIdleActiveAnimwtIdleActiveLeafwtIdleActiveWeightwtIdleActiveRate
+S	Additives	␀	0	␀
+F	wtAdditiveEmptyAnimEmpty animAdditivesAssetRefThe empty layer's xanim (additive empty). Written into slot root+1; changing it needs a restart.0010␀xanimweapon-tech	␀	-1
+F	wtAdditiveEmptyRootEmpty rootAdditivesChoiceThe empty layer's additive root.1950010193195␀weapon-tech	wtAdditiveEmptyAnim != ""	-1
+F	wtAdditiveEmptyWeightEmpty weightAdditivesNumberThe empty layer's weight.1000.10␀weapon-tech	wtAdditiveEmptyAnim != ""	-1
+F	wtAdditiveRecoilAnimRecoil animAdditivesAssetRefThe recoil layer's xanim (additive recoil).0010␀xanimweapon-tech	␀	-1
+F	wtAdditiveRecoilRootRecoil rootAdditivesChoiceThe recoil layer's additive root.1950010193195␀weapon-tech	wtAdditiveRecoilAnim != ""	-1
+F	wtAdditiveRecoilWeightRecoil weightAdditivesNumberThe recoil layer's weight.1000.10␀weapon-tech	wtAdditiveRecoilAnim != ""	-1
+F	wtAdditiveRecoilRateRecoil rateAdditivesNumberThe recoil layer's rate.000.10␀weapon-tech	wtAdditiveRecoilAnim != ""	-1
+F	wtAdditiveBulletAnimBullet animAdditivesAssetRefThe bullets layer's xanim (additive bullet). Needs a mag size above 0.0010␀xanimweapon-tech	␀	-1
+F	wtAdditiveBulletRootBullet rootAdditivesChoiceThe bullets layer's additive root.1930010193195␀weapon-tech	wtAdditiveBulletAnim != ""	-1
+F	wtAdditiveBulletWeightBullet weightAdditivesNumberThe bullets layer's weight.1000.10␀weapon-tech	wtAdditiveBulletAnim != ""	-1
+F	wtAdditiveBulletMagBullet mag sizeAdditivesNumberThe magazine size the bullets anim is made for (above 0).0011␀weapon-tech	wtAdditiveBulletAnim != ""	-1
+L	wtAdditiveSlot#Purpose slotsAdditivesTextPurpose-slot additive lines (additive=<weapon>,<kind>,slot:<purpose>,...), one per row. One line per purpose and side.0010␀weapon-tech	wtAdditiveSlot	␀	␀	␀	purposeside	c0,c1,c2,c3,c4,c5
+C	kind		0	0	0	kindKindAdditivesChoiceThe layer's kind.0010emptybulletrecoil␀weapon-tech
+C	purpose	slot:	0	0	0	purposePurposeAdditivesChoicebullets (root 192), empty (190), recoil_ads (189), idle / recoil (the old 193 / 195). empty_left and bullets_left are side:left of empty and bullets.0010bulletsemptyrecoil_adsidlerecoilempty_leftbullets_left␀weapon-tech
+C	xanim		0	0	0	xanimXanimAdditivesAssetRefThe layer's xanim. A side:left one must key the left gun's bones.0010␀xanimweapon-tech
+C	weight		0	1	0	weightWeightAdditivesNumberThe layer's weight.1000.10␀weapon-tech
+C	magOrRate		0	1	0	magOrRateMag or rateAdditivesNumberA bullet line's mag size (above 0), or a recoil line's rate.000.10␀weapon-tech
+C	side	side:	1	1	0	sideSideAdditivesChoiceWhich gun of a dual-wield weapon the line follows. side:left works on empty and bullets; side:both is refused.right0010rightleft␀weapon-tech
+K	kind == "bullet" && !(magOrRate > 0)	A bullet line needs a mag size above 0 after the weight.
+K	side == "left" && purpose != "empty" && purpose != "bullets"	side:left works on empty and bullets only: there is no left recoil layer.
+K	purpose == "recoil_ads" && kind != "recoil"	slot:recoil_ads takes a recoil line.
+K	purpose == "empty_left" && kind != "empty"	slot:empty_left takes an empty line.
+K	purpose == "bullets_left" && kind != "bullet"	slot:bullets_left takes a bullet line.
+I	wtAdditiveEmptyAnimwtAdditiveEmptyRootwtAdditiveEmptyWeightwtAdditiveRecoilAnimwtAdditiveRecoilRootwtAdditiveRecoilWeightwtAdditiveRecoilRatewtAdditiveBulletAnimwtAdditiveBulletRootwtAdditiveBulletWeightwtAdditiveBulletMagwtAdditiveSlot#
+S	Ammo hide	␀	1	␀
+F	wtAmmoHideJointsAmmo hideTextjoint1,joint2,... (up to 24): joint k hides while the clip holds fewer than k rounds (ammohide).0010␀weapon-tech	␀	-1
+F	wtAmmoHideOrderSpend orderAmmo hideTextjoint,joint,... first spent first (ammohide_order). Usually generated by tools/ammohide_order.py.0010␀weapon-tech	␀	-1
+F	wtAmmoHideSpendSpend clipsAmmo hideTextjoint:clip,... a joint hides at that clip or fewer (ammohide_spend). Usually generated.0010␀weapon-tech	␀	-1
+F	wtAmmoHideReverseReverse orderAmmo hideTextammohide_reverse: reverses the built-in order. A last resort when neither generated list fits.0010␀weapon-tech	␀	-1
+F	wtAmmoHideAutoAuto hideAmmo hideChoiceSpent-round hide for a weapon with a bullet layer and no joints list (ammohide_auto). Unset: the global (on).0010onoff␀weapon-tech	␀	-1
+I	wtAmmoHidewtAmmoHideOrderwtAmmoHideSpendwtAmmoHideReversewtAmmoHideAuto
+S	Hand IK	␀	1	Experimental.
+F	wtIkHand IKHand IKToggleTurns hand IK on for this weapon (ik).00010␀weapon-tech	␀	-1
+F	wtIkHandsHandsHand IKChoiceWhich hands IK moves.lr0010lrlr␀weapon-tech	wtIk	-1
+F	wtIkNotelessWeightWeight without notetracksHand IKNumberThe IK weight for anims without ik_in / ik_out notetracks.1000.10␀weapon-tech	wtIk	-1
+F	wtIkOrientOrientHand IKToggleAlso orients the hands.10010␀weapon-tech	wtIk	-1
+I	wtIkwtIkHandswtIkNotelessWeightwtIkOrient
+S	Inspect and reloads	␀	0	␀
+F	wtInspectInspectInspect and reloadsToggleThis weapon can be inspected (inspect). Needs [features] inspect = on.00010␀weapon-tech	␀	-1
+F	wtInspectTimeInspect time (s)Inspect and reloadsNumberOverrides the inspect length. Unset: the GDT's lowReadyLoopTime, else the xanim's own length.000.10␀weapon-tech	wtInspect	-1
+F	wtSegReloadEmptySegmented reload, emptyInspect and reloadsChoiceWhere a segmented reload from empty chambers a round (segreload_empty). Unset: none.0010endstartmwmw19mw2019mwiimw2mw22off␀weapon-tech	␀	-1
+F	wtEmptyLastShotEmpty layer after the last shotInspect and reloadsChoiceWhen the empty layer comes on after the last round (empty_lastshot). Unset: the cfg's default (auto).0010autoiwholdAutomaticAs IW doesholdweapon-tech	␀	-1
+I	wtInspectwtInspectTimewtSegReloadEmptywtEmptyLastShot
+#group	members
+!	Skipped	c-abs	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+!	Skipped	c-accent	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+!	Skipped	c-dot	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+!	Skipped	c-empty	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+!	Note	c-extra	Apex doesn't know the consumer member 'activeIn', so it was ignored.
+!	Skipped	c-five	its consumer (5) isn't an object, so it was left out.
+!	Skipped	c-long	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+!	Skipped	c-nocontains	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+!	Skipped	c-stream	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+!	Skipped	c-up	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+!	Skipped	e-ctrlheader	its export has no header (one line, such as [weapon:{asset}]), so the export was left out.
+!	Note	e-good	Apex doesn't know the export member 'x', so it was ignored.
+!	Skipped	e-nocommand	its export has no command (what Apex calls it), so the export was left out.
+!	Skipped	e-noheader	its export has no header (one line, such as [weapon:{asset}]), so the export was left out.
+!	Skipped	e-string	its export ("ini-section") isn't an object, so it was left out.
+!	Skipped	s-exe	its simulator module sim.exe must be a .dll, so the preview module was left out.
+!	Skipped	s-nomodule	its simulator has no module path, so the preview module was left out.
+!	Note	s-odd	Apex doesn't know the simulator member 'threads', so it was ignored.
+!	Note	s-odd	its simulator module sim.dll isn't there; a preview that asks for it will say so.
+!	Skipped	s-string	its simulator ("sim.dll") isn't an object, so the preview module was left out.
+!	Skipped	s-up	its simulator module ..\\sim.dll must stay inside the extension's folder (no '..' or empty parts), so the preview module was left out.
+M	c-abs	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-abs	␀	-1
+I	cNum
+M	c-accent	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-accent	␀	-1
+I	cNum
+M	c-dot	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-dot	␀	-1
+I	cNum
+M	c-empty	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-empty	␀	-1
+I	cNum
+M	c-extra	1		␀	Not installed.	weapon	␀	␀	bin/hook.dllgenerated:apex-gdtx	␀
+N	Apex doesn't know the consumer member 'activeIn', so it was ignored.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-extra	␀	-1
+I	cNum
+M	c-five	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer (5) isn't an object, so it was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-five	␀	-1
+I	cNum
+M	c-good	1		␀	Not installed.	weapon	␀	␀	bin/hook.dllgenerated:apex-gdtx	␀
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-good	␀	-1
+I	cNum
+M	c-long	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-long	␀	-1
+I	cNum
+M	c-nocontains	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's contains isn't a short plain ASCII text to look for in that file, so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-nocontains	␀	-1
+I	cNum
+M	c-none	1		␀	Not installed.	weapon	␀	␀	␀	␀
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-none	␀	-1
+I	cNum
+M	c-stream	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-stream	␀	-1
+I	cNum
+M	c-up	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its consumer's file isn't a path inside the install (relative, no .., no drive), so the consumer was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀c-up	␀	-1
+I	cNum
+M	e-ctrlheader	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its export has no header (one line, such as [weapon:{asset}]), so the export was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀e-ctrlheader	␀	-1
+I	cNum
+M	e-good	1		␀	Not installed.	weapon	␀	ini-section[weapon:{asset}]Copy as cfg	␀	␀
+N	Apex doesn't know the export member 'x', so it was ignored.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀e-good	␀	-1
+I	cNum
+M	e-nocommand	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its export has no command (what Apex calls it), so the export was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀e-nocommand	␀	-1
+I	cNum
+M	e-noheader	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its export has no header (one line, such as [weapon:{asset}]), so the export was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀e-noheader	␀	-1
+I	cNum
+M	e-string	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its export ("ini-section") isn't an object, so it was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀e-string	␀	-1
+I	cNum
+M	s-exe	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its simulator module sim.exe must be a .dll, so the preview module was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀s-exe	␀	-1
+I	cNum
+M	s-nomodule	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its simulator has no module path, so the preview module was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀s-nomodule	␀	-1
+I	cNum
+M	s-odd	1		␀	Not installed.	weapon	␀	␀	␀	sim.dll
+N	Apex doesn't know the simulator member 'threads', so it was ignored.
+N	its simulator module sim.dll isn't there; a preview that asks for it will say so.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀s-odd	␀	-1
+I	cNum
+M	s-string	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its simulator ("sim.dll") isn't an object, so the preview module was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀s-string	␀	-1
+I	cNum
+M	s-up	1		␀	Not installed.	weapon	␀	␀	␀	␀
+N	its simulator module ..\\sim.dll must stay inside the extension's folder (no '..' or empty parts), so the preview module was left out.
+S	S	␀	0	␀
+F	cNumcNumSNumber000.10␀s-up	␀	-1
+I	cNum
+#group	notes
+M	wt-notes	1		␀	␀	weapon	wtEnabled	␀	␀	␀
+S	Weapon tech	␀	0	␀
+F	wtEnabledEnabledWeapon techToggle00010␀wt-notes	␀	-1
+F	wtRecoilKick and offsetsWeapon techToggle00010␀wt-notes	␀	-1
+I	wtEnabledwtRecoil
+S	Recoil & Kick	␀	0	␀
+F	wtFireTimeMsFire time (ms)Recoil & KickNumber000.10␀wt-notes	␀	-1
+F	wtKickPctKick percentRecoil & KickText0010␀wt-notes	␀	-1
+F	wtSpringViewHipSpring: view, hipRecoil & KickText0010␀wt-notes	␀	-1
+F	wtSpringViewAdsSpring: view, ADSRecoil & KickText0010␀wt-notes	␀	-1
+F	wtSpringGunHipSpring: gun, hipRecoil & KickText0010␀wt-notes	␀	-1
+F	wtSpringGunAdsSpring: gun, ADSRecoil & KickText0010␀wt-notes	␀	-1
+F	wtKickReturnKick returnRecoil & KickText0010␀wt-notes	␀	-1
+L	wtKick#Kick setsRecoil & KickText0010␀wt-notes	wtKick	␀	␀	␀		c0
+C	a		0	0	0	aaRecoil & KickNumber000.10␀wt-notes
+I	wtFireTimeMswtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtKickReturnwtKick#
+S	Offset patterns	␀	0	␀
+F	wtWopCurveKickCurve 2: kickOffset patternsText0010␀wt-notes	␀	-1
+F	wtWopCurveAdsCurve 4: ADSOffset patternsText0010␀wt-notes	␀	-1
+L	wtWop#Offset patternsOffset patternsText0010␀wt-notes	wtWop	␀	␀	␀		c0
+C	a		0	0	0	aaOffset patternsNumber000.10␀wt-notes
+I	wtWopCurveKickwtWopCurveAdswtWop#
+S	Sway	␀	0	␀
+F	wtSwayIdle1Idle 1SwayText0010␀wt-notes	␀	-1
+I	wtSwayIdle1
+#group	pass
+!	Note	pass	its title isn't a line of text, so it was ignored.
+!	Note	pass	its offNotice needs an enabledBy key to say it is off, so it was ignored.
+!	Skipped	pass	its export's format (csv) isn't ini-section, so the export was left out.
+!	Note	pass	section A: collapsedUnlessSet isn't true or false, so it was ignored.
+!	Note	pass	section A's notice isn't a line of text, so it was ignored.
+!	Note	pass	psNum: parts apply to text fields only, so they were ignored.
+!	Skipped	pass	psDup part 2 has no name, one that isn't a plain name, or one another part has, so psDup is edited as one value.
+!	Skipped	pass	psKind.a's kind isn't one of number, choice, toggle, text, so psKind is edited as one value.
+!	Note	pass	psOk.a: Apex doesn't know the member 'unit', so it was ignored.
+!	Note	pass	psOk.a's default (2) isn't 0 or 1, so it has none.
+!	Note	pass	psOk.b: a choice ({ "label": "No value" }) isn't a string, a number or a { value, label }, so it was ignored.
+!	Note	pass	psOk.b lists the choice 1 twice; the first is used.
+!	Note	pass	psChoice: Apex doesn't know the choice member 'tip', so it was ignored.
+!	Skipped	pass	psRow#'s combine of a and b: a choice ({ "value": ["1"], "label": "Short" }) needs a value with one entry per column (no commas) and a label, so its columns show as they are.
+!	Skipped	pass	a combine of psRow# names "nope", which isn't one of its columns or is in another group, so its columns show as they are.
+!	Skipped	pass	psRow#'s combine of a and b has no label, so its columns show as they are.
+!	Skipped	pass	a combine of psRow# names "b", which isn't one of its columns or is in another group, so its columns show as they are.
+M	pass	1		␀	␀	weapon	␀	␀	␀	␀
+N	its title isn't a line of text, so it was ignored.
+N	its offNotice needs an enabledBy key to say it is off, so it was ignored.
+N	its export's format (csv) isn't ini-section, so the export was left out.
+N	section A: collapsedUnlessSet isn't true or false, so it was ignored.
+N	section A's notice isn't a line of text, so it was ignored.
+N	psNum: parts apply to text fields only, so they were ignored.
+N	psDup part 2 has no name, one that isn't a plain name, or one another part has, so psDup is edited as one value.
+N	psKind.a's kind isn't one of number, choice, toggle, text, so psKind is edited as one value.
+N	psOk.a: Apex doesn't know the member 'unit', so it was ignored.
+N	psOk.a's default (2) isn't 0 or 1, so it has none.
+N	psOk.b: a choice ({ "label": "No value" }) isn't a string, a number or a { value, label }, so it was ignored.
+N	psOk.b lists the choice 1 twice; the first is used.
+N	psChoice: Apex doesn't know the choice member 'tip', so it was ignored.
+N	psRow#'s combine of a and b: a choice ({ "value": ["1"], "label": "Short" }) needs a value with one entry per column (no commas) and a label, so its columns show as they are.
+N	a combine of psRow# names "nope", which isn't one of its columns or is in another group, so its columns show as they are.
+N	psRow#'s combine of a and b has no label, so its columns show as they are.
+N	a combine of psRow# names "b", which isn't one of its columns or is in another group, so its columns show as they are.
+S	A	␀	0	␀
+F	psNumpsNumANumber000.10␀pass	␀	-1
+F	psDuppsDupAText0010␀pass	␀	-1
+F	psKindpsKindAText0010␀pass	␀	-1
+F	psOkpsOkAText0010␀pass	␀	2
+P	aaAToggle0010␀pass
+P	bbAChoice00101Onepass
+F	psChoicepsChoiceAChoice0010xyxWhypass	␀	-1
+L	psRow#psRow#AText0010␀pass	psRow	␀	␀	␀		g0,c2
+C	a		0	0	0	aaAToggle0010␀pass
+C	b		0	0	0	bbAToggle0010␀pass
+C	c		0	0	0	ccANumber000.10␀pass
+G	a+b	0,1	a+bFineAChoice00100,11,1BBothpass
+I	psNumpsDuppsKindpsOkpsChoicepsRow#
+#group	records
+!	Note	rec	rcList#: Apex doesn't know the member 'plot', so it was ignored.
+!	Note	rec	rcList#'s max isn't a whole number above 0, so it has no row limit.
+!	Note	rec	rcList#.a: Apex doesn't know the member 'unit', so it was ignored.
+!	Skipped	rec	rcList#.b's kind isn't one of number, toggle, choice, text, anim, so it was left out.
+!	Skipped	rec	rcList#.a is declared twice; the second one was left out.
+!	Note	rec	rcList#.c is a choice with no choices list, so any value is accepted.
+!	Skipped	rec	rcList#.c is named but has no prefix to be found by, so it was left out.
+!	Note	rec	rcList#.e isn't optional but follows an optional column, so it is optional too.
+!	Skipped	rec	a check of rcList# isn't valid (it ends where a value should be (at character 5)), so it was left out.
+!	Note	rec	a check of rcList# reads zz, which isn't one of its columns, so it reads as empty.
+!	Skipped	rec	a check of rcList# ({ "message": "no rule" }) needs a when rule and a message, so it was left out.
+!	Note	rec	rcList#'s unique names "nope", which isn't one of its columns, so it was ignored.
+!	Skipped	rec	a record list in A has no key, or one that isn't a key name ending in # (wtKick#), so it was left out.
+!	Skipped	rec	rcFlat#'s keys are also another field's or record list's, so it was left out.
+!	Skipped	rec	rcEmpty# has no usable positional column, so it was left out.
+!	Skipped	rec	rcList1#'s keys are also another field's or record list's, so it was left out.
+!	Skipped	rec	rcList7 is one of rcList#'s numbered keys, so its field was left out.
+!	Skipped	rec	section B's records isn't a list, so it has none.
+M	rec	1		␀	␀	weapon	␀	␀	␀	␀
+N	rcList#: Apex doesn't know the member 'plot', so it was ignored.
+N	rcList#'s max isn't a whole number above 0, so it has no row limit.
+N	rcList#.a: Apex doesn't know the member 'unit', so it was ignored.
+N	rcList#.b's kind isn't one of number, toggle, choice, text, anim, so it was left out.
+N	rcList#.a is declared twice; the second one was left out.
+N	rcList#.c is a choice with no choices list, so any value is accepted.
+N	rcList#.c is named but has no prefix to be found by, so it was left out.
+N	rcList#.e isn't optional but follows an optional column, so it is optional too.
+N	a check of rcList# isn't valid (it ends where a value should be (at character 5)), so it was left out.
+N	a check of rcList# reads zz, which isn't one of its columns, so it reads as empty.
+N	a check of rcList# ({ "message": "no rule" }) needs a when rule and a message, so it was left out.
+N	rcList#'s unique names "nope", which isn't one of its columns, so it was ignored.
+N	a record list in A has no key, or one that isn't a key name ending in # (wtKick#), so it was left out.
+N	rcFlat#'s keys are also another field's or record list's, so it was left out.
+N	rcEmpty# has no usable positional column, so it was left out.
+N	rcList1#'s keys are also another field's or record list's, so it was left out.
+N	rcList7 is one of rcList#'s numbered keys, so its field was left out.
+N	section B's records isn't a list, so it has none.
+S	A	␀	0	␀
+F	rcFlat1rcFlat1AText0010␀rec	␀	-1
+F	rcOkrcOkAText0010␀rec	␀	-1
+L	rcList#rcList#AText0010␀rec	rcList	␀	␀	␀	a	c0,c1,c2
+C	a		0	0	0	aaANumber000.10␀rec
+C	d		0	1	0	ddAText0010␀rec
+C	e		0	1	0	eeAText0010␀rec
+K	zz > 1	reads zz
+I	rcFlat1rcOkrcList#
+S	B	␀	0	␀
+F	rcBrcBBText0010␀rec	rcList2 != ''	-1
+I	rcB
+#group	tolerance
+!	Disabled	badid	its id is missing or isn't a plain name (letters, digits, '-', '_' or '.'). The extension was left out.
+!	Disabled	broken	its extension.json isn't valid JSON (line 1), so it was left out.
+!	Note	weapon-tech	its folder is named dupe, not weapon-tech.
+!	Note	weapon-tech	it has no version.
+!	Disabled	future	it is written for apexSchema 2; this Apex reads apexSchema 1. The extension was left out.
+!	Note	newer	Apex doesn't know the manifest member 'groups', so it was ignored.
+!	Note	newer	nwA: Apex doesn't know the member 'unit', so it was ignored.
+!	Note	notarget	it has no version.
+!	Disabled	notarget	it targets no asset type. The extension was left out.
+!	Skipped	parts	a field in S has no key, or one that isn't a GDT key name, so it was left out.
+!	Skipped	parts	a field in S has no key, or one that isn't a GDT key name, so it was left out.
+!	Skipped	parts	ptKind's kind isn't one of number, toggle, choice, text, assetRef, anim, so it was left out.
+!	Skipped	parts	ptRef is an assetRef with no refType (the asset type it names), so it was left out.
+!	Skipped	parts	ptOk is declared twice; the second one was left out.
+!	Skipped	parts	ptRule's visibleWhen isn't valid (it ends where a value should be (at character 8)), so it always shows.
+!	Note	parts	ptDamage has only one of min and max; a range needs both, so it has none.
+!	Skipped	parts	a field in S (42) isn't an object, so it was left out.
+!	Note	parts	ptReads's visibleWhen reads ptNope, which isn't one of its fields, so it reads as empty.
+!	Note	switchless	it has no version.
+!	Disabled	unversioned	its extension.json has no apexSchema (this Apex reads apexSchema 1). The extension was left out.
+!	Disabled	weapon-tech	weapon-tech\\extension.json has the same id as another extension, so it was left out.
+M	newer	1		␀	␀	weapon	␀	␀	␀	␀
+N	Apex doesn't know the manifest member 'groups', so it was ignored.
+N	nwA: Apex doesn't know the member 'unit', so it was ignored.
+S	S	␀	0	␀
+F	nwAnwASNumber000.10␀newer	␀	-1
+I	nwA
+M	parts	1		␀	␀	weapon	␀	␀	␀	␀
+N	a field in S has no key, or one that isn't a GDT key name, so it was left out.
+N	a field in S has no key, or one that isn't a GDT key name, so it was left out.
+N	ptKind's kind isn't one of number, toggle, choice, text, assetRef, anim, so it was left out.
+N	ptRef is an assetRef with no refType (the asset type it names), so it was left out.
+N	ptOk is declared twice; the second one was left out.
+N	ptRule's visibleWhen isn't valid (it ends where a value should be (at character 8)), so it always shows.
+N	ptDamage has only one of min and max; a range needs both, so it has none.
+N	a field in S (42) isn't an object, so it was left out.
+N	ptReads's visibleWhen reads ptNope, which isn't one of its fields, so it reads as empty.
+S	S	␀	0	␀
+F	ptOkptOkSToggle00010␀parts	␀	-1
+F	ptRuleptRuleSText0010␀parts	␀	-1
+F	ptReadsptReadsSText0010␀parts	ptNope	-1
+F	ptDamageptDamageSNumber000.10␀parts	␀	-1
+I	ptOkptRuleptReadsptDamage
+M	switchless			␀	␀	xmodel	slOn	␀	␀	␀
+N	it has no version.
+S	Model extras	␀	0	␀
+F	slOnEnabledModel extrasToggleTurns switchless on for this asset and the assets based on it. Off hides its settings; their values are kept.00010␀switchless	␀	-1
+F	slAslAModel extrasText0010␀switchless	␀	-1
+I	slOnslA
+M	weapon-tech			␀	␀	weapon	␀	␀	␀	␀
+N	its folder is named dupe, not weapon-tech.
+N	it has no version.

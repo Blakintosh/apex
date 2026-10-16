@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "e-nocommand", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "export": { "format": "ini-section", "header": "h" }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

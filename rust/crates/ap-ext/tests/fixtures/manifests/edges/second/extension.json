@@ -1,0 +1,4 @@
+{ "apexSchema": 1, "id": "first", "id": "second", "version": "1", "targets": ["weapon"],
+  "sections": [ { "title": "T", "fields": [
+    { "key": "edgeHuge", "kind": "number", "default": 1e400 },
+    { "key": "edgeTwice", "kind": "number", "default": 1, "default": 2 } ] } ] }

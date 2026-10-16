@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "models", "targets": ["xmodel"], "sections": [ { "title": "M", "fields": [ { "key": "mA", "kind": "text" } ] } ] }

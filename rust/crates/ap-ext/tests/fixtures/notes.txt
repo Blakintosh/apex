@@ -1,0 +1,12 @@
+no wtSpringGun*: BO3's own gun kick isn't simulated
+no wtSpring* keys: BO3's own view and gun kick aren't simulated
+this weapon has no kick or offset-pattern keys (wtKick*, wtWop*) to preview
+wtRecoil is off, so this weapon has no weapon-tech kick to preview
+wtKick3 can't be read, skipped as in game
+wtKickReturn/Maintain can't be read
+wtWopCurve* look odd; wtSway* too
+noise patterns use a fixed seed (in game they vary per burst)
+wtNoSuchKey and wtZz* stay as written
+WTKICK# and wtkick01 and wtKick* and * and _x* 9wtRecoil
+wtSpringView* wtSpringViewHip wtSpringViewHipX wtW*
+

@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "e-noheader", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "export": { "format": "ini-section", "header": " ", "command": "Copy" }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

@@ -1,0 +1,7 @@
+# Tier: platform (effects). Base rules plus: no sleeping threads (use timers and waits).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+too-many-lines-threshold = 100
+disallowed-methods = [
+  { path = "std::thread::sleep", reason = "use timers and waits, not sleeps" },
+]

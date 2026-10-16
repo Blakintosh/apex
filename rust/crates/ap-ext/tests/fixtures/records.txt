@@ -1,0 +1,57 @@
+wtKick#	1,0,3,93,1.5,0.35,1.3,1
+wtKick#	0,1,0,-90,0,0,0,0
+wtKick#	1,0,3,93,1.50,0.350,1.3,1e0
+wtKick#	 1, 0 ,3,93,1.5,0.35,1.3,1
+wtKick#	1,0,3,93,1.5,0.35,1.3,1,
+wtKick#	1,0,3,93,1.5,0.35,1.3,1,# a note
+wtKick#	1,2,1.5,a\b,,0.1,0.2
+wtKick#	
+wtKick#	 1 , 0 ,3,93,1.5,0.35,1.3,1
+wtKick#	2,0,4,90,1,0.3,1.2,1
+wtKick#	0,0,1,90,0.5,0.1,0.2,1
+wtKick#	1,1,4,93,0,0,0,1,x,y
+wtKick#	1,0,x,90,0,0,0,1
+wtKick#	,,,,,,,
+wtKick#	1, 1,2,3,4,5,6,7
+wtKick#	0,0,1.0,1e2,-0,+3,.5,NaN
+wtAdditiveSlot#	bullet,slot:bullets,vm\ak47_bullets,1,30,side:left
+wtAdditiveSlot#	empty,slot:empty,vm_empty,side:left,0.5
+wtAdditiveSlot#	recoil,slot:recoil,vm_recoil
+wtAdditiveSlot#	bullet,slot:bullets,vm_b,1
+wtAdditiveSlot#	bullet,slot:bullets,vm_b,1,0
+wtAdditiveSlot#	recoil,slot:recoil,vm_r,1,1,side:left
+wtAdditiveSlot#	empty,slot:recoil_ads,vm_r
+wtAdditiveSlot#	bullet,slot:empty_left,vm_e,1,30
+wtAdditiveSlot#	bullet,slot:bullets,vm_b,,30
+wtAdditiveSlot#	bullet,bullets,vm_b,1,30
+wtAdditiveSlot#	bullet,slot:bullets,vm_b,1,30,side:both
+wtAdditiveSlot#	melee,slot:bullets,vm_b,1,30
+wtAdditiveSlot#	bullet,slot:bullets,vm\b,1,30,side:left
+wtAdditiveSlot#	bullet,slot:bullets,a,1,30
+wtAdditiveSlot#	bullet,slot:bullets,b,1,30,side:right
+wtAdditiveSlot#	bullet,slot:bullets,c,1,30,side:left
+wtAdditiveSlot#	empty,slot:empty,d
+wtAdditiveSlot#	bullet,SLOT:Bullets,vm_missing,1,30,SIDE:LEFT
+wtAdditiveSlot#	recoil,slot:recoil,vm_r,side:left,side:right
+wtAdditiveSlot#	recoil,slot:recoil,,,
+grRow#	1,2,0.5
+grRow#	3,4
+grRow#	7,2,0.5
+grRow#	3,9,1
+grRow#	5,6,0.25
+grRow#	8,9
+grRow#	
+grRow#	1,2,3,4
+grRow#	1.5,x
+grTail#	x
+grTail#	
+grTail#	a,b
+psRow#	0,1,3
+psRow#	1,1
+psRow#	1 , 0 ,2
+psRow#	01,1.0,x
+psRow#	,,5
+psRow#	2,0
+rcList#	1,x,y,c:z
+rcList#	1,,y
+rcList#	

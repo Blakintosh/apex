@@ -1,0 +1,16 @@
+{ "apexSchema": 1, "id": "pass", "version": "1", "targets": ["weapon"], "title": 5, "offNotice": "Off.",
+  "export": { "format": "csv", "header": "x", "command": "Copy" },
+  "sections": [ { "title": "A", "collapsedUnlessSet": "yes", "notice": "",
+    "fields": [
+      { "key": "psNum", "kind": "number", "parts": [ { "name": "a", "kind": "number" } ] },
+      { "key": "psDup", "kind": "text", "parts": [ { "name": "a", "kind": "number" }, { "name": "a", "kind": "text" } ] },
+      { "key": "psKind", "kind": "text", "parts": [ { "name": "a", "kind": "slider" } ] },
+      { "key": "psOk", "kind": "text", "parts": [ { "name": "a", "kind": "toggle", "default": 2, "unit": "ms" }, { "name": "b", "kind": "choice", "choices": [ { "value": 1, "label": "One" }, { "label": "No value" }, 1 ] } ] },
+      { "key": "psChoice", "kind": "choice", "choices": [ "x", { "value": "y", "label": "Why", "tip": "t" } ] } ],
+    "records": [ { "key": "psRow#", "columns": [ { "name": "a", "kind": "toggle" }, { "name": "b", "kind": "toggle" }, { "name": "c", "kind": "number" } ],
+      "combine": [
+        { "label": "AB", "columns": ["a", "b"], "choices": [ { "value": ["0", "0"], "label": "Off" }, { "value": ["1"], "label": "Short" } ] },
+        { "label": "AC", "columns": ["a", "nope"], "choices": [ { "value": ["0", "0"], "label": "Off" } ] },
+        { "columns": ["a", "b"], "choices": [ { "value": ["0", "0"], "label": "Off" } ] },
+        { "label": "Fine", "columns": ["a", "b"], "choices": [ { "value": ["0", "1"], "label": "B" }, { "value": [1, 1], "label": "Both" } ] },
+        { "label": "Again", "columns": ["b", "c"], "choices": [ { "value": ["0", "0"], "label": "Off" } ] } ] } ] } ] }

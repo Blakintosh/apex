@@ -1,0 +1,9 @@
+// a manifest with comments
+{ /* block */ "apexSchema": 1, "id": "comments", "version": "1", "targets": ["weapon",],
+  "sections": [ { "title": "C", "fields": [ { "key": "cmA", "kind": "number", "min": 3, "max": 3, "step": 0, "integer": null, "default": "x" },
+     { "key": "cmB", "kind": "number", "min": 0, "max": 250 }, { "key": "cmC", "kind": "number", "min": -1, "max": 1, "default": " 0.5 " },
+     { "key": "cmD", "kind": "toggle", "default": "yes", "min": 1 }, { "key": "cmE", "kind": "choice" },
+     { "key": "cmF", "kind": "text", "choices": [], "refType": "x", "default": [1] },
+     { "key": "cmG", "kind": "anim", "visibleWhen": 5 }, { "key": "cmH", "kind": "choice", "choices": ["a", "A", true, 2.50] },
+     { "key": "cmI", "kind": "text", "label": "  ", "description": 7 },
+   ], }, ], }

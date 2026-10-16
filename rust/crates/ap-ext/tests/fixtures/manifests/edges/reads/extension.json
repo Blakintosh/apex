@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "reads", "targets": ["weapon"], "enabledBy": "rdOn", "sections": [ { "title": "R", "visibleWhen": "rdOn && rdNope", "fields": [ { "key": "rdA", "kind": "text", "visibleWhen": "rdList3 == 1 || rdB" } ], "records": [ { "key": "rdList#", "visibleWhen": "rdA", "columns": [ { "name": "x", "kind": "text" } ] } ] } ] }

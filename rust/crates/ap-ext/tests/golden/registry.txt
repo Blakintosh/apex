@@ -1,0 +1,65 @@
+T	weapon	3
+X	clash	S	clOwnwtFireTimeMs	
+X	weapon-tech	Weapon tech	wtEnabledwtSourcewtRecoilwtSwaywtLoco	
+X	weapon-tech	Kick	wtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtTiltwtWopCurveHoldSlowwtWopCurveHoldFastwtWopCurveKickwtWopCurveSnapDecaywtWopCurveAdswtWopCurveAlwaysOnwtKickReturnwtKickMaintainwtKickNoDampening	wtKick#
+X	weapon-tech	Camera	wtCameraFreewtCamShakeAngleswtCamShakeRollwtCamShakeOriginwtCamShakePitchUp	
+X	weapon-tech	Sway	wtSwayAdvwtSwayAdvGunwtSwayAdvFirewtSwayIdle1wtSwayIdle2wtSwayIdleMiscwtSwayStancewtSwayAdsBobwtSwayGraphDeadzonewtSwayGraphGun	
+X	weapon-tech	Locomotion	wtLocoWalkStrideswtLocoWalkRatewtLocoJogLeafwtLocoJogWeightwtLocoJogRatewtLocoJogStrideswtIdleActiveAnimwtIdleActiveLeafwtIdleActiveWeightwtIdleActiveRate	
+X	weapon-tech	Additives	wtAdditiveEmptyAnimwtAdditiveEmptyRootwtAdditiveEmptyWeightwtAdditiveRecoilAnimwtAdditiveRecoilRootwtAdditiveRecoilWeightwtAdditiveRecoilRatewtAdditiveBulletAnimwtAdditiveBulletRootwtAdditiveBulletWeightwtAdditiveBulletMag	wtAdditiveSlot#
+X	weapon-tech	Ammo hide	wtAmmoHidewtAmmoHideOrderwtAmmoHideSpendwtAmmoHideReversewtAmmoHideAuto	
+X	weapon-tech	Hand IK	wtIkwtIkHandswtIkNotelessWeightwtIkOrient	
+X	weapon-tech	Inspect and reloads	wtInspectwtInspectTimewtSegReloadEmptywtEmptyLastShot	
+X	zz-other	O		tsSlot#
+T	bulletweapon	4
+X	clash	S	clOwnwtFireTimeMs	
+X	flagclash	F	clipSizefcA	
+X	weapon-tech	Weapon tech	wtEnabledwtSourcewtRecoilwtSwaywtLoco	
+X	weapon-tech	Kick	wtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtTiltwtWopCurveHoldSlowwtWopCurveHoldFastwtWopCurveKickwtWopCurveSnapDecaywtWopCurveAdswtWopCurveAlwaysOnwtKickReturnwtKickMaintainwtKickNoDampening	
+X	weapon-tech	Camera	wtCameraFreewtCamShakeAngleswtCamShakeRollwtCamShakeOriginwtCamShakePitchUp	
+X	weapon-tech	Sway	wtSwayAdvwtSwayAdvGunwtSwayAdvFirewtSwayIdle1wtSwayIdle2wtSwayIdleMiscwtSwayStancewtSwayAdsBobwtSwayGraphDeadzonewtSwayGraphGun	
+X	weapon-tech	Locomotion	wtLocoWalkStrideswtLocoWalkRatewtLocoJogLeafwtLocoJogWeightwtLocoJogRatewtLocoJogStrideswtIdleActiveAnimwtIdleActiveLeafwtIdleActiveWeightwtIdleActiveRate	
+X	weapon-tech	Additives	wtAdditiveEmptyAnimwtAdditiveEmptyRootwtAdditiveEmptyWeightwtAdditiveRecoilAnimwtAdditiveRecoilRootwtAdditiveRecoilWeightwtAdditiveRecoilRatewtAdditiveBulletAnimwtAdditiveBulletRootwtAdditiveBulletWeightwtAdditiveBulletMag	wtAdditiveSlot#
+X	weapon-tech	Ammo hide	wtAmmoHidewtAmmoHideOrderwtAmmoHideSpendwtAmmoHideReversewtAmmoHideAuto	
+X	weapon-tech	Hand IK	wtIkwtIkHandswtIkNotelessWeightwtIkOrient	
+X	weapon-tech	Inspect and reloads	wtInspectwtInspectTimewtSegReloadEmptywtEmptyLastShot	
+X	zz-other	O		tsSlot#
+T	testweapon	3
+X	clash	S	damageclOwnwtFireTimeMs	
+X	flagclash	F	clipSizefcA	
+X	weapon-tech	Weapon tech	wtEnabledwtSourcewtRecoilwtSwaywtLoco	
+X	weapon-tech	Kick	wtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtTiltwtWopCurveHoldSlowwtWopCurveHoldFastwtWopCurveKickwtWopCurveSnapDecaywtWopCurveAdswtWopCurveAlwaysOnwtKickReturnwtKickMaintainwtKickNoDampening	wtKick#
+X	weapon-tech	Camera	wtCameraFreewtCamShakeAngleswtCamShakeRollwtCamShakeOriginwtCamShakePitchUp	
+X	weapon-tech	Sway	wtSwayAdvwtSwayAdvGunwtSwayAdvFirewtSwayIdle1wtSwayIdle2wtSwayIdleMiscwtSwayStancewtSwayAdsBobwtSwayGraphDeadzonewtSwayGraphGun	
+X	weapon-tech	Locomotion	wtLocoWalkStrideswtLocoWalkRatewtLocoJogLeafwtLocoJogWeightwtLocoJogRatewtLocoJogStrideswtIdleActiveAnimwtIdleActiveLeafwtIdleActiveWeightwtIdleActiveRate	
+X	weapon-tech	Additives	wtAdditiveEmptyAnimwtAdditiveEmptyRootwtAdditiveEmptyWeightwtAdditiveRecoilAnimwtAdditiveRecoilRootwtAdditiveRecoilWeightwtAdditiveRecoilRatewtAdditiveBulletAnimwtAdditiveBulletRootwtAdditiveBulletWeightwtAdditiveBulletMag	wtAdditiveSlot#
+X	weapon-tech	Ammo hide	wtAmmoHidewtAmmoHideOrderwtAmmoHideSpendwtAmmoHideReversewtAmmoHideAuto	
+X	weapon-tech	Hand IK	wtIkwtIkHandswtIkNotelessWeightwtIkOrient	
+X	weapon-tech	Inspect and reloads	wtInspectwtInspectTimewtSegReloadEmptywtEmptyLastShot	
+T	xmodel	1
+X	models	M	mA	
+T	weapon	3
+X	clash	S	clOwnwtFireTimeMs	
+X	weapon-tech	Weapon tech	wtEnabledwtSourcewtRecoilwtSwaywtLoco	
+X	weapon-tech	Kick	wtKickPctwtSpringViewHipwtSpringViewAdswtSpringGunHipwtSpringGunAdswtTiltwtWopCurveHoldSlowwtWopCurveHoldFastwtWopCurveKickwtWopCurveSnapDecaywtWopCurveAdswtWopCurveAlwaysOnwtKickReturnwtKickMaintainwtKickNoDampening	wtKick#
+X	weapon-tech	Camera	wtCameraFreewtCamShakeAngleswtCamShakeRollwtCamShakeOriginwtCamShakePitchUp	
+X	weapon-tech	Sway	wtSwayAdvwtSwayAdvGunwtSwayAdvFirewtSwayIdle1wtSwayIdle2wtSwayIdleMiscwtSwayStancewtSwayAdsBobwtSwayGraphDeadzonewtSwayGraphGun	
+X	weapon-tech	Locomotion	wtLocoWalkStrideswtLocoWalkRatewtLocoJogLeafwtLocoJogWeightwtLocoJogRatewtLocoJogStrideswtIdleActiveAnimwtIdleActiveLeafwtIdleActiveWeightwtIdleActiveRate	
+X	weapon-tech	Additives	wtAdditiveEmptyAnimwtAdditiveEmptyRootwtAdditiveEmptyWeightwtAdditiveRecoilAnimwtAdditiveRecoilRootwtAdditiveRecoilWeightwtAdditiveRecoilRatewtAdditiveBulletAnimwtAdditiveBulletRootwtAdditiveBulletWeightwtAdditiveBulletMag	wtAdditiveSlot#
+X	weapon-tech	Ammo hide	wtAmmoHidewtAmmoHideOrderwtAmmoHideSpendwtAmmoHideReversewtAmmoHideAuto	
+X	weapon-tech	Hand IK	wtIkwtIkHandswtIkNotelessWeightwtIkOrient	
+X	weapon-tech	Inspect and reloads	wtInspectwtInspectTimewtSegReloadEmptywtEmptyLastShot	
+X	zz-other	O		tsSlot#
+T	nothing	0
+!	Note	flagclash	it has no version.
+!	Note	models	it has no version.
+!	Skipped	clash	damage is a weapon key (its deffile declares it), so its field is left out of weapon assets: that value belongs in the GDT.
+!	Disabled	flagclash	its enabledBy key clipSize is a weapon key (its deffile declares it), so the extension is left out of weapon assets.
+!	Skipped	weapon-tech	wtFireTimeMs is also a field of clash, so weapon-tech's is left out of weapon assets.
+!	Skipped	zz-other	wtKick#'s keys are also weapon-tech's wtKick#, so zz-other's list is left out of weapon assets.
+!	Skipped	clash	damage is a bulletweapon key (its deffile declares it), so its field is left out of bulletweapon assets: that value belongs in the GDT.
+!	Skipped	weapon-tech	wtFireTimeMs is also a field of clash, so weapon-tech's is left out of bulletweapon assets.
+!	Skipped	weapon-tech	wtKick# would hold wtKick5, a bulletweapon key (its deffile declares it), so the list is left out of bulletweapon assets.
+!	Skipped	zz-other	wtKick# would hold wtKick5, a bulletweapon key (its deffile declares it), so the list is left out of bulletweapon assets.
+!	Skipped	weapon-tech	wtFireTimeMs is also a field of clash, so weapon-tech's is left out of testweapon assets.
+!	Skipped	zz-other	wtKick#'s keys are also weapon-tech's wtKick#, so zz-other's list is left out of testweapon assets.
+!	Skipped	zz-other	tsSlot# would hold tsSlot1, a testweapon key (its deffile declares it), so the list is left out of testweapon assets.

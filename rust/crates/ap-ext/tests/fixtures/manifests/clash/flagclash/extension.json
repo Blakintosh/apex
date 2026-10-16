@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "flagclash", "targets": ["weapon"], "enabledBy": "clipSize", "sections": [ { "title": "F", "fields": [ { "key": "fcA", "kind": "text" } ] } ] }

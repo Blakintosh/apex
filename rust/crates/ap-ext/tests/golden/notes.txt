@@ -1,0 +1,13 @@
+N	no wtSpringGun*: BO3's own gun kick isn't simulated	no “Spring: gun”: BO3's own gun kick isn't simulated	no “Spring, gun”: BO3's own gun kick isn't simulated
+N	no wtSpring* keys: BO3's own view and gun kick aren't simulated	no “Spring” keys: BO3's own view and gun kick aren't simulated	no “Spring” keys: BO3's own view and gun kick aren't simulated
+N	this weapon has no kick or offset-pattern keys (wtKick*, wtWop*) to preview	this weapon has no kick or offset-pattern keys (“Kick sets”, “Offset patterns”) to preview	this weapon has no kick or offset-pattern keys (“Kick patterns”, “Curve”) to preview
+N	wtRecoil is off, so this weapon has no weapon-tech kick to preview	“Kick and offsets” is off, so this weapon has no weapon-tech kick to preview	“Kick and recoil” is off, so this weapon has no weapon-tech kick to preview
+N	wtKick3 can't be read, skipped as in game	“Kick sets row 3” can't be read, skipped as in game	“Kick patterns row 3” can't be read, skipped as in game
+N	wtKickReturn/Maintain can't be read	“Kick return”/Maintain can't be read	“Kick return”/Maintain can't be read
+N	wtWopCurve* look odd; wtSway* too	“Curve” look odd; “Idle 1” too	“Curve” look odd; “Sway” too
+N	noise patterns use a fixed seed (in game they vary per burst)	noise patterns use a fixed seed (in game they vary per burst)	noise patterns use a fixed seed (in game they vary per burst)
+N	wtNoSuchKey and wtZz* stay as written	wtNoSuchKey and wtZz* stay as written	wtNoSuchKey and wtZz* stay as written
+N	WTKICK# and wtkick01 and wtKick* and * and _x* 9wtRecoil	“Kick sets” and “Kick sets row 1” and “Kick sets” and * and _x* 9“Kick and offsets”	“Kick patterns” and “Kick patterns row 1” and “Kick patterns” and * and _x* 9“Kick and recoil”
+N	wtSpringView* wtSpringViewHip wtSpringViewHipX wtW*	“Spring: view” “Spring: view, hip” wtSpringViewHipX “Offset patterns”	“Spring, view” “Spring, view, hip” wtSpringViewHipX “Curve”
+N			
+N			

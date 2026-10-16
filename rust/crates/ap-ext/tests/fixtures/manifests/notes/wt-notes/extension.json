@@ -1,0 +1,13 @@
+{ "apexSchema": 1, "id": "wt-notes", "version": "1", "targets": ["weapon"], "enabledBy": "wtEnabled",
+  "sections": [
+    { "title": "Weapon tech", "fields": [ { "key": "wtEnabled", "kind": "toggle", "label": "Enabled" }, { "key": "wtRecoil", "kind": "toggle", "label": "Kick and offsets" } ] },
+    { "title": "Recoil & Kick", "fields": [
+        { "key": "wtFireTimeMs", "kind": "number", "label": "Fire time (ms)" },
+        { "key": "wtKickPct", "kind": "text", "label": "Kick percent" },
+        { "key": "wtSpringViewHip", "kind": "text", "label": "Spring: view, hip" }, { "key": "wtSpringViewAds", "kind": "text", "label": "Spring: view, ADS" },
+        { "key": "wtSpringGunHip", "kind": "text", "label": "Spring: gun, hip" }, { "key": "wtSpringGunAds", "kind": "text", "label": "Spring: gun, ADS" },
+        { "key": "wtKickReturn", "kind": "text", "label": "Kick return" } ],
+      "records": [ { "key": "wtKick#", "label": "Kick sets", "columns": [ { "name": "a", "kind": "number" } ] } ] },
+    { "title": "Offset patterns", "fields": [ { "key": "wtWopCurveKick", "kind": "text", "label": "Curve 2: kick" }, { "key": "wtWopCurveAds", "kind": "text", "label": "Curve 4: ADS" } ],
+      "records": [ { "key": "wtWop#", "label": "Offset patterns", "columns": [ { "name": "a", "kind": "number" } ] } ] },
+    { "title": "Sway", "fields": [ { "key": "wtSwayIdle1", "kind": "text", "label": "Idle 1" } ] } ] }

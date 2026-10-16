@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "other-name", "version": 3, "targets": ["weapon"], "title": "  T\u202e  ", "offNotice": "Off", "enabledBy": "onKey", "sections": [ 5, { "title": "" }, { "title": "S", "visibleWhen": "(", "fields": {}, "records": "x", "collapsedUnlessSet": true, "notice": "n\u0007" } ] }

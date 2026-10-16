@@ -1,0 +1,1 @@
+﻿{ "apexSchema": 1, "id": "bom", "version": "1", "targets": ["weapon"], "sections": [ { "title": "S", "fields": [ { "key": "bmA", "kind": "text" } ] } ] }

@@ -1,0 +1,661 @@
+r	wtKick#	1,0,3,93,1.5,0.35,1.3,1
+cells	103931.50.351.31	extras		missing	00000000
+format	1,0,3,93,1.5,0.35,1.3,1	1,0,3,93,1.5,0.35,1.3,1
+fill	1,0,3,93,1.5,0.35,1.3,1	1,0,3,93,1.5,0.35,1.3,1
+display	1,03931.50.351.31
+value	ads	1
+value	gun	0
+value	bullet	3
+value	dir	93
+value	dev	1.5
+value	sMin	0.35
+value	sMax	1.3
+value	pitchScale	1
+r	wtKick#	0,1,0,-90,0,0,0,0
+cells	010-900000	extras		missing	00000000
+format	0,1,0,-90,0,0,0,0	0,1,0,-90,0,0,0,0
+fill	0,1,0,-90,0,0,0,0	0,1,0,-90,0,0,0,0
+display	0,10-900000
+value	ads	0
+value	gun	1
+value	bullet	0
+value	dir	-90
+value	dev	0
+value	sMin	0
+value	sMax	0
+value	pitchScale	0
+r	wtKick#	1,0,3,93,1.50,0.350,1.3,1e0
+cells	103931.500.3501.31e0	extras		missing	00000000
+format	1,0,3,93,1.50,0.350,1.3,1e0	1,0,3,93,1.50,0.350,1.3,1e0
+fill	1,0,3,93,1.50,0.350,1.3,1e0	1,0,3,93,1.50,0.350,1.3,1e0
+display	1,03931.500.3501.31e0
+value	ads	1
+value	gun	0
+value	bullet	3
+value	dir	93
+value	dev	1.50
+value	sMin	0.350
+value	sMax	1.3
+value	pitchScale	1e0
+r	wtKick#	 1, 0 ,3,93,1.5,0.35,1.3,1
+cells	 1 0 3931.50.351.31	extras		missing	00000000
+format	 1, 0 ,3,93,1.5,0.35,1.3,1	 1, 0 ,3,93,1.5,0.35,1.3,1
+fill	 1, 0 ,3,93,1.5,0.35,1.3,1	 1, 0 ,3,93,1.5,0.35,1.3,1
+display	1,03931.50.351.31
+value	ads	1
+value	gun	0
+value	bullet	3
+value	dir	93
+value	dev	1.5
+value	sMin	0.35
+value	sMax	1.3
+value	pitchScale	1
+r	wtKick#	1,0,3,93,1.5,0.35,1.3,1,
+cells	103931.50.351.31	extras		missing	00000000
+format	1,0,3,93,1.5,0.35,1.3,1,	1,0,3,93,1.5,0.35,1.3,1
+fill	1,0,3,93,1.5,0.35,1.3,1,	1,0,3,93,1.5,0.35,1.3,1,
+display	1,03931.50.351.31
+value	ads	1
+value	gun	0
+value	bullet	3
+value	dir	93
+value	dev	1.5
+value	sMin	0.35
+value	sMax	1.3
+value	pitchScale	1
+r	wtKick#	1,0,3,93,1.5,0.35,1.3,1,# a note
+cells	103931.50.351.31	extras	# a note	missing	00000000
+format	1,0,3,93,1.5,0.35,1.3,1,# a note	1,0,3,93,1.5,0.35,1.3,1
+fill	1,0,3,93,1.5,0.35,1.3,1,# a note	1,0,3,93,1.5,0.35,1.3,1,# a note
+problem	There is a field after Pitch scale that isn't one of the columns; it is kept as written.
+display	1,03931.50.351.31
+value	ads	1
+value	gun	0
+value	bullet	3
+value	dir	93
+value	dev	1.5
+value	sMin	0.35
+value	sMax	1.3
+value	pitchScale	1
+r	wtKick#	1,2,1.5,a\\b,,0.1,0.2
+cells	121.5a\\b0.10.2	extras		missing	00000000
+format	1,2,1.5,a\\b,,0.1,0.2,	1,2,1.5,a\\b,,0.1,0.2,
+fill	1,2,1.5,a\\b,,0.1,0.2	1,2,1.5,a\\b,,0.1,0.2
+problem	Target: ‘2’ isn't one of 0, 1.
+problem	From shot: 1.5 isn't a whole number.
+problem	Direction: ‘a\\b’ is not a number.
+problem	Deviation is empty.
+problem	Pitch scale is empty.
+display	1,21.5a\\b0.10.2
+value	ads	1
+value	gun	2
+value	bullet	1.5
+value	dir	a\\b
+value	dev	
+value	sMin	0.1
+value	sMax	0.2
+value	pitchScale	
+r	wtKick#	
+cells		extras		missing	00000000
+format	,,,,,,,	,,,,,,,
+fill		
+problem	ADS is empty.
+problem	Target is empty.
+problem	From shot is empty.
+problem	Direction is empty.
+problem	Deviation is empty.
+problem	Strength min is empty.
+problem	Strength max is empty.
+problem	Pitch scale is empty.
+display	
+value	ads	
+value	gun	
+value	bullet	
+value	dir	
+value	dev	
+value	sMin	
+value	sMax	
+value	pitchScale	
+r	wtKick#	 1 , 0 ,3,93,1.5,0.35,1.3,1
+cells	 1  0 3931.50.351.31	extras		missing	00000000
+format	 1 , 0 ,3,93,1.5,0.35,1.3,1	 1 , 0 ,3,93,1.5,0.35,1.3,1
+fill	 1 , 0 ,3,93,1.5,0.35,1.3,1	 1 , 0 ,3,93,1.5,0.35,1.3,1
+display	1,03931.50.351.31
+value	ads	1
+value	gun	0
+value	bullet	3
+value	dir	93
+value	dev	1.5
+value	sMin	0.35
+value	sMax	1.3
+value	pitchScale	1
+r	wtKick#	2,0,4,90,1,0.3,1.2,1
+cells	2049010.31.21	extras		missing	00000000
+format	2,0,4,90,1,0.3,1.2,1	2,0,4,90,1,0.3,1.2,1
+fill	2,0,4,90,1,0.3,1.2,1	2,0,4,90,1,0.3,1.2,1
+problem	ADS: ‘2’ should be 0 or 1.
+display	2,049010.31.21
+value	ads	2
+value	gun	0
+value	bullet	4
+value	dir	90
+value	dev	1
+value	sMin	0.3
+value	sMax	1.2
+value	pitchScale	1
+r	wtKick#	0,0,1,90,0.5,0.1,0.2,1
+cells	001900.50.10.21	extras		missing	00000000
+format	0,0,1,90,0.5,0.1,0.2,1	0,0,1,90,0.5,0.1,0.2,1
+fill	0,0,1,90,0.5,0.1,0.2,1	0,0,1,90,0.5,0.1,0.2,1
+display	0,01900.50.10.21
+value	ads	0
+value	gun	0
+value	bullet	1
+value	dir	90
+value	dev	0.5
+value	sMin	0.1
+value	sMax	0.2
+value	pitchScale	1
+r	wtKick#	1,1,4,93,0,0,0,1,x,y
+cells	114930001	extras	xy	missing	00000000
+format	1,1,4,93,0,0,0,1,x,y	1,1,4,93,0,0,0,1
+fill	1,1,4,93,0,0,0,1,x,y	1,1,4,93,0,0,0,1,x,y
+problem	There are 2 fields after Pitch scale that aren't columns; they are kept as written.
+display	1,14930001
+value	ads	1
+value	gun	1
+value	bullet	4
+value	dir	93
+value	dev	0
+value	sMin	0
+value	sMax	0
+value	pitchScale	1
+r	wtKick#	1,0,x,90,0,0,0,1
+cells	10x900001	extras		missing	00000000
+format	1,0,x,90,0,0,0,1	1,0,x,90,0,0,0,1
+fill	1,0,x,90,0,0,0,1	1,0,x,90,0,0,0,1
+problem	From shot: ‘x’ is not a number.
+display	1,0x900001
+value	ads	1
+value	gun	0
+value	bullet	x
+value	dir	90
+value	dev	0
+value	sMin	0
+value	sMax	0
+value	pitchScale	1
+r	wtKick#	,,,,,,,
+cells		extras		missing	00000000
+format	,,,,,,,	,,,,,,,
+fill	,,,,,,,	,,,,,,,
+problem	ADS is empty.
+problem	Target is empty.
+problem	From shot is empty.
+problem	Direction is empty.
+problem	Deviation is empty.
+problem	Strength min is empty.
+problem	Strength max is empty.
+problem	Pitch scale is empty.
+display	
+value	ads	
+value	gun	
+value	bullet	
+value	dir	
+value	dev	
+value	sMin	
+value	sMax	
+value	pitchScale	
+r	wtKick#	1, 1,2,3,4,5,6,7
+cells	1 1234567	extras		missing	00000000
+format	1, 1,2,3,4,5,6,7	1, 1,2,3,4,5,6,7
+fill	1, 1,2,3,4,5,6,7	1, 1,2,3,4,5,6,7
+display	1,1234567
+value	ads	1
+value	gun	1
+value	bullet	2
+value	dir	3
+value	dev	4
+value	sMin	5
+value	sMax	6
+value	pitchScale	7
+r	wtKick#	0,0,1.0,1e2,-0,+3,.5,NaN
+cells	001.01e2-0+3.5NaN	extras		missing	00000000
+format	0,0,1.0,1e2,-0,+3,.5,NaN	0,0,1.0,1e2,-0,+3,.5,NaN
+fill	0,0,1.0,1e2,-0,+3,.5,NaN	0,0,1.0,1e2,-0,+3,.5,NaN
+display	0,01.01e2-0+3.5NaN
+value	ads	0
+value	gun	0
+value	bullet	1.0
+value	dir	1e2
+value	dev	-0
+value	sMin	+3
+value	sMax	.5
+value	pitchScale	NaN
+r	wtAdditiveSlot#	bullet,slot:bullets,vm\\ak47_bullets,1,30,side:left
+cells	bulletbulletsvm\\ak47_bullets130left	extras		missing	000000
+format	bullet,slot:bullets,vm\\ak47_bullets,1,30,side:left	bullet,slot:bullets,vm\\ak47_bullets,1,30,side:left
+fill	bullet,slot:bullets,vm\\ak47_bullets,1,30,side:left	bullet,slot:bullets,vm\\ak47_bullets,1,30,side:left
+display	bulletbulletsvm\\ak47_bullets130left
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm\\ak47_bullets
+value	weight	1
+value	magOrRate	30
+value	side	left
+r	wtAdditiveSlot#	empty,slot:empty,vm_empty,side:left,0.5
+cells	emptyemptyvm_empty0.5left	extras		missing	000000
+format	empty,slot:empty,vm_empty,0.5,side:left	empty,slot:empty,vm_empty,0.5,side:left
+fill	empty,slot:empty,vm_empty,side:left,0.5	empty,slot:empty,vm_empty,side:left,0.5
+display	emptyemptyvm_empty0.5left
+value	kind	empty
+value	purpose	empty
+value	xanim	vm_empty
+value	weight	0.5
+value	magOrRate	
+value	side	left
+r	wtAdditiveSlot#	recoil,slot:recoil,vm_recoil
+cells	recoilrecoilvm_recoil	extras		missing	000000
+format	recoil,slot:recoil,vm_recoil	recoil,slot:recoil,vm_recoil
+fill	recoil,slot:recoil,vm_recoil	recoil,slot:recoil,vm_recoil
+display	recoilrecoilvm_recoil
+value	kind	recoil
+value	purpose	recoil
+value	xanim	vm_recoil
+value	weight	1
+value	magOrRate	
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,vm_b,1
+cells	bulletbulletsvm_b1	extras		missing	000000
+format	bullet,slot:bullets,vm_b,1	bullet,slot:bullets,vm_b,1
+fill	bullet,slot:bullets,vm_b,1	bullet,slot:bullets,vm_b,1
+problem	A bullet line needs a mag size above 0 after the weight.
+display	bulletbulletsvm_b1
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm_b
+value	weight	1
+value	magOrRate	
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,vm_b,1,0
+cells	bulletbulletsvm_b10	extras		missing	000000
+format	bullet,slot:bullets,vm_b,1,0	bullet,slot:bullets,vm_b,1,0
+fill	bullet,slot:bullets,vm_b,1,0	bullet,slot:bullets,vm_b,1,0
+problem	A bullet line needs a mag size above 0 after the weight.
+display	bulletbulletsvm_b10
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm_b
+value	weight	1
+value	magOrRate	0
+value	side	right
+r	wtAdditiveSlot#	recoil,slot:recoil,vm_r,1,1,side:left
+cells	recoilrecoilvm_r11left	extras		missing	000000
+format	recoil,slot:recoil,vm_r,1,1,side:left	recoil,slot:recoil,vm_r,1,1,side:left
+fill	recoil,slot:recoil,vm_r,1,1,side:left	recoil,slot:recoil,vm_r,1,1,side:left
+problem	side:left works on empty and bullets only: there is no left recoil layer.
+display	recoilrecoilvm_r11left
+value	kind	recoil
+value	purpose	recoil
+value	xanim	vm_r
+value	weight	1
+value	magOrRate	1
+value	side	left
+r	wtAdditiveSlot#	empty,slot:recoil_ads,vm_r
+cells	emptyrecoil_adsvm_r	extras		missing	000000
+format	empty,slot:recoil_ads,vm_r	empty,slot:recoil_ads,vm_r
+fill	empty,slot:recoil_ads,vm_r	empty,slot:recoil_ads,vm_r
+problem	slot:recoil_ads takes a recoil line.
+display	emptyrecoil_adsvm_r
+value	kind	empty
+value	purpose	recoil_ads
+value	xanim	vm_r
+value	weight	1
+value	magOrRate	
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:empty_left,vm_e,1,30
+cells	bulletempty_leftvm_e130	extras		missing	000000
+format	bullet,slot:empty_left,vm_e,1,30	bullet,slot:empty_left,vm_e,1,30
+fill	bullet,slot:empty_left,vm_e,1,30	bullet,slot:empty_left,vm_e,1,30
+problem	slot:empty_left takes an empty line.
+display	bulletempty_leftvm_e130
+value	kind	bullet
+value	purpose	empty_left
+value	xanim	vm_e
+value	weight	1
+value	magOrRate	30
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,vm_b,,30
+cells	bulletbulletsvm_b30	extras		missing	000000
+format	bullet,slot:bullets,vm_b,,30	bullet,slot:bullets,vm_b,,30
+fill	bullet,slot:bullets,vm_b,,30	bullet,slot:bullets,vm_b,,30
+problem	Weight is empty but Mag or rate is set: fill it in, or clear Mag or rate too.
+display	bulletbulletsvm_b30
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm_b
+value	weight	1
+value	magOrRate	30
+value	side	right
+r	wtAdditiveSlot#	bullet,bullets,vm_b,1,30
+cells	bulletbulletsvm_b130	extras		missing	010000
+format	bullet,slot:bullets,vm_b,1,30	bullet,slot:bullets,vm_b,1,30
+fill	bullet,bullets,vm_b,1,30	bullet,bullets,vm_b,1,30
+problem	Purpose should start with slot:
+display	bulletbulletsvm_b130
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm_b
+value	weight	1
+value	magOrRate	30
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,vm_b,1,30,side:both
+cells	bulletbulletsvm_b130both	extras		missing	000000
+format	bullet,slot:bullets,vm_b,1,30,side:both	bullet,slot:bullets,vm_b,1,30,side:both
+fill	bullet,slot:bullets,vm_b,1,30,side:both	bullet,slot:bullets,vm_b,1,30,side:both
+problem	Side: ‘both’ isn't one of right, left.
+display	bulletbulletsvm_b130both
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm_b
+value	weight	1
+value	magOrRate	30
+value	side	both
+r	wtAdditiveSlot#	melee,slot:bullets,vm_b,1,30
+cells	meleebulletsvm_b130	extras		missing	000000
+format	melee,slot:bullets,vm_b,1,30	melee,slot:bullets,vm_b,1,30
+fill	melee,slot:bullets,vm_b,1,30	melee,slot:bullets,vm_b,1,30
+problem	Kind: ‘melee’ isn't one of empty, bullet, recoil.
+display	meleebulletsvm_b130
+value	kind	melee
+value	purpose	bullets
+value	xanim	vm_b
+value	weight	1
+value	magOrRate	30
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,vm\\b,1,30,side:left
+cells	bulletbulletsvm\\b130left	extras		missing	000000
+format	bullet,slot:bullets,vm\\b,1,30,side:left	bullet,slot:bullets,vm\\b,1,30,side:left
+fill	bullet,slot:bullets,vm\\b,1,30,side:left	bullet,slot:bullets,vm\\b,1,30,side:left
+display	bulletbulletsvm\\b130left
+value	kind	bullet
+value	purpose	bullets
+value	xanim	vm\\b
+value	weight	1
+value	magOrRate	30
+value	side	left
+r	wtAdditiveSlot#	bullet,slot:bullets,a,1,30
+cells	bulletbulletsa130	extras		missing	000000
+format	bullet,slot:bullets,a,1,30	bullet,slot:bullets,a,1,30
+fill	bullet,slot:bullets,a,1,30	bullet,slot:bullets,a,1,30
+display	bulletbulletsa130
+value	kind	bullet
+value	purpose	bullets
+value	xanim	a
+value	weight	1
+value	magOrRate	30
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,b,1,30,side:right
+cells	bulletbulletsb130right	extras		missing	000000
+format	bullet,slot:bullets,b,1,30,side:right	bullet,slot:bullets,b,1,30,side:right
+fill	bullet,slot:bullets,b,1,30,side:right	bullet,slot:bullets,b,1,30,side:right
+display	bulletbulletsb130right
+value	kind	bullet
+value	purpose	bullets
+value	xanim	b
+value	weight	1
+value	magOrRate	30
+value	side	right
+r	wtAdditiveSlot#	bullet,slot:bullets,c,1,30,side:left
+cells	bulletbulletsc130left	extras		missing	000000
+format	bullet,slot:bullets,c,1,30,side:left	bullet,slot:bullets,c,1,30,side:left
+fill	bullet,slot:bullets,c,1,30,side:left	bullet,slot:bullets,c,1,30,side:left
+display	bulletbulletsc130left
+value	kind	bullet
+value	purpose	bullets
+value	xanim	c
+value	weight	1
+value	magOrRate	30
+value	side	left
+r	wtAdditiveSlot#	empty,slot:empty,d
+cells	emptyemptyd	extras		missing	000000
+format	empty,slot:empty,d	empty,slot:empty,d
+fill	empty,slot:empty,d	empty,slot:empty,d
+display	emptyemptyd
+value	kind	empty
+value	purpose	empty
+value	xanim	d
+value	weight	1
+value	magOrRate	
+value	side	right
+r	wtAdditiveSlot#	bullet,SLOT:Bullets,vm_missing,1,30,SIDE:LEFT
+cells	bulletBulletsvm_missing130LEFT	extras		missing	000000
+format	bullet,slot:Bullets,vm_missing,1,30,side:LEFT	bullet,slot:Bullets,vm_missing,1,30,side:LEFT
+fill	bullet,SLOT:Bullets,vm_missing,1,30,SIDE:LEFT	bullet,SLOT:Bullets,vm_missing,1,30,SIDE:LEFT
+problem	Xanim: No xanim named ‘vm_missing’.
+display	bulletBulletsvm_missing130LEFT
+value	kind	bullet
+value	purpose	Bullets
+value	xanim	vm_missing
+value	weight	1
+value	magOrRate	30
+value	side	LEFT
+r	wtAdditiveSlot#	recoil,slot:recoil,vm_r,side:left,side:right
+cells	recoilrecoilvm_rside:rightleft	extras		missing	000000
+format	recoil,slot:recoil,vm_r,side:right,side:left	recoil,slot:recoil,vm_r,side:right,side:left
+fill	recoil,slot:recoil,vm_r,side:left,side:right	recoil,slot:recoil,vm_r,side:left,side:right
+problem	Weight: ‘side:right’ is not a number.
+problem	side:left works on empty and bullets only: there is no left recoil layer.
+display	recoilrecoilvm_rside:rightleft
+value	kind	recoil
+value	purpose	recoil
+value	xanim	vm_r
+value	weight	side:right
+value	magOrRate	
+value	side	left
+r	wtAdditiveSlot#	recoil,slot:recoil,,,
+cells	recoilrecoil	extras		missing	000000
+format	recoil,slot:recoil,	recoil,slot:recoil,
+fill	recoil,slot:recoil,,,	recoil,slot:recoil,,,
+problem	Xanim is empty.
+display	recoilrecoil
+value	kind	recoil
+value	purpose	recoil
+value	xanim	
+value	weight	1
+value	magOrRate	
+value	side	right
+r	grRow#	1,2,0.5
+cells	120.5	extras		missing	000
+format	1,2,0.5	1,2,0.5
+fill	1,2,1	1,2,0.5
+display	12
+value	a	1
+value	b	2
+value	scale	0.5
+r	grRow#	3,4
+cells	34	extras		missing	000
+format	3,4,	3,4,
+fill	3,4,1	3,4,1
+problem	Scale is empty. The table doesn't show it; changing any cell of the row writes 1.
+display	34
+value	a	3
+value	b	4
+value	scale	1
+r	grRow#	7,2,0.5
+cells	720.5	extras		missing	000
+format	7,2,0.5	7,2,0.5
+fill	7,2,1	7,2,0.5
+display	72
+value	a	7
+value	b	2
+value	scale	0.5
+r	grRow#	3,9,1
+cells	391	extras		missing	000
+format	3,9,1	3,9,1
+fill	3,9,1	3,9,1
+display	39
+value	a	3
+value	b	9
+value	scale	1
+r	grRow#	5,6,0.25
+cells	560.25	extras		missing	000
+format	5,6,0.25	5,6,0.25
+fill	5,6,1	5,6,0.25
+display	56
+value	a	5
+value	b	6
+value	scale	0.25
+r	grRow#	8,9
+cells	89	extras		missing	000
+format	8,9,	8,9,
+fill	8,9,1	8,9,1
+problem	Scale is empty. The table doesn't show it; changing any cell of the row writes 1.
+display	89
+value	a	8
+value	b	9
+value	scale	1
+r	grRow#	
+cells		extras		missing	000
+format	,,	,,
+fill	,,1	,,1
+problem	A is empty.
+problem	B is empty.
+problem	Scale is empty. The table doesn't show it; changing any cell of the row writes 1.
+display	
+value	a	0
+value	b	0
+value	scale	1
+r	grRow#	1,2,3,4
+cells	123	extras	4	missing	000
+format	1,2,3,4	1,2,3
+fill	1,2,1,4	1,2,3,4
+problem	There is a field after Scale that isn't one of the columns; it is kept as written.
+display	12
+value	a	1
+value	b	2
+value	scale	3
+r	grRow#	1.5,x
+cells	1.5x	extras		missing	000
+format	1.5,x,	1.5,x,
+fill	1.5,x,1	1.5,x,1
+problem	A: 1.5 isn't a whole number.
+problem	B: ‘x’ is not a number.
+problem	Scale is empty. The table doesn't show it; changing any cell of the row writes 1.
+display	1.5x
+value	a	1.5
+value	b	x
+value	scale	1
+r	grTail#	x
+cells	x	extras		missing	0
+format	x	x
+fill	x	x
+display	x
+value	t	x
+r	grTail#	
+cells		extras		missing	0
+format		
+fill		
+problem	t is empty.
+display	
+value	t	
+r	grTail#	a,b
+cells	a	extras	b	missing	0
+format	a,b	a
+fill	a,b	a,b
+problem	There is a field after t that isn't one of the columns; it is kept as written.
+display	a
+value	t	a
+r	psRow#	0,1,3
+cells	013	extras		missing	000
+format	0,1,3	0,1,3
+fill	0,1,3	0,1,3
+display	0,13
+value	a	0
+value	b	1
+value	c	3
+r	psRow#	1,1
+cells	11	extras		missing	000
+format	1,1,	1,1,
+fill	1,1	1,1
+problem	c is empty.
+display	1,1
+value	a	1
+value	b	1
+value	c	
+r	psRow#	1 , 0 ,2
+cells	1  0 2	extras		missing	000
+format	1 , 0 ,2	1 , 0 ,2
+fill	1 , 0 ,2	1 , 0 ,2
+display	1,02
+value	a	1
+value	b	0
+value	c	2
+r	psRow#	01,1.0,x
+cells	011.0x	extras		missing	000
+format	01,1.0,x	01,1.0,x
+fill	01,1.0,x	01,1.0,x
+problem	a: ‘01’ should be 0 or 1.
+problem	b: ‘1.0’ should be 0 or 1.
+problem	c: ‘x’ is not a number.
+display	1,1x
+value	a	01
+value	b	1.0
+value	c	x
+r	psRow#	,,5
+cells	5	extras		missing	000
+format	,,5	,,5
+fill	,,5	,,5
+problem	a is empty.
+problem	b is empty.
+display	5
+value	a	
+value	b	
+value	c	5
+r	psRow#	2,0
+cells	20	extras		missing	000
+format	2,0,	2,0,
+fill	2,0	2,0
+problem	a: ‘2’ should be 0 or 1.
+problem	c is empty.
+display	2,0
+value	a	2
+value	b	0
+value	c	
+r	rcList#	1,x,y,c:z
+cells	1xy	extras	c:z	missing	000
+format	1,x,y,c:z	1,x,y
+fill	1,x,y,c:z	1,x,y,c:z
+problem	There is a field after e that isn't one of the columns; it is kept as written.
+display	1xy
+value	a	1
+value	d	x
+value	e	y
+r	rcList#	1,,y
+cells	1y	extras		missing	000
+format	1,,y	1,,y
+fill	1,,y	1,,y
+problem	d is empty but e is set: fill it in, or clear e too.
+display	1y
+value	a	1
+value	d	
+value	e	y
+r	rcList#	
+cells		extras		missing	000
+format		
+fill		
+problem	a is empty.
+display	
+value	a	
+value	d	
+value	e	
+repeats	grRow#	-1,-1,-1,-1,-1,-1,-1,-1,-1	
+repeats	grTail#	-1,-1,-1	
+repeats	psRow#	-1,-1,-1,-1,-1,-1	
+repeats	rcList#	-1,0,-1	a
+repeats	wtAdditiveSlot#	-1,-1,-1,-1,3,-1,-1,-1,3,3,-1,3,0,3,3,0,-1,0,5,2	purpose and side
+repeats	wtKick#	-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1	
+paste	wtKick#	0,0,1,90,0.5,0.1,0.2,11,1,2,91,0.5,0.1,0.2,10,1,3,92,0,0,0,11,1,4,93,0,0,0,1wtTilt = 1,2
+paste	wtKick#	a , bx,ywtKick =54wtKick3"" "q""z"
+paste	grRow#	5,6,0.258,9
+paste	grRow#	single
+rows	1=WTKICK1=a1=wtKick01=a01=wtKick001=a002=wtKick2=b10=wtKick10=j999999999=wtKick999999999=big1000000000=wtKick1000000000=over
