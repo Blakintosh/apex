@@ -1,0 +1,367 @@
+//! The ToolsGfx data of one install, bundled for the renderer (C# `ToolsGfxData`, `ToolsGfxInstall`): the shader cache
+//! (with `D3DCompile` for custom sources), techsetdefs, the image cache with APE's conversion behind it, the model
+//! caches, a GDT lookup and the material deffile's defaults. Thread-safe; everything caches what it loads.
+//!
+//! Nothing is ever written into the install: conversions and compiles go to Apex's own cache, whose root the caller
+//! gives (tests pass a temporary folder).
+
+mod gdt_index;
+mod ispc;
+
+pub use gdt_index::{GdtIndex, LayeredLookup, SharedLookup};
+pub use ispc::IspcDll;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+
+use anyhow::{Context as _, Result};
+use ap_render_data::assets::gdt::{GdtEntry, GdtLookup};
+use ap_render_data::assets::{
+    BuiltinImages, CacheDirs, CachedImage, ImageCache, ImageClass, Lz4Files, ModelCacheLocator, PayloadReader, StockCache, ToolsGfxBackend,
+};
+use ap_render_data::conversion::images::{self as conv, ImageConversionSettings, ImageType};
+use ap_render_data::conversion::{ApexToolsGfxCache, CacheOrigin, CachePolicy, ConversionLog};
+use ap_render_data::hashing::Signatures;
+use ap_render_data::shaders::{ShaderCache, ShaderCachePaths, ShaderCachePolicy};
+use ap_render_data::techsets::{EvaluatedTexture, TechsetdefLibrary};
+
+use crate::shaders::D3DCompiler;
+
+/// Where an install keeps what the preview reads.
+#[derive(Clone, Debug)]
+pub struct InstallPaths {
+    pub root: PathBuf,
+    pub shader_cache: PathBuf,
+    pub image_cache: PathBuf,
+    pub techsetdefs: PathBuf,
+    pub shader_sources: PathBuf,
+    pub model_export: PathBuf,
+    pub xanim_export: PathBuf,
+    pub texture_assets: PathBuf,
+}
+
+impl InstallPaths {
+    pub fn new(root: &Path) -> InstallPaths {
+        let tools = root.join("share").join("assetconvert").join("ToolsGfx");
+        InstallPaths {
+            root: root.to_path_buf(),
+            shader_cache: tools.join("shaders_modtools").join("v14").join("f8"),
+            image_cache: tools.join("images").join("v20"),
+            techsetdefs: root.join("share").join("raw").join("techsetdefs_stable_toolsgfx"),
+            shader_sources: root.join("share").join("raw").join("shaders_stable_toolsgfx"),
+            model_export: root.join("model_export"),
+            xanim_export: root.join("xanim_export"),
+            texture_assets: root.join("texture_assets"),
+        }
+    }
+
+    /// The shader cache and the techsetdefs both exist (AP-DATA-02).
+    pub fn is_available(&self) -> bool {
+        self.shader_cache.is_dir() && self.techsetdefs.is_dir()
+    }
+}
+
+/// How to open an install's data.
+pub struct DataOptions {
+    /// Apex's own cache (conversions, compiles). `None`: [`ApexToolsGfxCache::from_system`].
+    pub apex_cache_root: Option<PathBuf>,
+    pub policy: CachePolicy,
+    /// Asset lookups tried before the install's own GDTs (the editor's records, so unsaved edits preview).
+    pub lookup: Option<Box<dyn SharedLookup>>,
+    pub stock_root: Option<PathBuf>,
+}
+
+impl Default for DataOptions {
+    fn default() -> Self {
+        DataOptions { apex_cache_root: None, policy: CachePolicy::from_system(), lookup: None, stock_root: None }
+    }
+}
+
+/// An image a texture element names, loaded (or why not).
+#[derive(Clone)]
+pub struct ResolvedImage {
+    pub image: Option<Arc<CachedImage>>,
+    pub source: Option<PathBuf>,
+    pub error: Option<String>,
+    /// APE couldn't load it either (no GDT entry, no source to convert): APE then fails the material.
+    pub missing: bool,
+    pub origin: CacheOrigin,
+}
+
+impl ResolvedImage {
+    fn failed(source: Option<PathBuf>, error: String, missing: bool) -> ResolvedImage {
+        ResolvedImage { image: None, source, error: Some(error), missing, origin: CacheOrigin::Ape }
+    }
+}
+
+type LoadedImages = HashMap<String, (String, Weak<CachedImage>)>;
+/// A face's cache file, where it came from, and its payload when just converted.
+type FaceFile = (PathBuf, CacheOrigin, Option<Arc<Vec<u8>>>);
+
+pub struct RenderData {
+    pub install: InstallPaths,
+    pub policy: CachePolicy,
+    pub apex_cache: Arc<ApexToolsGfxCache>,
+    pub shaders: Arc<ShaderCache>,
+    pub images: ImageCache,
+    pub models: ModelCacheLocator<ToolsGfxBackend>,
+    pub stock: Option<StockCache>,
+    pub gdt: LayeredLookup,
+    techsets: OnceLock<std::result::Result<TechsetdefLibrary, String>>,
+    material_defaults: OnceLock<HashMap<String, String>>,
+    ispc: OnceLock<Option<IspcDll>>,
+    loaded: Mutex<LoadedImages>,
+}
+
+impl RenderData {
+    pub fn open(root: &Path, options: DataOptions) -> Result<RenderData> {
+        let install = InstallPaths::new(root);
+        let apex_cache = Arc::new(match options.apex_cache_root {
+            Some(r) => ApexToolsGfxCache::new(r),
+            None => ApexToolsGfxCache::from_system().context("no LOCALAPPDATA for Apex's cache")?,
+        });
+        let policy = options.policy;
+        let shader_policy = ShaderCachePolicy { use_ape_cache: policy.use_ape_cache, use_apex_cache: policy.use_apex_cache, compile_missing: policy.convert_missing };
+        let shaders = Arc::new(ShaderCache::new(ShaderCachePaths::for_install(root, apex_cache.root()), shader_policy, Some(Arc::new(D3DCompiler))));
+        let stock = options.stock_root.as_deref().map(StockCache::new);
+        let images = ImageCache::new(
+            install.image_cache.clone(),
+            install.texture_assets.clone(),
+            stock.iter().map(|s| s.image_cache_dir().to_path_buf()).collect(),
+            Arc::new(Signatures::in_memory()),
+        );
+        let models = ModelCacheLocator::new(
+            CacheDirs::for_install(root, &apex_cache),
+            ToolsGfxBackend::new(apex_cache.clone(), ConversionLog::new()),
+            policy,
+            stock.as_ref(),
+        );
+        let mut layers: Vec<Box<dyn SharedLookup>> = Vec::new();
+        layers.push(options.lookup.unwrap_or_else(|| Box::new(GdtIndex::for_install(root))));
+        layers.push(Box::new(GdtIndex::for_install_extras(root)));
+        if let Some(s) = &stock {
+            layers.push(Box::new(StockManifests(s.manifest_dir().to_path_buf(), OnceLock::new())));
+        }
+        Ok(RenderData {
+            install,
+            policy,
+            apex_cache,
+            shaders,
+            images,
+            models,
+            stock,
+            gdt: LayeredLookup { layers },
+            techsets: OnceLock::new(),
+            material_defaults: OnceLock::new(),
+            ispc: OnceLock::new(),
+            loaded: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn techsets(&self) -> Result<&TechsetdefLibrary> {
+        self.techsets
+            .get_or_init(|| TechsetdefLibrary::new(&self.install.techsetdefs).map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(|e| anyhow::anyhow!("techsetdefs: {e}"))
+    }
+
+    /// The `material` GDF's defaults (`deffiles\material.awi`): a material's GDT fields go on top of these.
+    pub fn material_defaults(&self) -> &HashMap<String, String> {
+        self.material_defaults.get_or_init(|| {
+            let path = self.install.root.join("deffiles").join("material.awi");
+            match std::fs::read(&path) {
+                Ok(bytes) => ap_gdf::defaults::parse(&ap_gdf::text::decode_text(&bytes)),
+                Err(_) => HashMap::new(),
+            }
+        })
+    }
+
+    fn ispc(&self) -> Option<&IspcDll> {
+        self.ispc.get_or_init(|| IspcDll::load(&self.install.root)).as_ref()
+    }
+
+    /// A GDT path value (an image's `baseImage`) as an existing file: rooted as given, else under the root,
+    /// `texture_assets`, `model_export` (AP-DATA-56).
+    pub fn resolve_source_path(&self, value: &str) -> Option<PathBuf> {
+        let mut v = value.trim().trim_matches('"').replace('/', "\\");
+        while v.contains("\\\\") {
+            v = v.replace("\\\\", "\\");
+        }
+        let v = v.trim_start_matches('\\');
+        if v.is_empty() {
+            return None;
+        }
+        let p = Path::new(v);
+        if p.is_absolute() {
+            return p.is_file().then(|| p.to_path_buf());
+        }
+        [&self.install.root, &self.install.texture_assets, &self.install.model_export]
+            .into_iter()
+            .map(|r| r.join(v))
+            .find(|p| p.is_file())
+            .map(|p| std::path::absolute(&p).unwrap_or(p))
+    }
+
+    /// Loads the image an evaluated texture element names: built-ins through [`BuiltinImages`], image assets through
+    /// their `baseImage` and the image cache (cubes from six faces), converting into Apex's cache when allowed.
+    pub fn resolve_image(&self, texture: &EvaluatedTexture) -> ResolvedImage {
+        let name = &texture.image_name;
+        if name.is_empty() {
+            return ResolvedImage::failed(None, "No image name.".into(), false);
+        }
+        // Built-ins the table doesn't map ($reveal, $black_gloss, …) are ordinary image assets, resolved below.
+        if texture.is_builtin()
+            && let Some((src, _)) = BuiltinImages::try_resolve(&self.install.texture_assets, name)
+        {
+            return match BuiltinImages::load(&self.images, name, Some(texture.class), &Lz4Files) {
+                Ok(Some(img)) => ResolvedImage { image: Some(Arc::new(img)), source: Some(src), error: None, missing: false, origin: CacheOrigin::Ape },
+                _ => ResolvedImage::failed(Some(src), format!("Built-in image '{name}' is not mapped or not cached."), false),
+            };
+        }
+        let Some(entry) = self.gdt.find_typed(name, "image") else {
+            return ResolvedImage::failed(None, format!("Image asset '{name}' not found in the GDTs."), true);
+        };
+        let base_image = entry.fields.get("baseImage").cloned().unwrap_or_default();
+        let source = self.resolve_source_path(&base_image);
+        let class = entry.fields.get("semantic").and_then(|s| ImageClass::from_semantic(s)).unwrap_or(texture.class);
+        let image_type = entry.fields.get("imageType").cloned().unwrap_or_else(|| "Texture".into());
+        let is_cube = image_type.to_ascii_lowercase().starts_with("cube");
+        let probe = source.clone().unwrap_or_else(|| self.install.root.join(base_image.replace("\\\\", "\\")));
+        // Without a source file APE can't convert the image either (cube faces are resolved per face below).
+        let missing = source.is_none() && !is_cube;
+
+        if (self.policy.use_ape_cache || self.policy.use_apex_cache || self.policy.convert_missing)
+            && let Some(exact) = self.resolve_exact(&entry, &base_image)
+        {
+            return exact;
+        }
+        if !self.policy.use_ape_cache {
+            return ResolvedImage::failed(source, format!("Image '{name}' ({base_image}) could not be converted."), missing);
+        }
+        let probe_str = probe.to_string_lossy();
+        if is_cube {
+            return match self.images.load_cube_from_source(&probe_str, Some(class), &Lz4Files) {
+                Ok(Some(img)) => ResolvedImage { image: Some(Arc::new(img)), source, error: None, missing: false, origin: CacheOrigin::Ape },
+                _ => ResolvedImage::failed(source, format!("Cube image '{name}' ({base_image}) is not in the image cache."), false),
+            };
+        }
+        match self.images.find(&probe_str, Some(class), None, 0) {
+            Some((hit, _)) => match self.load(std::slice::from_ref(&hit.path), &[None]) {
+                Ok(img) => ResolvedImage { image: Some(img), source, error: None, missing: false, origin: CacheOrigin::Ape },
+                Err(e) => ResolvedImage::failed(source, format!("{e:#}"), false),
+            },
+            None => ResolvedImage::failed(source, format!("Image '{name}' ({base_image}) is not in the image cache; open it in APE once to convert it."), missing),
+        }
+    }
+
+    /// The image exactly as APE would convert it: per face `<settingsDir>\<src>_<face>_<Sig(src)>` from APE's cache,
+    /// else Apex's, else converted now into Apex's. `None` when the settings or a source are unusable, or conversion
+    /// failed (the caller then falls back to a name-only match in APE's cache).
+    fn resolve_exact(&self, entry: &GdtEntry, base_image: &str) -> Option<ResolvedImage> {
+        let fields: Vec<(&String, &String)> = entry.fields.iter().collect();
+        let settings = ImageConversionSettings::from_gdt(&fields).ok()?;
+        let cut = base_image.split(',').next().unwrap_or_default();
+        let source = self.resolve_source_path(cut)?;
+        let cube = settings.image_type == ImageType::Cube;
+        let faces = if cube { 6 } else { 1 };
+        let resolve_face = |face: usize| -> Option<FaceFile> {
+            let src = if cube { PathBuf::from(conv::cube_face_path(&source.to_string_lossy(), face)?) } else { source.clone() };
+            if !src.is_file() {
+                return None;
+            }
+            let rel = conv::cache_relative_path(self.apex_cache.signatures(), &src, &settings, face).ok()?;
+            let ape = self.install.image_cache.join(&rel);
+            if self.policy.use_ape_cache && std::fs::metadata(&ape).is_ok_and(|m| m.len() > 4) {
+                return Some((ape, CacheOrigin::Ape, None));
+            }
+            let apex = self.apex_cache.image_dir().join(&rel);
+            if self.policy.use_apex_cache && std::fs::metadata(&apex).is_ok_and(|m| m.len() > 4) {
+                return Some((apex, CacheOrigin::ApexCache, None));
+            }
+            if !self.policy.convert_missing {
+                return None;
+            }
+            let ispc = self.ispc()?;
+            let label = format!("{} ({})", src.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), settings.settings_directory());
+            let r = self
+                .apex_cache
+                .get_or_convert(&apex, &label, || conv::convert_face(&src, &settings, face, ispc), !self.policy.use_apex_cache, &ConversionLog::new())
+                .ok()?;
+            Some((r.path, r.origin, r.payload))
+        };
+        let results: Vec<_> = if cube {
+            use rayon::prelude::*;
+            (0..faces).into_par_iter().map(resolve_face).collect()
+        } else {
+            vec![resolve_face(0)]
+        };
+        let mut paths = Vec::new();
+        let mut payloads = Vec::new();
+        let mut origin = CacheOrigin::Ape;
+        // The first failing face decides, as when done one by one.
+        for r in results {
+            let (path, o, payload) = r?;
+            if o == CacheOrigin::ApexConverted || origin == CacheOrigin::Ape {
+                origin = o;
+            }
+            paths.push(path);
+            payloads.push(payload);
+        }
+        let image = self.load(&paths, &payloads).ok()?;
+        Some(ResolvedImage { image: Some(image), source: Some(source), error: None, missing: false, origin })
+    }
+
+    /// One image file or six cube faces, shared with earlier callers while that image is alive and its files are
+    /// unchanged. A face just converted is parsed from memory.
+    fn load(&self, paths: &[PathBuf], payloads: &[Option<Arc<Vec<u8>>>]) -> Result<Arc<CachedImage>> {
+        let key = paths.iter().map(|p| p.to_string_lossy().to_lowercase()).collect::<Vec<_>>().join("|");
+        let stamp = paths
+            .iter()
+            .map(|p| match std::fs::metadata(p) {
+                Ok(m) => format!("{:?}:{}", m.modified().ok(), m.len()),
+                Err(_) => "-".into(),
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        if let Some((s, weak)) = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
+            && *s == stamp
+            && let Some(img) = weak.upgrade()
+        {
+            return Ok(img);
+        }
+        let reader = |path: &Path| -> ap_render_data::io::DataResult<Vec<u8>> {
+            match paths.iter().position(|p| p == path).and_then(|i| payloads.get(i).cloned().flatten()) {
+                Some(p) => Ok((*p).clone()),
+                None => Lz4Files.read_payload(path),
+            }
+        };
+        let img = if paths.len() == 6 {
+            ImageCache::load_cube(paths, &reader)?
+        } else {
+            ImageCache::load_file(paths.first().context("no image path")?, &reader)?
+        };
+        let img = Arc::new(img);
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (stamp, Arc::downgrade(&img)));
+        Ok(img)
+    }
+
+    /// The env BRDF (t44), from the image cache.
+    pub fn env_brdf(&self) -> Result<CachedImage> {
+        ap_render_data::lighting::LightingStates::load_env_brdf(&self.images, &Lz4Files)?
+            .context("$env_brdf_generic is not in the image cache (open any asset in APE once)")
+    }
+}
+
+/// The stock caches' manifests as a lookup, made on first use.
+struct StockManifests(PathBuf, OnceLock<ap_render_data::assets::StockManifestLookup>);
+
+impl GdtLookup for StockManifests {
+    fn find(&self, name: &str) -> Option<GdtEntry> {
+        self.1.get_or_init(|| ap_render_data::assets::StockManifestLookup::new(self.0.clone())).find(name)
+    }
+
+    fn find_typed(&self, name: &str, type_: &str) -> Option<GdtEntry> {
+        self.1.get_or_init(|| ap_render_data::assets::StockManifestLookup::new(self.0.clone())).find_typed(name, type_)
+    }
+}

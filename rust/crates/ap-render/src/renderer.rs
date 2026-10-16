@@ -1,0 +1,394 @@
+//! APE's preview frame of one prepared model as a `viewport::Renderer` (C# `PreviewSceneRenderer`): the model's LODs
+//! and sun-shadow LODs chosen per frame like APE, the lighting state's skybox at the camera, LED lighting, and APE's cb9
+//! for the camera (reversed-Z infinite projection). The model's GPU copy is remade from the prepared model after a
+//! device loss, with no CPU work.
+//!
+//! The UI changes it through `ViewportHandle::update`; it lives on the render thread.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result};
+use ap_render_data::lighting::PreviewLightState;
+use viewport::{Frame, Gpu, Renderer};
+
+use crate::assets::pose::MemberBones;
+use crate::assets::{GpuModel, Kick, PreparedModel, PreviewPose};
+use crate::constants::M4;
+use crate::device::DeviceResources;
+use crate::environment::Environment;
+use crate::passes::lighting::SceneLighting;
+use crate::passes::overlay::LineOverlayPass;
+use crate::passes::{DrawItem, FrameInputs};
+use crate::scene::matrix::{mul, translation};
+use crate::scene::{PreviewCamera, scene_time, sun_shadow_views};
+use crate::targets::TargetSet;
+use crate::timer::GpuTimer;
+
+/// Per-frame numbers, shared with the UI.
+#[derive(Clone, Debug, Default)]
+pub struct PreviewStats {
+    /// Time to record the frame, ms.
+    pub cpu_ms: f64,
+    /// GPU time of the newest frame measured (NaN until the first arrives).
+    pub gpu_ms: f64,
+    pub width: u32,
+    pub height: u32,
+    /// Main-view LOD APE's selection picked, and its triangles.
+    pub lod: usize,
+    pub triangles: usize,
+    pub frames: u64,
+    pub adapter: String,
+    /// Why the model's GPU copy couldn't be made (the frame still draws the sky).
+    pub model_error: Option<String>,
+    /// What's drawn reads cb9 `time`: the viewport draws continuously.
+    pub animates: bool,
+    /// The model's GPU copy is drawn (not still being made, or failed).
+    pub model_ready: bool,
+    pub sky_ready: bool,
+}
+
+pub type SharedStats = Arc<Mutex<PreviewStats>>;
+
+/// Wakes the host when something the frame waited for (a skybox) became ready.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+pub struct PreviewRenderer {
+    env: Arc<Environment>,
+    pub model: Option<Arc<PreparedModel>>,
+    /// Skinning (`None` = bind pose). A pose made for another model is ignored.
+    pub pose: Option<Box<dyn PreviewPose>>,
+    pub camera: PreviewCamera,
+    /// Look from the pose's view tag with this FOV, when it has one.
+    pub first_person_fov: Option<f32>,
+    /// Recoil on the model and the camera; `None` or all zeros draws exactly the plain frame.
+    pub kick: Option<Kick>,
+    pub light_state: PreviewLightState,
+    /// User sun rotation (degrees) replacing the state's.
+    pub sun_pitch: Option<f32>,
+    pub sun_yaw: Option<f32>,
+    /// Model coverage into the output's alpha (APE's widget); off for a composited viewport.
+    pub depth_to_alpha: bool,
+    /// cb9 `time` from this instead of the host's clock (deterministic frames).
+    pub time_override: Option<Duration>,
+    pub stats: SharedStats,
+    /// Called when a skybox becomes ready; without it the sky loads on the render thread, blocking that frame.
+    pub waker: Option<Waker>,
+    dev: Option<Rc<DeviceResources>>,
+    targets: Option<TargetSet>,
+    gpu_model: Option<(Arc<PreparedModel>, Rc<GpuModel>)>,
+    attached: HashMap<usize, (Arc<PreparedModel>, Rc<GpuModel>)>,
+    overlay: Option<LineOverlayPass>,
+    timer: Option<GpuTimer>,
+    sky_requested: Vec<PreviewLightState>,
+    frames: u64,
+}
+
+impl PreviewRenderer {
+    pub fn new(env: Arc<Environment>) -> PreviewRenderer {
+        PreviewRenderer {
+            env,
+            model: None,
+            pose: None,
+            camera: PreviewCamera::default(),
+            first_person_fov: None,
+            kick: None,
+            light_state: PreviewLightState::Morning,
+            sun_pitch: None,
+            sun_yaw: None,
+            depth_to_alpha: false,
+            time_override: None,
+            stats: SharedStats::default(),
+            waker: None,
+            dev: None,
+            targets: None,
+            gpu_model: None,
+            attached: HashMap::new(),
+            overlay: None,
+            timer: None,
+            sky_requested: Vec::new(),
+            frames: 0,
+        }
+    }
+
+    pub fn environment(&self) -> &Arc<Environment> {
+        &self.env
+    }
+
+    fn with_stats(&self, f: impl FnOnce(&mut PreviewStats)) {
+        f(&mut self.stats.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// The GPU copy of the current model (made now when it changed).
+    fn sync_model(&mut self, dev: &DeviceResources) {
+        let current = self.gpu_model.as_ref().map(|(p, _)| p.clone());
+        let same = match (&current, &self.model) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        if let Some((_, g)) = self.gpu_model.take() {
+            dev.release(g);
+        }
+        let Some(model) = self.model.clone() else {
+            self.with_stats(|s| s.model_ready = false);
+            return;
+        };
+        match dev.acquire(&model) {
+            Ok(g) => {
+                self.gpu_model = Some((model, g));
+                self.with_stats(|s| {
+                    s.model_error = None;
+                    s.model_ready = true;
+                });
+            }
+            Err(e) => {
+                let e = format!("{e:#}");
+                self.with_stats(|s| {
+                    s.model_error = Some(e);
+                    s.model_ready = false;
+                });
+            }
+        }
+    }
+
+    /// GPU copies of the pose's attached models: made for new ones, handed back for those gone.
+    fn sync_attached(&mut self, dev: &DeviceResources) {
+        let wanted: Vec<Arc<PreparedModel>> = self.pose.as_ref().map(|p| p.attached().to_vec()).unwrap_or_default();
+        let keys: Vec<usize> = wanted.iter().map(|m| Arc::as_ptr(m) as usize).collect();
+        let gone: Vec<usize> = self.attached.keys().filter(|k| !keys.contains(k)).copied().collect();
+        for k in gone {
+            if let Some((_, g)) = self.attached.remove(&k) {
+                dev.release(g);
+            }
+        }
+        for (m, k) in wanted.into_iter().zip(keys) {
+            if self.attached.contains_key(&k) {
+                continue;
+            }
+            match dev.acquire(&m) {
+                Ok(g) => {
+                    self.attached.insert(k, (m, g));
+                }
+                Err(e) => {
+                    let e = format!("{}: {e:#}", m.name);
+                    self.with_stats(|s| s.model_error = Some(e));
+                }
+            }
+        }
+    }
+
+    /// The state's sky on the device, starting its CPU half when it isn't ready (the frame draws the clear colour).
+    fn sky(&mut self, dev: &DeviceResources, state: PreviewLightState) -> Option<Rc<GpuModel>> {
+        if let Some(s) = dev.sky(state) {
+            return Some(s);
+        }
+        if self.env.sky_if_loaded(state).is_some() {
+            return None;
+        }
+        match &self.waker {
+            None => {
+                let _ = self.env.sky(state);
+                dev.sky(state)
+            }
+            Some(waker) => {
+                if !self.sky_requested.contains(&state) {
+                    self.sky_requested.push(state);
+                    let (env, waker) = (self.env.clone(), waker.clone());
+                    rayon::spawn(move || {
+                        let _ = env.sky(state);
+                        waker();
+                    });
+                }
+                None
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn draw(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> Result<()> {
+        let started = Instant::now();
+        let dev = self.dev.clone().context("no device")?;
+        let (w, h) = (frame.width.max(1), frame.height.max(1));
+        if self.targets.as_ref().is_none_or(|t| (t.width, t.height) != (w, h)) {
+            self.targets = Some(TargetSet::new(gpu.device(), w, h));
+        }
+        self.sync_model(&dev);
+        self.sync_attached(&dev);
+        let state = if self.env.has_state(self.light_state) { self.light_state } else { self.env.lighting.states[0].state };
+
+        // A pose bound to another model (the host swaps model and pose one after the other) isn't applied.
+        let model_ptr = self.gpu_model.as_ref().map(|(p, _)| Arc::as_ptr(p));
+        let pose_applies = self.pose.as_ref().is_some_and(|p| Some(Arc::as_ptr(p.model())) == model_ptr);
+        let mut camera = self.camera;
+        if let (Some(fov), true) = (self.first_person_fov, pose_applies)
+            && let Some(tag) = self.pose.as_mut().and_then(|p| p.view_tag())
+        {
+            // Tag axes: X forward, Y left, Z up.
+            let forward = normalize([tag[0][0], tag[0][1], tag[0][2]]);
+            let left = normalize([tag[1][0], tag[1][1], tag[1][2]]);
+            camera = PreviewCamera::from_axes([tag[3][0], tag[3][1], tag[3][2]], forward, [-left[0], -left[1], -left[2]], fov);
+        }
+        let kick = self.kick.filter(|k| !k.is_zero());
+        if let Some(k) = kick.filter(Kick::moves_view) {
+            camera = kicked(&camera, &k.view());
+        }
+        let mut builder = self.env.scene_builder(state, camera, w, h)?;
+        builder.sun_pitch_override = self.sun_pitch;
+        builder.sun_yaw_override = self.sun_yaw;
+        builder.time = scene_time(self.time_override.unwrap_or(frame.time));
+        if pose_applies && let Some(p) = &self.pose {
+            builder.siege_time = p.seconds();
+        }
+        let (main, setup) = builder.build();
+        let views = setup.as_ref().map(|s| sun_shadow_views(&main, s));
+        let origin = ap_render_data::assets::math::Vec3::new(camera.position[0], camera.position[1], camera.position[2]);
+
+        let mut items: Vec<DrawItem> = Vec::new();
+        if let Some((_, g)) = &self.gpu_model {
+            items = match (&mut self.pose, pose_applies) {
+                (Some(p), true) => g.select_for_frame(&main, views.as_ref(), origin, Some(&mut MemberBones { pose: p.as_mut(), member: 0 })),
+                _ => g.select_for_frame(&main, views.as_ref(), origin, None),
+            };
+        }
+        if pose_applies && let Some(p) = &mut self.pose {
+            let attached = p.attached().to_vec();
+            for (i, m) in attached.iter().enumerate() {
+                if let Some((_, g)) = self.attached.get(&(Arc::as_ptr(m) as usize)) {
+                    items.extend(g.select_for_frame(&main, views.as_ref(), origin, Some(&mut MemberBones { pose: p.as_mut(), member: i + 1 })));
+                }
+            }
+        }
+        let kick_world: Option<M4> = kick.map(|k| mul(&k.gun(), &k.view()));
+        if let Some(kw) = &kick_world {
+            for it in &mut items {
+                it.object.world_matrix = mul(&it.object.world_matrix, kw);
+            }
+        }
+        // The SSI skybox at the camera origin (t30 world translation), sortDepth 1.
+        let mut sky_items = Vec::new();
+        let sky = self.sky(&dev, state);
+        if let Some(sky) = &sky {
+            sky_items = sky.select_for_frame(&main, None, origin, None);
+            let world = translation(camera.position);
+            for it in &mut sky_items {
+                it.object.world_matrix = world;
+            }
+        }
+        let lighting = dev.lighting(state)?;
+        let rc = &dev.rc;
+        let targets = self.targets.as_ref().context("no targets")?;
+        if let Some(t) = &mut self.timer {
+            t.begin(gpu.context());
+        }
+        dev.frame.render(
+            rc,
+            targets,
+            &FrameInputs {
+                scene: main,
+                sun_views: views,
+                items: &items,
+                sky_items: &sky_items,
+                lighting: SceneLighting { unused: &dev.unused, state: &lighting },
+                output: frame.target,
+                depth_to_alpha: self.depth_to_alpha,
+            },
+            None,
+        )?;
+        if pose_applies
+            && let Some(mut overlay) = self.pose.as_mut().and_then(|p| p.overlay())
+            && let Some(pass) = &self.overlay
+        {
+            if let Some(kw) = &kick_world {
+                let place = |p: [f32; 3]| crate::scene::matrix::transform_point(p, kw);
+                overlay.segments = overlay.segments.into_iter().map(place).collect();
+                overlay.joints = overlay.joints.into_iter().map(place).collect();
+            }
+            pass.draw(gpu.device(), gpu.context(), frame.target, (w, h), &main.transforms.wld_to_clp, &overlay.segments, &overlay.joints)?;
+        }
+        let gpu_ms = match &mut self.timer {
+            Some(t) => {
+                t.end(gpu.context());
+                t.poll(gpu.context());
+                t.last_ms
+            }
+            None => f64::NAN,
+        };
+        self.frames += 1;
+        let (lod, tris) = match &self.gpu_model {
+            Some((_, g)) => {
+                let lod = g.last_selection.get().0;
+                (lod, g.lods.get(lod).map_or(0, |l| l.1))
+            }
+            None => (0, 0),
+        };
+        let animates = self.model.as_ref().is_some_and(|m| m.reads_scene_time()) || self.attached.values().any(|(m, _)| m.reads_scene_time());
+        frame.set_continuous(animates);
+        let (cpu, frames, adapter, sky_ready) = (started.elapsed().as_secs_f64() * 1000.0, self.frames, gpu.adapter_name().to_owned(), sky.is_some());
+        self.with_stats(|s| {
+            s.cpu_ms = cpu;
+            s.gpu_ms = gpu_ms;
+            s.width = w;
+            s.height = h;
+            s.lod = lod;
+            s.triangles = tris;
+            s.frames = frames;
+            s.adapter = adapter;
+            s.animates = animates;
+            s.sky_ready = sky_ready;
+        });
+        Ok(())
+    }
+}
+
+fn normalize(v: [f32; 3]) -> [f32; 3] {
+    let l = ((v[0] * v[0] + v[1] * v[1]) + v[2] * v[2]).sqrt();
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+/// `camera` moved by a view kick: the camera's frame in model space, then the kick (row vectors).
+pub fn kicked(camera: &PreviewCamera, view: &M4) -> PreviewCamera {
+    let (forward, right, _) = camera.axes();
+    let p = crate::scene::matrix::transform_point(camera.position, view);
+    let n = |v: [f32; 3]| [0, 1, 2].map(|j| v[0] * view[0][j] + v[1] * view[1][j] + v[2] * view[2][j]);
+    PreviewCamera::from_axes(p, n(forward), n(right), camera.fov)
+}
+
+impl Renderer for PreviewRenderer {
+    fn device_created(&mut self, gpu: &Gpu) -> Result<()> {
+        self.dev = Some(DeviceResources::get(gpu, &self.env)?);
+        self.timer = Some(GpuTimer::new(gpu.device(), 4)?);
+        self.overlay = Some(LineOverlayPass::new(gpu.device())?);
+        let adapter = gpu.adapter_name().to_owned();
+        self.with_stats(|s| s.adapter = adapter);
+        Ok(())
+    }
+
+    fn device_destroyed(&mut self) {
+        // Everything device-side goes; the prepared models (CPU) stay, so the next device remakes them.
+        self.gpu_model = None;
+        self.attached.clear();
+        self.targets = None;
+        self.overlay = None;
+        self.timer = None;
+        self.dev = None;
+        self.with_stats(|s| s.model_ready = false);
+    }
+
+    fn render(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> Result<()> {
+        self.draw(gpu, frame)
+    }
+}
+
+impl Drop for PreviewRenderer {
+    fn drop(&mut self) {
+        if let (Some(dev), Some((_, g))) = (&self.dev, self.gpu_model.take()) {
+            dev.release(g);
+        }
+    }
+}

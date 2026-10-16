@@ -1,0 +1,367 @@
+//! A model read from the install and evaluated on the CPU (C# `PreviewModelLoader.Prepare`, `PreparedPreviewModel`):
+//! LOD meshes from the xmesh caches and every material evaluated through its techset with its images loaded. It holds
+//! no GPU objects, so it is made on a worker, kept across device loss, and made into a [`super::GpuModel`] any number
+//! of times.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use ap_render_data::assets::gdt::GdtLookup;
+use ap_render_data::assets::math::Vec3;
+use ap_render_data::assets::xmesh::XMeshData;
+use ap_render_data::assets::{GpuMesh, GpuSurface, Lz4Files, XModelLodSlots};
+use ap_render_data::hashing::{AutoLodAlgo, XModelLodParameters};
+use ap_render_data::techsets::{MaterialType, ToolsGfxTechnique, evaluate_material};
+use rayon::prelude::*;
+
+use super::material::{PreparedPass, prepare_pass};
+use crate::constants::{IDENTITY, M4};
+use crate::data::RenderData;
+use crate::passes::Technique;
+
+/// How a model is prepared.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelOptions {
+    /// The prefix APE previews with (rigid models: `mcs`).
+    pub material_type: MaterialType,
+    /// t30 `worldMatrix`.
+    pub world: M4,
+    /// t30 `sortDepth` of the main-view draws.
+    pub sort_depth: f32,
+    /// Only these techniques are built (`None`: the stage the material belongs to, plus its shadow).
+    pub techniques: Option<Vec<Technique>>,
+    /// Surfaces (by xmesh material name) not drawn, besides `skinOverride … nodraw`.
+    pub hidden_materials: Vec<String>,
+    /// A material that can't be built is a warning and its surfaces draw with `$default`, as APE does (hidden if that
+    /// fails too), instead of failing the model.
+    pub skip_broken_materials: bool,
+    /// A plain surface under each decal surface (a material preview of a decal has nothing to land on otherwise).
+    pub decal_underlay: bool,
+    /// Auto LODs from this decimator's caches (Dragon); `None`: APE's own autogen caches.
+    pub auto_lod: Option<AutoLodAlgo>,
+}
+
+impl Default for ModelOptions {
+    fn default() -> Self {
+        ModelOptions {
+            material_type: MaterialType::ModelSiege,
+            world: IDENTITY,
+            sort_depth: 0.0,
+            techniques: None,
+            hidden_materials: Vec::new(),
+            skip_broken_materials: false,
+            decal_underlay: false,
+            auto_lod: None,
+        }
+    }
+}
+
+/// The techniques of one material, by preview stage.
+pub type MaterialPasses = HashMap<Technique, PreparedPass>;
+
+pub struct PreparedModel {
+    pub name: String,
+    pub options: ModelOptions,
+    pub lods: Vec<GpuMesh>,
+    /// Surface material → replacement (`skinOverride`), keys lower-cased.
+    pub overrides: HashMap<String, String>,
+    /// Techniques per (overridden) material, lower-cased; `None`: neither it nor `$default` could be built.
+    pub materials: HashMap<String, Option<Arc<MaterialPasses>>>,
+    /// Materials drawn with `$default` instead.
+    pub defaulted: HashSet<String>,
+    pub warnings: Vec<String>,
+}
+
+/// The material APE draws a surface with when its own fails to load (`Material_GetCached`): `texture_assets\code.gdt`.
+pub const DEFAULT_MATERIAL: &str = "$default";
+/// The surface drawn under a decal in a material preview: a plain mid-grey `lit`, not in any GDT.
+pub const DECAL_UNDERLAY_MATERIAL: &str = "$apex_decal_underlay";
+
+impl PreparedModel {
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        if self.lods.is_empty() {
+            return (Vec3::ZERO, Vec3::ZERO);
+        }
+        let min = self.lods.iter().map(|m| m.bounds_min).fold(Vec3::splat(f32::MAX), Vec3::min);
+        let max = self.lods.iter().map(|m| m.bounds_max).fold(Vec3::splat(f32::MIN), Vec3::max);
+        (min, max)
+    }
+
+    pub fn triangle_count(&self, lod: usize) -> usize {
+        self.lods.get(lod).map_or(0, |m| m.surfaces.iter().map(|s| s.triangle_count).sum())
+    }
+
+    pub fn has_bones(&self) -> bool {
+        self.lods.first().is_some_and(GpuMesh::has_bones)
+    }
+
+    /// Materials that couldn't be built (drawn with `$default` or not at all).
+    pub fn broken_material_count(&self) -> usize {
+        self.materials.values().filter(|m| m.is_none()).count() + self.defaulted.len()
+    }
+
+    /// A material reads cb9 `time`: the model changes from frame to frame.
+    pub fn reads_scene_time(&self) -> bool {
+        self.materials.values().flatten().any(|m| m.values().any(|p| p.reads_scene_time))
+    }
+
+    /// The material a surface draws with (`skinOverride` applied), lower-cased.
+    pub fn surface_material(&self, surface: &GpuSurface) -> String {
+        let m = surface.material.to_lowercase();
+        self.overrides.get(&m).cloned().unwrap_or(m)
+    }
+
+    /// Drops the loaded image data once the model is on the GPU; a later create reads it again.
+    pub fn release_image_data(&self) {
+        for passes in self.materials.values().flatten() {
+            for p in passes.values() {
+                for i in &p.images {
+                    i.release();
+                }
+            }
+        }
+    }
+}
+
+/// Reads and evaluates an xmodel (any thread): authored LODs from their xmesh caches (converting into Apex's cache
+/// when allowed), then auto LODs until the first without a cache.
+pub fn prepare_model(data: &RenderData, xmodel: &str, options: &ModelOptions) -> Result<PreparedModel> {
+    let entry = data.gdt.find_typed(xmodel, "xmodel").with_context(|| format!("xmodel '{xmodel}' not found in the GDTs"))?;
+    let fields: Vec<(&String, &String)> = entry.fields.iter().collect();
+    let params = XModelLodParameters::from_gdt(&fields);
+    let slots = XModelLodSlots::read(&entry.fields);
+    if slots.is_empty() {
+        bail!("{xmodel}: no LOD files");
+    }
+    let load = |loc: ap_render_data::assets::CacheLocation| -> Result<GpuMesh> {
+        let mesh = match &loc.payload {
+            Some(p) => XMeshData::parse(p, &loc.path.to_string_lossy())?,
+            None => XMeshData::load(&loc.path, &Lz4Files)?,
+        };
+        Ok(GpuMesh::from_xmesh(&mesh)?)
+    };
+    // Authored LODs in parallel; a failure only counts if the list reaches that LOD.
+    let authored: Vec<Option<Result<GpuMesh>>> = slots
+        .par_iter()
+        .map(|slot| {
+            if slot.autogen {
+                return None;
+            }
+            let bin = data.models.resolve_model_export_path(&slot.file);
+            Some(data.models.find_xmesh(&bin, &params, 100, None).ok_or_else(|| {
+                anyhow!("{xmodel}: no xmesh cache for {} (open the model in APE once to convert it)", bin.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())
+            }).and_then(load))
+        })
+        .collect();
+    let mut lods = Vec::new();
+    let mut source_faces = 0usize;
+    for (slot, mesh) in slots.iter().zip(authored) {
+        if let Some(mesh) = mesh {
+            let mesh = mesh?;
+            source_faces = mesh.surfaces.iter().map(|s| s.triangle_count).sum();
+            lods.push(mesh);
+            continue;
+        }
+        let algo = options.auto_lod.as_ref().filter(|a| source_faces >= a.gate_faces as usize);
+        let bin = data.models.resolve_model_export_path(&slot.file);
+        // The list ends, quietly, at the first auto LOD with no readable cache.
+        let Some(loc) = data.models.find_autogen_xmesh(&bin, &params, slot.percent.max(0) as u32, algo) else { break };
+        match load(loc) {
+            Ok(m) => lods.push(m),
+            Err(_) => break,
+        }
+    }
+    prepare_meshes(data, xmodel, lods, entry.fields.get("skinOverride").map(String::as_str), options)
+}
+
+/// [`prepare_model`] for meshes that aren't an xmodel's (a material preview shape): each surface draws with the
+/// material it names.
+pub fn prepare_meshes(data: &RenderData, name: &str, lods: Vec<GpuMesh>, skin_override: Option<&str>, options: &ModelOptions) -> Result<PreparedModel> {
+    let mut overrides = HashMap::new();
+    // GDT values are raw: lines are separated by the literal text \r\n (real line breaks accepted too).
+    for line in skin_override.unwrap_or_default().replace("\\r\\n", "\n").replace("\\n", "\n").split(['\r', '\n']) {
+        let parts: Vec<&str> = line.split([' ', '\t']).filter(|p| !p.is_empty()).collect();
+        if parts.len() == 2 {
+            overrides.insert(parts[0].to_lowercase(), parts[1].to_owned());
+        }
+    }
+    let hidden: HashSet<String> = options.hidden_materials.iter().map(|m| m.to_lowercase()).collect();
+    // Distinct materials in surface order.
+    let mut names: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    for s in lods.iter().flat_map(|m| &m.surfaces) {
+        let surface = s.material.to_lowercase();
+        let material = overrides.get(&surface).cloned().unwrap_or_else(|| s.material.clone());
+        if material.eq_ignore_ascii_case("nodraw") || hidden.contains(&surface) || !seen.insert(material.to_lowercase()) {
+            continue;
+        }
+        names.push(material);
+    }
+    let prepared: Vec<Result<MaterialPasses>> = names.par_iter().map(|m| prepare_material(data, m, options)).collect();
+    let mut results = Vec::new();
+    for (n, r) in names.iter().zip(prepared) {
+        match r {
+            Ok(p) => results.push(Ok(p)),
+            Err(e) if options.skip_broken_materials => results.push(Err(format!("{n}: {e:#}"))),
+            Err(e) => return Err(e.context(format!("material {n}"))),
+        }
+    }
+    // A material that fails to load draws with "$default", built once.
+    let mut fallback: Option<Arc<MaterialPasses>> = None;
+    let mut fallback_error = None;
+    if results.iter().any(Result::is_err) {
+        match prepare_material(data, DEFAULT_MATERIAL, options) {
+            Ok(p) => fallback = Some(Arc::new(p)),
+            Err(e) => fallback_error = Some(format!("{DEFAULT_MATERIAL}: {e:#}")),
+        }
+    }
+    let mut warnings = Vec::new();
+    let mut materials = HashMap::new();
+    let mut defaulted = HashSet::new();
+    for (n, r) in names.iter().zip(results) {
+        let passes = match r {
+            Ok(p) => {
+                for pass in p.values() {
+                    warnings.extend(pass.warnings.iter().cloned());
+                }
+                Some(Arc::new(p))
+            }
+            Err(e) => {
+                warnings.push(e);
+                if fallback.is_some() {
+                    defaulted.insert(n.to_lowercase());
+                }
+                fallback.clone()
+            }
+        };
+        materials.insert(n.to_lowercase(), passes);
+    }
+    match (&fallback, fallback_error) {
+        (Some(f), _) => warnings.extend(f.values().flat_map(|p| p.warnings.iter().cloned())),
+        (None, Some(e)) => warnings.push(e),
+        _ => {}
+    }
+    let mut model = PreparedModel { name: name.to_owned(), options: options.clone(), lods, overrides, materials, defaulted, warnings };
+    if options.decal_underlay {
+        underlay_decals(data, &mut model);
+    }
+    Ok(model)
+}
+
+/// Each surface drawn only as a decal gets a twin with [`DECAL_UNDERLAY_MATERIAL`] under it.
+fn underlay_decals(data: &RenderData, model: &mut PreparedModel) {
+    let is_decal = |model: &PreparedModel, s: &GpuSurface| {
+        model.materials.get(&model.surface_material(s)).and_then(Option::as_ref).is_some_and(|p| p.contains_key(&Technique::GbufferDecal) || p.contains_key(&Technique::LitDecal))
+    };
+    if !model.lods.iter().any(|m| m.surfaces.iter().any(|s| is_decal(model, s))) {
+        return;
+    }
+    let options = ModelOptions { techniques: None, ..model.options.clone() };
+    match prepare_material(data, DECAL_UNDERLAY_MATERIAL, &options) {
+        Ok(p) => {
+            model.warnings.extend(p.values().flat_map(|x| x.warnings.iter().cloned()));
+            model.materials.insert(DECAL_UNDERLAY_MATERIAL.to_owned(), Some(Arc::new(p)));
+        }
+        Err(e) => {
+            model.warnings.push(format!("decal underlay: {e:#}"));
+            return;
+        }
+    }
+    let lods = std::mem::take(&mut model.lods);
+    model.lods = lods
+        .into_iter()
+        .map(|mut mesh| {
+            let mut surfaces = Vec::new();
+            for s in mesh.surfaces.drain(..) {
+                if is_decal(model, &s) {
+                    surfaces.push(GpuSurface { material: DECAL_UNDERLAY_MATERIAL.to_owned(), ..s.clone() });
+                }
+                surfaces.push(s);
+            }
+            mesh.surfaces = surfaces;
+            mesh
+        })
+        .collect();
+}
+
+/// The preview stage a techset draws in: SSS forward (+ its depth prepass) for subsurface scattering, the deferred or
+/// forward decal stage for decals, else the G-buffer if it has one, else OIT, else lit forward, else emissive; plus
+/// "build shadowmap depth" when present.
+fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -> Result<MaterialPasses> {
+    let own: HashMap<String, String> = if material == DECAL_UNDERLAY_MATERIAL {
+        HashMap::from([("materialType".to_owned(), "lit".to_owned()), ("colorTint".to_owned(), "0.5 0.5 0.5 1".to_owned())])
+    } else {
+        data.gdt.find_typed(material, "material").with_context(|| format!("material '{material}' not found in the GDTs"))?.fields
+    };
+    let mut fields = data.material_defaults().clone();
+    for (k, v) in &own {
+        fields.insert(k.clone(), v.clone());
+    }
+    let techset = data.techsets()?.load(own.get("materialType").map_or("", String::as_str), options.material_type)?;
+    let values = evaluate_material(&techset, &fields, None);
+    let want = options.techniques.as_deref();
+    let mut result = MaterialPasses::new();
+    let mut add = |t: Technique, slot: ToolsGfxTechnique, requested_as: Option<Technique>| -> Result<()> {
+        if want.is_some_and(|w| !w.contains(&requested_as.unwrap_or(t))) {
+            return Ok(());
+        }
+        if let Some(technique) = techset.technique_for(slot) {
+            result.insert(t, prepare_pass(data, &values, technique)?);
+        }
+        Ok(())
+    };
+    const IS_OPAQUE: u32 = 0x4;
+    const IS_EMISSIVE: u32 = 0x40;
+    const IS_SSS: u32 = 0x200_0000;
+    const IS_GBUFFER: u32 = 0x2;
+    const IS_DECAL: u32 = 0x8;
+    let flags = techset.globals.render_flags.0;
+    let has = |slot| techset.technique_for(slot).is_some();
+    // Render class 3, lit-forward opaque: its "forward opaque" state writes no depth, so the Prepass stage lays it down.
+    let lit_prepass = flags & IS_OPAQUE != 0;
+    // Render class 4 (isOpaque, neither isGbuffer nor isEmissive, isSubSurfaceScattering): RENDER_STAGE_LIT_FORWARD_SSS_OPAQUE.
+    let sss = flags & (IS_OPAQUE | IS_GBUFFER | IS_EMISSIVE | IS_SSS) == IS_OPAQUE | IS_SSS && has(ToolsGfxTechnique::Lit);
+    // Decals: class 6 with isGbuffer, else 7.
+    let decal = flags & (IS_OPAQUE | IS_DECAL) == IS_DECAL;
+    if sss && want.is_none_or(|w| w.contains(&Technique::Sss)) {
+        add(Technique::Sss, ToolsGfxTechnique::Lit, None)?;
+        add(Technique::SssPrepass, ToolsGfxTechnique::DepthPrepass, Some(Technique::Sss))?;
+    } else if want.is_none() && decal {
+        if flags & IS_GBUFFER != 0 {
+            add(Technique::GbufferDecal, ToolsGfxTechnique::Gbuffer, None)?;
+        } else {
+            add(Technique::LitDecal, ToolsGfxTechnique::Lit, None)?;
+        }
+    } else if want.is_none() {
+        if has(ToolsGfxTechnique::Gbuffer) {
+            add(Technique::Gbuffer, ToolsGfxTechnique::Gbuffer, None)?;
+        } else if has(ToolsGfxTechnique::Oit) {
+            add(Technique::Oit, ToolsGfxTechnique::Oit, None)?;
+        } else if has(ToolsGfxTechnique::Lit) {
+            add(Technique::Lit, ToolsGfxTechnique::Lit, None)?;
+            if lit_prepass {
+                add(Technique::LitPrepass, ToolsGfxTechnique::DepthPrepass, None)?;
+            }
+        } else {
+            add(Technique::Emissive, ToolsGfxTechnique::Unlit, None)?;
+        }
+    } else {
+        add(Technique::Gbuffer, ToolsGfxTechnique::Gbuffer, None)?;
+        add(Technique::Oit, ToolsGfxTechnique::Oit, None)?;
+        add(Technique::Lit, ToolsGfxTechnique::Lit, None)?;
+        if !has(ToolsGfxTechnique::Gbuffer) && lit_prepass {
+            add(Technique::LitPrepass, ToolsGfxTechnique::DepthPrepass, None)?;
+        }
+        let emissive = if has(ToolsGfxTechnique::Lit) { ToolsGfxTechnique::Lit } else { ToolsGfxTechnique::Unlit };
+        add(Technique::Emissive, emissive, None)?;
+    }
+    add(Technique::ShadowDepth, ToolsGfxTechnique::BuildShadowmapDepth, None)?;
+    // APE fails a material whose image can't be loaded (Material_ResolveTextures), so it draws with $default too.
+    if options.skip_broken_materials
+        && let Some(image) = result.values().flat_map(|p| p.missing_images.iter()).next()
+    {
+        bail!("failed to load image '{image}'");
+    }
+    Ok(result)
+}

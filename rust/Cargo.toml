@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext"]
+members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render"]
 default-members = ["crates/apex"]
 exclude = ["spikes"]
 
@@ -25,6 +25,7 @@ xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5905146b4d618562f5c6bcaddcae7ea860edb7a5" }
 chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5905146b4d618562f5c6bcaddcae7ea860edb7a5" }
 winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5905146b4d618562f5c6bcaddcae7ea860edb7a5" }
+viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5905146b4d618562f5c6bcaddcae7ea860edb7a5" }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
 ap-files = { path = "crates/ap-files" }
@@ -33,6 +34,7 @@ ap-render-data = { path = "crates/ap-render-data" }
 ap-stock = { path = "crates/ap-stock" }
 ap-audio = { path = "crates/ap-audio" }
 ap-ext = { path = "crates/ap-ext" }
+ap-render = { path = "crates/ap-render" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
