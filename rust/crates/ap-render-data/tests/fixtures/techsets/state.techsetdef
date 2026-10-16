@@ -1,0 +1,48 @@
+// Synthetic states for ap-render-data's tests (written for the tests, not taken from any game).
+
+BlendState( "add" )
+{
+	colorBlendFunc = "add"
+	colorBlendSrc = "one"
+	colorBlendDst = "one"
+}
+
+BlendState( "blend" )
+{
+	colorBlendFunc = "Add"
+	colorBlendSrc = "SrcAlpha"
+	colorBlendDst = "InvSrcAlpha"
+	alphaBlendFunc = "add"
+	alphaBlendSrc = "one"
+	alphaBlendDst = "zero"
+	writeChannels = "rgb"
+}
+
+StencilState( "stamp" )
+{
+	enable = "true"
+	func = "always"
+	opPass = "replace"
+}
+
+State( "opaque" )
+{
+	depthTest = "lessequal"
+	depthWrite = "true"
+}
+
+State( "transparent" ) : "opaque"
+{
+	depthWrite = "false"
+	blendState = "blend"
+	blendState1 = "add"
+	cull = "none"
+}
+
+State( "decal" )
+{
+	depthTest = "less"
+	polygonOffset = "static decal"
+	stencilFront = "stamp"
+	stencilRef = "128"
+}

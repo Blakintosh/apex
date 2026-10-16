@@ -1,0 +1,86 @@
+// A synthetic lit material type.
+#include "color_base"
+
+Globals()
+{
+	category = "Geometry"
+	displayName = "Lit (test)"
+	renderFlags = "opaque"
+	availablePrefixes = "mc/ wc/"
+}
+
+Texture( "normalMap" )
+{
+	image = Image() { map = <normalMap, $identitynormalmap> }
+	semantic = "normalMap"
+	tweak = Tweak( "Normal", "Normal Map", "10" )
+}
+
+float2( "glossRange" )
+{
+	x = <glossRangeMin, 0>
+	y = "<glossRangeMax, 1> * 2"
+	tweak = Tweak()
+	{
+		category = "Surface.Gloss"
+		title = "Gloss Range"
+		sortindex = "20"
+		range = "0", "1", "0.01"
+	}
+}
+
+float1( "detailScale" )
+{
+	value = "<detailScaleX, 1> * 0.5"
+}
+
+float4( "detail" )
+{
+	x = detailScale
+	y = 2.5f
+	z = "srgb_to_linear( <detailZ, 0.5> )"
+}
+
+Technique( "lit base" )
+{
+	source = "test_lit.hlsl"
+	defines = "BASE"
+	state = "opaque"
+	vs = "vs_test"
+	ps = "ps_test"
+}
+
+TechniqueTemplate( "gbuffer" ) : "lit base"
+{
+	defines += "GBUFFER"
+}
+
+Technique( "lit" ) : "gbuffer"
+{
+	defines += "LIT"
+	ps = PixelShader() : "ps_test"
+	{
+		defines = "PS_LIT"
+		emissiveSampler = Sampler( "no tile", "nomip bilinear" )
+	}
+}
+
+Technique( "lit" ).defines += "PATCHED"
+
+Technique( "oit" ) : "lit base"
+{
+	state = "transparent"
+	ls = "vs_test"
+	hs = HullShader() { source = "test_tess.hlsl" }
+}
+
+Technique( "wireframe" )
+{
+	source = "test_wire.hlsl"
+	state = State() : "opaque" { wireframe = "1" cull = "front" }
+	vs = "vs_test"
+}
+
+Technique( "custom pass" ) : "lit base"
+{
+}

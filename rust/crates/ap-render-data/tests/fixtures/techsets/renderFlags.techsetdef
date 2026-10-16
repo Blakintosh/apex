@@ -1,0 +1,15 @@
+// Synthetic RenderFlags combinations.
+
+RenderFlags( "opaque" )
+{
+	isGbuffer = "true"
+	isOpaque = "true"
+	castsShadows = "true"
+	platformPC = "1"
+}
+
+RenderFlags( "decal" ) : "opaque"
+{
+	isOpaque = "false"
+	isDecal = "true"
+}

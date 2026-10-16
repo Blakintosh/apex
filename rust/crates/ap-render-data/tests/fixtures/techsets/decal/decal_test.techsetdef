@@ -1,0 +1,29 @@
+// A synthetic decal material type.
+#include "color_base"
+
+Globals()
+{
+	category = "Decal"
+	renderFlags = "decal"
+	availablePrefixes = "mc/"
+	deprecated = "true"
+}
+
+Texture( "colorMap" )
+{
+	image = Image( <decalMap, $black> )
+	semantic = "colorMap"
+	tweak = Tweak( "Decal", "Decal Map", "0" )
+}
+
+Sampler( "decalSampler", <tileDecal, "no tile">, "linear (mip none)" )
+{
+}
+
+Technique( "gbuffer" )
+{
+	source = "test_decal.hlsl"
+	state = "decal"
+	vs = "vs_test"
+	ps = "ps_test"
+}

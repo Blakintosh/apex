@@ -1,0 +1,35 @@
+// Color map, its sampler and tint: the elements most test techsets share.
+#include "state"
+#include "renderFlags"
+#include "shaders"
+
+Texture( "colorMap" )
+{
+	image = Image( <colorMap, $white_diffuse> )
+	semantic = "colorMap", "diffuseMap"
+	usage = "Color"
+	tweak = Tweak( "Color", "Color Map", "0" )
+}
+
+Sampler( "colorSampler" )
+{
+	tile = <tileColor>
+	filter = <filterColor>
+	tweak = Tweak()
+	{
+		category = "Color"
+		sortindex = "1"
+	}
+}
+
+Color( "colorTint" )
+{
+	value = <colorTint, "1 1 1 1">
+	tweak = Tweak()
+	{
+		category = "Color"
+		title = "Color Tint"
+		sortindex = "3"
+		default = "1 1 1 1"
+	}
+}

@@ -1,0 +1,19 @@
+// Shader declarations the test techniques name.
+
+VertexShader( "vs_test" )
+{
+	vertexDecl = "generic"
+	defines = "VS_DECL"
+}
+
+PixelShader( "ps_test" )
+{
+}
+
+#if USE_GPU_SKIN == "1"
+VertexShader( "vs_test" )
+{
+	vertexDecl = "generic"
+	defines = "VS_DECL", "SKINNED"
+}
+#endif

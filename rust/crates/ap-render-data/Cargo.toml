@@ -7,7 +7,23 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+# Shaders and techsets (shaders.rs, techsets.rs): the material deffile's techsetdef trait, and the cache's LZ4 blocks.
+ap-gdf.workspace = true
+lz4_flex = { version = "0.13", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 thiserror.workspace = true
+ap-gdt.workspace = true
+serde_json.workspace = true
+# The cache pipeline (io.rs, hashing.rs, conversion.rs): converters run surfaces, mip rows and blocks in parallel.
+rayon = "1"
+# Source images for the image converter (conversion/images/decode.rs).
+exr = { version = "1.74", default-features = false }
+half = "2"
+miniz_oxide = "0.8"
+png = "0.18"
+weezl = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true
