@@ -299,9 +299,11 @@ impl Sent {
 /// Starts one update (the caller has set `running`). When it exits, a save that came meanwhile runs another.
 fn launch(shared: &Arc<UpdateShared>) {
     let dir = shared.gdtdb.parent().unwrap_or(Path::new("."));
-    let started = shared.runner.start(&shared.gdtdb, dir);
+    // The state stays locked across the start: whoever sees the process running (the runner's observer, a `saved`)
+    // also sees it counted, and a save that arrives while it starts waits to be remembered rather than being cleared.
     let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
     state.again = false;
+    let started = shared.runner.start(&shared.gdtdb, dir);
     match started {
         Ok(mut child) => {
             state.started += 1;

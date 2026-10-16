@@ -24,9 +24,22 @@ pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures")
 }
 
-/// A fresh, empty scratch folder under the target dir for one test.
+/// A fresh, empty scratch folder under the target dir for one test. Each test process has its own root (named by its
+/// process id): another run of the same test binary (a second agent, a second terminal) shares `target/tmp`, and
+/// two runs clearing and filling one fixed folder trip over each other. Roots of runs more than a day old are removed.
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ap-render-data").join(name);
+    static STALE: std::sync::Once = std::sync::Once::new();
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ap-render-data");
+    STALE.call_once(|| {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > day));
+            if old {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    });
+    let dir = base.join(format!("run-{}", std::process::id())).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
