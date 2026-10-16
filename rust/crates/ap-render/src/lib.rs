@@ -11,6 +11,8 @@
 //!   CPU and made into GPU models; the lighting states and skyboxes.
 //! - [`renderer`]: [`renderer::PreviewRenderer`], a `viewport::Renderer` drawing one prepared model, and
 //!   [`camera`]: the orbit and first-person cameras the preview pane drives it with.
+//! - [`preview`]: what the editor's preview pane prepares with it: the GDT overlay of unsaved edits, the prepared-model
+//!   reuse, the composed viewmodel of an anim and its playback clock.
 
 // allow: the D3D11 boundary of the renderer. Every call into the `windows` crate is `unsafe`; each block carries a
 // `// SAFETY:` comment, and nothing unsafe leaks through the public API.
