@@ -234,7 +234,8 @@ pub(crate) fn build_local_bones(src: &XModelSource) -> DataResult<LocalBones> {
             return Err(DataError::Invalid(format!("Bone {j}: parent {p} does not precede it.")));
         }
         let p = p as usize;
-        out.parents.push((p - roots) as i32);
+        // C#'s `p - roots` is int arithmetic: a child of a root bone gets a negative parent, as APE writes it.
+        out.parents.push(p as i32 - roots as i32);
         let pb = &src.bones[p];
 
         let pt = math::transpose(&pb.m);
