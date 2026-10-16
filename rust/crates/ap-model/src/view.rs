@@ -38,6 +38,18 @@ impl AssetView for RecordView<'_> {
         }
     }
 
+    fn extension_props(&self, visit: &mut dyn FnMut(&str, &str) -> ControlFlow<()>) {
+        // The asset's `.gdtx` blocks: weapon-tech's `wtKick1` and the like are found by `prop:` as the GDT's own keys are.
+        let Some(extensions) = self.store.extension_values_of(self.id) else { return };
+        for (_, values) in extensions.iter() {
+            for (k, v) in values.iter() {
+                if visit(k, v).is_break() {
+                    return;
+                }
+            }
+        }
+    }
+
     fn changed_this_session(&self) -> bool {
         self.store.record(self.id).has_session_edits()
     }

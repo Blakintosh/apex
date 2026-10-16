@@ -369,3 +369,36 @@ fn ap_brw_a_second_pass_over_the_same_matcher_is_pure() {
     let b: Vec<bool> = c.iter().map(|x| m.matches(x)).collect();
     assert_eq!(a, b);
 }
+
+#[test]
+fn ap_brw_18_a_value_naming_an_existing_type_or_gdt_is_exact() {
+    use ap_model::query::Existing;
+    let c = corpus();
+    let existing = Existing::new(
+        c.iter().map(|a| a.ty.as_str()),
+        c.iter().map(|a| a.gdt.as_str()),
+    );
+    let mut exact = parse("type:weapon");
+    existing.mark(&mut exact);
+    assert!(exact[0].exact);
+    let found: Vec<&str> = names(&match_all(&c, &exact));
+    assert_eq!(found, ["zm_mg42", "mp_ar", "mp_pistol"], "weapon, not weaponcamo");
+    // A partial name stays a partial match.
+    let mut partial = parse("type:weap");
+    existing.mark(&mut partial);
+    assert!(!partial[0].exact);
+    assert_eq!(names(&match_all(&c, &partial)).len(), 4, "weap still finds the camo");
+    // A GDT by its short name, by its path, and not by a part.
+    for q in ["gdt:zm_weapons", "gdt:source_data/zm/zm_weapons.gdt", "GDT:ZM_Weapons"] {
+        let mut t = parse(q);
+        existing.mark(&mut t);
+        assert!(t[0].exact, "{q}");
+    }
+    let mut part = parse("gdt:zm_w");
+    existing.mark(&mut part);
+    assert!(!part[0].exact);
+    // Already exact (quoted) stays so; other kinds are never marked.
+    let mut mixed = parse("\"type:weapon\" is:changed fire");
+    existing.mark(&mut mixed);
+    assert!(mixed.iter().filter(|t| t.kind != TokenKind::Type).all(|t| !t.exact));
+}

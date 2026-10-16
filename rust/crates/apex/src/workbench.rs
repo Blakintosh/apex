@@ -43,6 +43,8 @@ struct Loaded {
 
 /// How long a status line stays (AP-SHELL-10).
 const NOTE_SECONDS: u64 = 6;
+/// The editor tab strip's id, which Show all tabs opens the list of.
+const TAB_STRIP: &str = "editor-tabs";
 
 pub struct Workbench {
     pub(crate) install: Install,
@@ -123,6 +125,11 @@ impl Workbench {
             overlays: Default::default(),
         };
         bench.links.window = Some(window.window_handle());
+        // ── Grouping: the Explorer starts as last time (AP-SET-08) and keeps the choice ──
+        let grouping = crate::persist::settings::saved_grouping(cx);
+        bench.explorer.update(cx, |e, cx| e.set_grouping(grouping, cx));
+        cx.observe(&bench.explorer, |_, explorer, cx| crate::persist::settings::keep_grouping(explorer.read(cx).grouping(), cx))
+            .detach(); // detach: lives as long as the window
         // ── Chrome: --mock or APEX_FORCE_MOCK=1 starts on sample data (AP-BOOT-07) ──
         if crate::chrome::sample::requested() {
             bench.use_sample_data(cx);
@@ -171,7 +178,7 @@ impl Workbench {
         });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = task.await.flatten();
-            this.update(cx, |this, cx| this.apply_load(result, cx)).ok();
+            this.update(cx, |this, cx| this.guard(cx, |this, cx| this.apply_load(result, cx))).ok();
         }));
     }
 
@@ -348,9 +355,51 @@ impl Workbench {
     /// Runs a command from a key, a menu or the palette. A failure inside it is reported and Apex keeps running
     /// (AP-BOOT-09, AP-BOOT-13).
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        crate::chrome::crash::note_command(command.info().name);
         if let Err(failure) = crate::chrome::crash::guarded(|| self.run_command(command, window, cx)) {
             self.command_failed(command, &failure, cx);
         }
+    }
+
+    /// Runs a command from its key if it applies now; false when it doesn't, so the key goes on to whatever has the
+    /// keyboard. Ctrl+Tab and Ctrl+Shift+Tab are swallowed either way: Ctrl+Tab never moves focus instead (AP-CMD-04).
+    pub(crate) fn run_key(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The menus' own keys work whatever the install: they open menus, not commands.
+        let always = matches!(
+            command,
+            Command::OpenFileMenu
+                | Command::OpenEditMenu
+                | Command::OpenViewMenu
+                | Command::OpenAssetMenu
+                | Command::OpenToolsMenu
+                | Command::OpenHelpMenu
+                | Command::Exit
+        );
+        if always || crate::dialogs::available(self, command, cx) {
+            self.run(command, window, cx);
+            return true;
+        }
+        matches!(command, Command::NextTab | Command::PreviousTab)
+    }
+
+    /// After the palette opened `id`: the keyboard goes to its editor's first field (AP-PAL-11). Deferred twice, so the
+    /// editor made in the same frame has drawn its fields.
+    pub(crate) fn focus_editor(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editors.get(&id).cloned() else { return };
+        window.defer(cx, move |window, cx| {
+            window.defer(cx, move |window, cx| editor.update(cx, |e, cx| e.focus_first_field(window, cx)));
+        });
+    }
+
+    /// The asset Back or Forward would go to, by name (AP-EDT-07).
+    pub(crate) fn history_target_name(&self, command: Command, cx: &App) -> Option<String> {
+        let target = match command {
+            Command::Back => self.tabs.back_target(),
+            Command::Forward => self.tabs.forward_target(),
+            _ => None,
+        }?;
+        let doc = self.document.as_ref()?.read(cx);
+        Some(doc.store.record(target).name().to_owned())
     }
 
     fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
@@ -369,6 +418,11 @@ impl Workbench {
         }
         // ── Stock (stock/): Use in map, Create local copy, Components, Stock sounds ──
         if self.run_stock_command(command, window, cx) {
+            cx.notify();
+            return;
+        }
+        // ── Explorer (explorer/view.rs): the search menu, Show changed assets, Show assets with problems, Clear all filters ──
+        if self.run_explorer_command(command, window, cx) {
             cx.notify();
             return;
         }
@@ -396,6 +450,7 @@ impl Workbench {
                     self.tabs.close_others(i);
                 }
             }
+            Command::ShowAllTabs => titanium::tabs::show_all(TAB_STRIP, window, cx),
             Command::NextTab => self.tabs.cycle(true),
             Command::PreviousTab => self.tabs.cycle(false),
             Command::Back | Command::Forward => {
@@ -415,10 +470,6 @@ impl Workbench {
             Command::ThemeLight => Theme::set(ThemeId::Light, cx),
             Command::ThemeSystem => {
                 Theme::set(if titanium::theme::system_is_dark(cx) { ThemeId::Graphite } else { ThemeId::Light }, cx);
-            }
-            Command::SearchAssets => {
-                let input = self.explorer.read(cx).input.clone();
-                input.update(cx, |i, cx| i.focus(window, cx));
             }
             Command::About => titanium::overlay::message(window, cx, "Apex", "The Black Ops III asset editor, in Rust."),
             Command::Exit => cx.quit(),
@@ -443,7 +494,12 @@ impl Workbench {
     /// AP-CMD-06).
     fn menu_item(&self, command: Command, bench: &Entity<Self>, cx: &App) -> MenuEntry {
         let bench = bench.clone();
-        let mut entry = commands::item(command, move |c, window, cx| bench.update(cx, |b, cx| b.run(c, window, cx)));
+        let run = move |c: Command, window: &mut Window, cx: &mut App| bench.update(cx, |b, cx| b.run(c, window, cx));
+        // Back and Forward say where they go, as the C# tooltips do (AP-EDT-07).
+        let mut entry = match self.history_target_name(command, cx) {
+            Some(name) => commands::item_named(command, format!("{} to {name}", command.info().name), run),
+            None => commands::item(command, run),
+        };
         if let Some(reason) = crate::dialogs::reason(self, command, cx) {
             entry = entry.disabled(Some(reason));
         }
@@ -561,42 +617,7 @@ impl Workbench {
         }
     }
 
-    pub(crate) fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let explorer = self.explorer.clone();
-        let chips_target = self.explorer.clone();
-        let bench = cx.entity();
-        let e = self.explorer.read(cx);
-        let grouped_by_type = e.grouping() == crate::explorer::Grouping::Type;
-        let search = ChipSearchField::new("explorer-search", "Search assets", &e.input, e.chips())
-            .placeholder(format!("Search {}", e.count_line))
-            .on_event(move |event, window, cx| chips_target.update(cx, |e, cx| e.chip_event(event, window, cx)));
-        let note = e.note.clone();
-        // ── Stock (stock/): the source filter and the cards under the search ──
-        let stock_extras = crate::stock::explorer::extras(&self.explorer, cx);
-        Card::new()
-            .grow()
-            .child(vstack().pad(Space::S2).child(search))
-            .child(
-                vstack()
-                    .pad_x(Space::S3)
-                    .child(text(Text::Caption, e.count_line.clone()).fg(Fg::Subtle))
-                    .children((!note.is_empty()).then(|| text(Text::Caption, note).fg(Fg::Subtle)))
-                    .children(stock_extras),
-            )
-            .child(
-                TreeTable::new("explorer", "Explorer", &self.explorer, &self.tree_scroll, Columns {
-                    first: if grouped_by_type { "Types" } else { "GDT files" }.into(),
-                    rest: vec![],
-                })
-                // Ctrl+C, X, V, Delete and Ctrl+← are bound in this context (AP-BRW-32).
-                .key_context("Explorer")
-                .on_event(move |event, window, cx| {
-                    if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
-                        bench.update(cx, |b, cx| b.open_asset(open.0, open.1, window, cx));
-                    }
-                }),
-            )
-    }
+    // The Explorer's pane is drawn in explorer/view.rs (`render_explorer`).
 
     /// The active tab's editor (editor/), or what to do first.
     fn render_editor(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -638,10 +659,8 @@ impl Workbench {
             })
             .collect();
         let bench = cx.entity();
-        let order: Vec<usize> =
-            self.tabs.mru().iter().filter_map(|id| self.tabs.open.iter().position(|t| t.id == *id)).collect();
         Some(
-            TabStrip::new("editor-tabs", "Open assets", tabs, self.tabs.active.unwrap_or(0)).overflow_order(order).on_event(
+            TabStrip::new(TAB_STRIP, "Open assets", tabs, self.tabs.active.unwrap_or(0)).on_event(
                 move |event, _, cx| {
                     bench.update(cx, |b, cx| {
                         match event {
@@ -660,7 +679,21 @@ impl Workbench {
 }
 
 impl Render for Workbench {
+    /// A frame that fails is caught: the window shows a plain line, the banner says what stopped, and the next event
+    /// draws again (AP-BOOT-09, AP-BOOT-13).
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match crate::chrome::crash::guarded(|| self.render_window(window, cx).into_any_element()) {
+            Ok(frame) => {
+                self.chrome.render_failed = None;
+                frame
+            }
+            Err(failure) => self.render_failed(failure, cx),
+        }
+    }
+}
+
+impl Workbench {
+    fn render_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Window keys need focus somewhere in the window: at startup, and after a dialog or menu closes leaving
         // nothing focused, take it back so Ctrl+S, Ctrl+P and the rest keep working (as Blackbird does).
         if window.focused(cx).is_none() && !titanium::overlay::is_dialog_open(window, cx) {
@@ -673,13 +706,23 @@ impl Render for Workbench {
         }
         let bench = cx.entity();
         let scope = commands::route(key_scope("Workbench", &self.focus), move |c, window, cx| {
-            bench.update(cx, |b, cx| b.run(c, window, cx));
+            // A command that doesn't apply now lets its key through to whatever has the keyboard (AP-CMD-04).
+            if !bench.update(cx, |b, cx| b.run_key(c, window, cx)) {
+                cx.propagate();
+            }
         });
         // Letting go of Ctrl ends a Ctrl+Tab walk (AP-EDT; the C# MainWindow.OnKeyUp / OnKeyDown).
         let walker = cx.entity();
+        let key_walker = walker.clone();
         let scope = scope.on_modifiers_changed(move |event, _, cx| {
             if !event.modifiers.control {
                 walker.update(cx, |b, cx| b.end_tab_walk(cx));
+            }
+        });
+        // So does any key struck without Ctrl (the C# OnKeyDown).
+        let scope = scope.on_key_down(move |event, _, cx| {
+            if !event.keystroke.modifiers.control {
+                key_walker.update(cx, |b, cx| b.end_tab_walk(cx));
             }
         });
         // The mouse's back and forward buttons walk the history (AP-WIN-18).
@@ -689,7 +732,10 @@ impl Render for Workbench {
         });
         let tabs = self.render_tabs(cx);
         self.sync_window_title(window, cx);
+        // The unfiltered tree opens the GDT of the asset that is open (explorer/).
+        self.explorer.read(cx).active.set(self.tabs.active_id());
         let explorer = self.chrome_explorer(window, cx);
+        let problems_link = self.problems_link(cx);
         scope.child(
             // A hole window: its backdrop paints the base surface around the 3D preview (preview/).
             vstack()
@@ -710,7 +756,13 @@ impl Render for Workbench {
                                 .children(crate::persist::Persist::render_alerts(&self.persist, cx)),
                         ),
                 )
-                .child(self.chrome_status_bar(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()))),
+                .child({
+                    let bar = self.chrome_status_bar(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()));
+                    match problems_link {
+                        Some(link) => bar.left(link),
+                        None => bar,
+                    }
+                }),
         )
     }
 }

@@ -387,9 +387,14 @@ impl AssetEditor {
         self.own = own;
         let own_of = |i: usize| self.own[i].clone();
         self.counts = form::counts(&self.states, &own_of);
-        let problems = self.counts.problems > 0;
+        let problems = self.counts.problems;
         let id = self.id;
-        self.document.update(cx, |d, _| d.set_problems(id, problems));
+        self.document.update(cx, |d, cx| {
+            // The Explorer's ⚠ marks and the status bar's count follow.
+            if d.set_problem_count(id, problems) {
+                cx.notify();
+            }
+        });
         self.lines = self.compute_lines();
         let requests = probes.into_inner();
         if !requests.is_empty() {
@@ -621,7 +626,8 @@ impl AssetEditor {
         }
         let (id, now) = (self.id, clock::now());
         let stepped = self.document.update(cx, |d, _| {
-            if undo { d.store.undo(Some(id), false, now) } else { d.store.redo(Some(id), false, now) }
+            let running = d.save_running;
+            if undo { d.store.undo(Some(id), running, now) } else { d.store.redo(Some(id), running, now) }
         });
         let text = match &stepped {
             Stepped::Value(u) => {

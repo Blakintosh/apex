@@ -150,6 +150,41 @@ fn unquote(s: &str) -> (&str, bool) {
     }
 }
 
+/// The types and GDTs that exist, to mark the `type:` and `gdt:` tokens that name one of them exact (AP-BRW-18): a
+/// picked or fully typed name means that one (`type:weapon` is not also the weapon camos), so the counts beside the
+/// pickers are what the filter shows. A partial name (`type:weap`) still matches any part.
+#[derive(Clone, Default, Debug)]
+pub struct Existing {
+    types: std::collections::HashSet<String>,
+    gdts: std::collections::HashSet<String>,
+}
+
+impl Existing {
+    /// `types` are the asset types in use; `gdts` the GDTs' relative names (`source_data/zm/zm_weapons.gdt`).
+    pub fn new<'a>(types: impl IntoIterator<Item = &'a str>, gdts: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut e = Existing::default();
+        for t in types {
+            e.types.insert(lower_invariant(t));
+        }
+        for g in gdts {
+            e.gdts.insert(lower_invariant(short_gdt(g)));
+            e.gdts.insert(lower_invariant(g));
+        }
+        e
+    }
+
+    /// Marks each unmarked `type:` and `gdt:` token whose value names an existing type or GDT.
+    pub fn mark(&self, tokens: &mut [QueryToken]) {
+        for t in tokens.iter_mut().filter(|t| !t.exact) {
+            t.exact = match t.kind {
+                TokenKind::Type => self.types.contains(&t.value),
+                TokenKind::Gdt => self.gdts.contains(&t.value),
+                _ => false,
+            };
+        }
+    }
+}
+
 /// Parses a query string into tokens. Unknown prefixes (`foo:bar`) are name words.
 pub fn parse(text: &str) -> Vec<QueryToken> {
     if text.trim().is_empty() {
@@ -869,4 +904,33 @@ pub fn build_facets(by_type: &[(String, usize)], selected: Option<&str>) -> Vec<
         });
     }
     facets
+}
+
+/// Which facets one line of `room` characters holds ("All 38 · weapon 3 · +4"): "All" and the picked one always, the
+/// rest in order while they fit, and how many are left behind the "+N" button. Indexes into `facets`, ascending.
+pub fn fit_facets(facets: &[Facet], room: usize) -> (Vec<usize>, usize) {
+    // A chip is its label and its padding; the "+N" button keeps its place at the end.
+    let width = |f: &Facet| f.label.chars().count() + 3;
+    let more = 5;
+    let mut shown: Vec<usize> = Vec::new();
+    let mut used = more;
+    for (i, f) in facets.iter().enumerate() {
+        if i == 0 || f.active {
+            shown.push(i);
+            used += width(f);
+        }
+    }
+    for (i, f) in facets.iter().enumerate() {
+        if shown.contains(&i) {
+            continue;
+        }
+        if used + width(f) > room {
+            break;
+        }
+        used += width(f);
+        shown.push(i);
+    }
+    shown.sort_unstable();
+    let hidden = facets.len().saturating_sub(shown.len());
+    (shown, hidden)
 }

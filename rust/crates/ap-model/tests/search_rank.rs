@@ -182,3 +182,48 @@ fn ap_brw_group_thousands() {
     assert_eq!(query::group_thousands(1000), "1,000");
     assert_eq!(query::group_thousands(1_234_567), "1,234,567");
 }
+
+#[test]
+fn ap_brw_23_a_facet_narrows_the_list_and_the_count_but_not_the_facet_row() {
+    use ap_model::query::{build_facets, effective_facet, rank_results, type_counts};
+    let a = TestAsset::new("zm_gun", "weapon", "g.gdt");
+    let b = TestAsset::new("zm_gun_camo", "weaponcamo", "g.gdt");
+    let c = TestAsset::new("zm_gun_fx", "fx", "g.gdt");
+    let d = TestAsset::new("zm_gun2", "weapon", "g.gdt");
+    let hits = vec![vec![&a, &b], vec![&c, &d]];
+    let counts = type_counts(&hits);
+    assert_eq!(counts[0], ("weapon".to_owned(), 2));
+    let labels: Vec<String> = build_facets(&counts, None).into_iter().map(|f| f.label).collect();
+    assert_eq!(labels, ["All 4", "weapon 2", "fx 1", "weaponcamo 1"]);
+    // Picking weapon: two rows, the shown count is the facet's, and the row keeps offering the others.
+    let facet = effective_facet(&counts, Some("weapon"));
+    assert_eq!(facet, Some("weapon"));
+    let ranked = rank_results(&hits, facet, "gun");
+    assert_eq!(ranked.shown, 2);
+    assert_eq!(ranked.rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["zm_gun", "zm_gun2"]);
+    assert!(build_facets(&counts, facet).iter().find(|f| f.active).is_some_and(|f| f.label == "weapon 2"));
+    // A facet the query no longer finds clears itself.
+    assert_eq!(effective_facet(&counts, Some("xmodel")), None);
+}
+
+#[test]
+fn ap_brw_23_the_facet_row_keeps_all_and_the_picked_one_and_puts_the_rest_behind_a_count() {
+    use ap_model::query::fit_facets;
+    let counts: Vec<(String, usize)> = ["weapon", "fx", "xmodel", "xanim", "material", "image"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| ((*t).to_owned(), 10 - i))
+        .collect();
+    let facets = build_facets(&counts, Some("image"));
+    // Room for everything: nothing hidden.
+    assert_eq!(fit_facets(&facets, 500), ((0..facets.len()).collect(), 0));
+    // A narrow row: All, what fits in order, and the picked one even though it is last.
+    let (shown, hidden) = fit_facets(&facets, 40);
+    assert_eq!(shown.first(), Some(&0));
+    assert_eq!(shown.last(), Some(&(facets.len() - 1)), "the picked facet stays");
+    assert_eq!(hidden, facets.len() - shown.len());
+    assert!(hidden > 0);
+    // Even no room shows All and the picked one.
+    let (shown, _) = fit_facets(&facets, 0);
+    assert_eq!(shown, [0, facets.len() - 1]);
+}

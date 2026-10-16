@@ -113,12 +113,38 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
             let live = doc.nav.clip.as_ref().is_some_and(|c| c.ids.iter().any(|&i| store.record(i).is_live()));
             (!live).then_some("Nothing to paste: copy or cut assets first")
         }
+        // The active asset's GDT is a file Apex read, and no save is running. (Whether it has a backup is looked for when
+        // the command runs, as the C# does: a menu is built every frame and must not list a folder.)
+        Command::RestorePrevious => match rec.map(|r| store.gdt(r.gdt())) {
+            None => Some("Open an asset first"),
+            Some(g) if g.path().is_none() || g.stamp().is_none() => Some("This GDT is not a file Apex read"),
+            Some(_) if bench.persist.read(cx).is_save_running() => Some("A save is running"),
+            Some(_) => None,
+        },
+        Command::DiscardAll => (store.session_change_count() == 0 && !bench.persist.read(cx).has_unapplied())
+            .then_some("Nothing has changed this session"),
+        Command::GoToReference => match bench.active_editor() {
+            None => Some("Open an asset first"),
+            Some(e) if e.read(cx).can_follow_reference(None, cx) => None,
+            Some(_) => Some("Focus a reference that names a loaded asset"),
+        },
+        Command::ShowAllTabs => bench.tabs.open.is_empty().then_some("No tabs are open"),
+        Command::PlayPause
+        | Command::PreviousFrame
+        | Command::NextFrame
+        | Command::FirstFrame
+        | Command::LastFrame
+        | Command::FramePreview
+        | Command::Fire
+        | Command::AimDownSights
+        | Command::ResetRecoil => crate::preview::reason(command, cx),
         Command::UndoAllChanges => match active {
             Some(id) if store.change_count(id) > 0 => None,
             Some(_) => Some("Nothing changed on this asset"),
             None => Some("Open an asset first"),
         },
         Command::CollapseAll => (!bench.explorer.read(cx).can_collapse_all()).then_some("Nothing is open"),
+        Command::ClearFilters => (!bench.explorer.read(cx).has_filter()).then_some("Nothing is filtered"),
         _ => None,
     }
 }
@@ -140,6 +166,9 @@ pub fn checked(bench: &Workbench, command: Command, cx: &App) -> Option<bool> {
         Command::GroupByGdt => Some(bench.explorer.read(cx).grouping() == crate::explorer::Grouping::Gdt),
         Command::GroupByType => Some(bench.explorer.read(cx).grouping() == crate::explorer::Grouping::Type),
         Command::ToggleInspector => Some(bench.inspector),
+        Command::ShowProblemAssets => {
+            Some(bench.explorer.read(cx).has_chip("is:problems") && bench.chrome.explorer_visible)
+        }
         // ── Chrome: the themes are a radio group on the saved choice, Match Windows among them; so is Show Explorer ──
         Command::ThemeSystem | Command::ThemeGraphite | Command::ThemeSlate | Command::ThemeMidnight | Command::ThemeLight => {
             crate::chrome::theme_checked(command, cx)
@@ -321,13 +350,23 @@ impl Workbench {
     pub(crate) fn follow_store(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.document.clone() else { return };
         let events = doc.update(cx, |d, _| d.store.take_events());
+        // The assets the events name, so the Explorer rebuilds only their GDTs' rows (AP-BRW-15).
+        let mut touched: Vec<RecordId> = Vec::new();
         for event in events {
             match event {
-                StoreEvent::Removed { record } => self.tabs.forget(record),
-                StoreEvent::Renamed { from, to, .. } => doc.update(cx, |d, _| d.nav.rename(&from, &to)),
-                StoreEvent::Restored { .. } | StoreEvent::GdtRemoved { .. } => {}
+                StoreEvent::Removed { record } => {
+                    self.tabs.forget(record);
+                    touched.push(record);
+                }
+                StoreEvent::Renamed { record, from, to } => {
+                    doc.update(cx, |d, _| d.nav.rename(&from, &to));
+                    touched.push(record);
+                }
+                StoreEvent::Restored { record } => touched.push(record),
+                StoreEvent::GdtRemoved { .. } => {}
             }
         }
+        let gdts: Vec<GdtId> = touched.iter().map(|&r| doc.read(cx).store.record(r).gdt()).collect();
         // A tab whose asset is gone closes, however it went (a delete, an undo of a copy; AP-EDT-36).
         let gone: Vec<ap_model::record::RecordId> =
             self.tabs.open.iter().map(|t| t.id).filter(|&id| !doc.read(cx).store.record(id).is_live()).collect();
@@ -335,7 +374,7 @@ impl Workbench {
             self.tabs.forget(id);
         }
         self.forget_closed();
-        self.explorer.update(cx, |e, cx| e.refresh(cx));
+        self.explorer.update(cx, |e, cx| e.follow_store(&gdts, cx));
         cx.notify();
     }
 
@@ -347,7 +386,8 @@ impl Workbench {
     /// Ctrl+Z / Ctrl+Y with no asset open: the placement steps still undo (a delete, a paste).
     fn history_without_editor(&mut self, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
         let now = crate::clock::now();
-        let Some(stepped) = self.edit(cx, |s| if undo { s.undo(None, false, now) } else { s.redo(None, false, now) })
+        let running = self.persist.read(cx).is_save_running();
+        let Some(stepped) = self.edit(cx, |s| if undo { s.undo(None, running, now) } else { s.redo(None, running, now) })
         else {
             return;
         };

@@ -2,12 +2,17 @@
 //! built only for expanded groups), and a search box whose filters become chips. A name word switches to a flat list in
 //! search rank with the match highlighted; filters alone keep the tree, narrowed to what matches. Rows select singly
 //! or in sets (Ctrl and Shift click), and a right-click opens the row's menu (AP-BRW-33).
+//!
+//! `rows` builds the rows from the document, `filters` lists what the Filters popover offers, `view` draws the pane
+//! and runs its commands, and `search_menu` is the dropdown behind the box's button.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ops::Range;
+use std::rc::Rc;
 
 use ap_model::chips::QueryChips;
-use ap_model::query::{self, Matcher, QueryToken, TokenKind};
+use ap_model::query::{self, Existing, Facet, Matcher, QueryToken};
 use ap_model::record::{GdtId, RecordId};
 use ap_model::store::UNKNOWN_TYPE;
 use titanium::prelude::*;
@@ -15,8 +20,29 @@ use titanium::prelude::*;
 use crate::commands::Command;
 use crate::document::Document;
 
+pub(crate) mod filters;
+mod rows;
+pub(crate) mod search_menu;
+pub(crate) mod view;
+
+use rows::{Row, Tree, group_marks};
+
 /// Auto-expand filtered groups when the hits are this few or fewer (AP-BRW).
 const AUTO_EXPAND: usize = 2000;
+
+/// The line an empty result says, with the way back right under it (AP-BRW-28).
+pub const NO_MATCH: &str = "No assets match. Shorten the name or remove a filter.";
+
+/// More GDTs than this touched at once is not "a single-asset change": everything is built again.
+const SPLICE_LIMIT: usize = 4;
+
+/// How many assets each live GDT holds, to tell which ones a change touched.
+fn gdt_counts(doc: &Document) -> std::collections::HashMap<GdtId, usize> {
+    doc.store.gdts().filter(|(_, g)| g.is_live()).map(|(id, g)| (id, g.assets().len())).collect()
+}
+
+/// How long typing waits before the list follows it (AP-BRW-16).
+const TYPING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// How the tree is grouped (AP-BRW-09): by GDT file, or by type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -24,27 +50,6 @@ pub enum Grouping {
     #[default]
     Gdt,
     Type,
-}
-
-#[derive(Clone, Debug)]
-enum Row {
-    /// A GDT, or a type inside one (`gdt` set, key `t:`), or a type of the by-type tree (`gdt` unset, key `T:`).
-    Group {
-        key: String,
-        label: SharedString,
-        depth: u8,
-        count: usize,
-        gdt: Option<GdtId>,
-        tip: Option<SharedString>,
-    },
-    Asset {
-        id: RecordId,
-        depth: u8,
-        suffix: Option<SharedString>,
-        matched: Option<Range<usize>>,
-    },
-    /// A shipped asset the stock index found (stock/): after the local rows of a name search.
-    Stock { hit: ap_stock::StockHit, matched: Option<Range<usize>> },
 }
 
 pub struct Explorer {
@@ -55,6 +60,8 @@ pub struct Explorer {
     expanded: HashSet<String>,
     /// Groups expanded because a filter matched few enough; dropped when the filter changes.
     auto: HashSet<String>,
+    /// Derived assets folded shut (they show under their parent until then, AP-BRW-12).
+    folded: HashSet<RecordId>,
     /// The row the keyboard is on, and the one Paste, Rename and Delete act on.
     pub selected: Option<RecordId>,
     /// Every selected asset (Ctrl+click, Shift+click); headings are never in it (AP-BRW-31).
@@ -67,26 +74,52 @@ pub struct Explorer {
     /// "14 of 18,402 assets" while filtering; the cut-off note when the flat list was capped.
     pub count_line: SharedString,
     pub note: SharedString,
+    /// The type facet over a name search's results (AP-BRW-23), and the row it makes.
+    facet: Option<String>,
+    facets: Vec<Facet>,
+    /// What an empty list says (AP-BRW-28); `None` while there are rows.
+    empty: Option<SharedString>,
+    /// The types and GDTs that exist: a `type:` or `gdt:` that names one is exact (AP-BRW-18).
+    existing: Existing,
+    /// The Filters popover's lists, kept until the document changes.
+    options: RefCell<Option<Rc<filters::Options>>>,
+    /// The popover's "Find a type or GDT" box.
+    find: Entity<TextInput>,
+    /// The asset the tabs have open, which the unfiltered tree opens the GDT of (AP-BRW-10). The workbench keeps it.
+    pub(crate) active: Rc<Cell<Option<RecordId>>>,
+    /// How many assets each GDT held when the list was last built.
+    seen: std::collections::HashMap<GdtId, usize>,
+    pub(crate) filter_scroll: UniformListScrollHandle,
+    /// Typing waits out [`TYPING_DELAY`] here.
+    typed: Option<Task<()>>,
     me: WeakEntity<Explorer>,
     /// The stock library's side of the search: the source filter, the cards, the stock rows (stock/explorer.rs).
     pub(crate) stock: crate::stock::explorer::ExplorerStock,
     _input_events: Subscription,
+    _find_events: Subscription,
 }
 
 impl Explorer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| text_input("Search assets", window, cx));
+        let input = cx.new(|cx| text_input("Name, or type: gdt: prop: is:", window, cx));
         let events = cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
             match event {
                 TextInputEvent::Change => this.on_typed(window, cx),
                 // Enter opens the top result as a kept tab (AP-BRW).
                 TextInputEvent::PressEnter { .. } => {
+                    this.flush_typed(cx);
                     if let Some(id) = this.first_target(cx) {
                         this.select_only(id, cx);
                         cx.emit(Open { id, preview: false });
                     }
                 }
                 _ => {}
+            }
+        });
+        let find = cx.new(|cx| text_input("Find a type or GDT", window, cx));
+        let find_events = cx.subscribe(&find, |_: &mut Self, _, event: &TextInputEvent, cx| {
+            if matches!(event, TextInputEvent::Change) {
+                cx.notify();
             }
         });
         Explorer {
@@ -96,6 +129,7 @@ impl Explorer {
             rows: Vec::new(),
             expanded: HashSet::new(),
             auto: HashSet::new(),
+            folded: HashSet::new(),
             selected: None,
             selection: Vec::new(),
             anchor: None,
@@ -103,9 +137,20 @@ impl Explorer {
             grouping: Grouping::Gdt,
             count_line: SharedString::default(),
             note: SharedString::default(),
+            facet: None,
+            facets: Vec::new(),
+            empty: None,
+            existing: Existing::default(),
+            options: RefCell::new(None),
+            find,
+            active: Rc::new(Cell::new(None)),
+            seen: std::collections::HashMap::new(),
+            filter_scroll: UniformListScrollHandle::new(),
+            typed: None,
             me: cx.weak_entity(),
             stock: Default::default(),
             _input_events: events,
+            _find_events: find_events,
         }
     }
 
@@ -114,23 +159,87 @@ impl Explorer {
         !query::first_name_word(&self.tokens()).is_empty()
     }
 
+    /// Anything filters the list: a chip, or words in the box.
+    pub fn has_filter(&self) -> bool {
+        !self.chips.query().trim().is_empty()
+    }
+
     pub fn set_document(&mut self, document: Entity<Document>, cx: &mut Context<Self>) {
         self.document = Some(document);
-        self.rebuild(cx);
+        self.refresh_existing(cx);
+        self.reapply(cx);
     }
 
     /// The tree follows the document: pins and renames change rows, deletes drop them.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.document.is_some() {
-            let live = self.selected_assets(cx);
-            if live.len() != self.selection.len() {
-                self.selection = live;
-                if self.selected.is_some_and(|s| !self.selection.contains(&s)) {
-                    self.selected = self.selection.last().copied();
-                }
-            }
-            self.rebuild(cx);
+            self.prune_selection(cx);
+            self.refresh_existing(cx);
+            self.reapply(cx);
         }
+    }
+
+    fn prune_selection(&mut self, cx: &mut Context<Self>) {
+        let live = self.selected_assets(cx);
+        if live.len() != self.selection.len() {
+            self.selection = live;
+            if self.selected.is_some_and(|s| !self.selection.contains(&s)) {
+                self.selected = self.selection.last().copied();
+            }
+        }
+    }
+
+    /// The store changed by a single-asset change (new, duplicate, rename, delete, an undo of one): `touched` are the
+    /// GDTs its events named, and a GDT whose asset count differs from the last time is one too. In the plain
+    /// unfiltered GDT tree only those GDTs' rows are built again and spliced in, so the other groups, what is open and
+    /// the scroll stay (AP-BRW-15). A filter, a search still being typed, the by-type tree, a GDT that left, a changed
+    /// Pinned section or many GDTs at once fall back to building everything.
+    pub fn follow_store(&mut self, touched: &[GdtId], cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else { return };
+        let counts = gdt_counts(document.read(cx));
+        let mut gdts: Vec<GdtId> = touched.to_vec();
+        gdts.extend(counts.iter().filter(|(g, n)| self.seen.get(g) != Some(n)).map(|(g, _)| *g));
+        gdts.sort_unstable_by_key(|g| g.index());
+        gdts.dedup();
+        let vanished = self.seen.keys().any(|g| !counts.contains_key(g));
+        let plain = self.grouping == Grouping::Gdt
+            && self.typed.is_none()
+            && !self.has_filter()
+            && !vanished
+            && gdts.len() <= SPLICE_LIMIT
+            && self.pinned_section_holds(document.read(cx));
+        if !plain {
+            self.refresh(cx);
+            return;
+        }
+        self.prune_selection(cx);
+        self.refresh_existing(cx);
+        self.open_active(cx);
+        let doc = document.read(cx);
+        let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND };
+        rows::splice_gdts(&mut self.rows, &tree, &mut self.auto, &gdts);
+        let total = doc.store.records().count();
+        self.count_line = format!("{} assets", query::group_thousands(total)).into();
+        self.empty = self.empty_text(total, false, total);
+        cx.notify();
+    }
+
+    /// The Pinned section lists what the pins name now (a pinned asset deleted or renamed would change it).
+    fn pinned_section_holds(&self, doc: &Document) -> bool {
+        let shown: Vec<RecordId> =
+            self.rows.iter().filter_map(|r| if let Row::Asset { id, pinned_entry: true, .. } = r { Some(*id) } else { None }).collect();
+        let wanted: Vec<RecordId> = doc.nav.pinned.iter().filter_map(|n| doc.store.find(n)).collect();
+        let has_heading = matches!(self.rows.first(), Some(Row::Heading(_)));
+        shown == wanted && has_heading == !doc.nav.pinned.is_empty()
+    }
+
+    fn refresh_existing(&mut self, cx: &App) {
+        let Some(doc) = self.document.as_ref().map(|d| d.read(cx)) else { return };
+        let store = &doc.store;
+        let types: HashSet<&str> = store.records().map(|(_, r)| r.type_name()).collect();
+        self.existing = Existing::new(types.iter().copied(), store.gdts().filter(|(_, g)| g.is_live()).map(|(_, g)| g.name()));
+        *self.options.borrow_mut() = None;
+        self.seen = gdt_counts(doc);
     }
 
     /// The assets the search matches, in the store's order; every asset with no query (table mode's rows, AP-TBL-01).
@@ -154,7 +263,7 @@ impl Explorer {
             self.grouping = grouping;
             self.selected_group = None;
             self.auto.clear();
-            self.rebuild(cx);
+            self.reapply(cx);
         }
     }
 
@@ -209,7 +318,7 @@ impl Explorer {
         let store = &self.document.as_ref()?.read(cx).store;
         let rec = store.record(id);
         Some(match self.grouping {
-            Grouping::Gdt => format!("g:{}", store.gdt(rec.gdt()).name()),
+            Grouping::Gdt => rows::gdt_key(store.gdt(rec.gdt()).name()),
             Grouping::Type => format!("T:{}", rec.type_name()),
         })
     }
@@ -229,6 +338,7 @@ impl Explorer {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
             self.chips.set_words("");
             self.auto.clear();
+            self.typed = None;
             self.rebuild(cx);
             self.open_groups_of(id, cx);
             cleared = true;
@@ -245,7 +355,7 @@ impl Explorer {
         let gdt_name = store.gdt(rec.gdt()).name().to_owned();
         match self.grouping {
             Grouping::Gdt => {
-                self.expanded.insert(format!("g:{gdt_name}"));
+                self.expanded.insert(rows::gdt_key(&gdt_name));
                 self.expanded.insert(format!("t:{gdt_name}:{}", rec.type_name()));
             }
             Grouping::Type => {
@@ -255,9 +365,23 @@ impl Explorer {
         self.rebuild(cx);
     }
 
-    /// The row showing `id` in the current list.
+    /// The unfiltered GDT tree opens the GDT of the asset the tabs have open, on top of what was opened by hand
+    /// (AP-BRW-10); a filtered tree opens every matching GDT instead.
+    fn open_active(&mut self, cx: &App) {
+        if self.grouping != Grouping::Gdt || self.has_filter() {
+            return;
+        }
+        let (Some(doc), Some(id)) = (self.document.as_ref().map(|d| d.read(cx)), self.active.get()) else { return };
+        let store = &doc.store;
+        let rec = store.record(id);
+        if rec.is_live() && !rec.is_stock() {
+            self.expanded.insert(rows::gdt_key(store.gdt(rec.gdt()).name()));
+        }
+    }
+
+    /// The row showing `id` in the current list (its place in the tree, not in the Pinned section).
     pub fn row_of(&self, id: RecordId) -> Option<usize> {
-        self.rows.iter().position(|r| matches!(r, Row::Asset { id: i, .. } if *i == id))
+        self.rows.iter().position(|r| matches!(r, Row::Asset { id: i, pinned_entry: false, .. } if *i == id))
     }
 
     /// The chips for the search box: (label, "Remove {raw}").
@@ -267,7 +391,7 @@ impl Explorer {
 
     fn on_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
-        self.chips.set_words(&text);
+        let made_chip = self.chips.set_words(&text);
         if self.chips.strip_finished_filters() {
             // A finished filter became a chip: the box keeps only the words.
             let words = self.chips.words().to_string();
@@ -275,15 +399,39 @@ impl Explorer {
         }
         self.auto.clear();
         crate::stock::explorer::reset_pages(self);
-        self.rebuild(cx);
+        // A chip made or the box emptied is going back to a list, not a word being typed: that applies at once.
+        if made_chip || !self.has_filter() {
+            self.typed = None;
+            self.reapply(cx);
+            return;
+        }
+        self.typed = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TYPING_DELAY).await;
+            this.update(cx, |this, cx| {
+                this.typed = None;
+                this.reapply(cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// Applies typing still waiting out its delay (Enter and Down mean the query as it is now).
+    fn flush_typed(&mut self, cx: &mut Context<Self>) {
+        if self.typed.take().is_some() {
+            self.reapply(cx);
+        }
     }
 
     pub fn chip_event(&mut self, event: ChipEvent, window: &mut Window, cx: &mut Context<Self>) {
         let changed = match event {
             ChipEvent::Remove(i) => self.chips.remove(i),
-            ChipEvent::Clear => self.chips.clear(),
+            ChipEvent::Clear => {
+                let had_words = !self.chips.words().is_empty();
+                self.chips.clear() || had_words
+            }
             // Down from the search box moves into the results, on the first asset (AP-BRW).
             ChipEvent::FocusOut => {
+                self.flush_typed(cx);
                 focus_tree("explorer", window, cx);
                 if let Some(id) = self.first_target(cx) {
                     self.select_only(id, cx);
@@ -293,10 +441,55 @@ impl Explorer {
             }
         };
         if changed {
+            self.typed = None;
             self.auto.clear();
             crate::stock::explorer::reset_pages(self);
-            self.rebuild(cx);
+            self.reapply(cx);
         }
+    }
+
+    /// Adds the chip `raw`, or takes it away when it is there (the Filters popover's rows and pills, AP-BRW-25).
+    pub fn toggle_filter(&mut self, raw: &str, cx: &mut Context<Self>) {
+        if self.chips.toggle(raw) {
+            self.filter_changed(cx);
+        }
+    }
+
+    /// Whether the chip `raw` (in any spelling) is in the box.
+    pub fn has_chip(&self, raw: &str) -> bool {
+        self.chips.contains(raw)
+    }
+
+    /// Clear all filters (AP-CMD-45): the chips and the words go, the unfiltered tree comes back.
+    pub fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_query("", window, cx);
+    }
+
+    /// Shows `text` as the Explorer's query: its filters become chips, its name words the text (Show changed assets,
+    /// the search menu's Ctrl+Enter).
+    pub fn set_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.chips.set_query(text);
+        let words = self.chips.words().to_owned();
+        self.input.update(cx, |input, cx| input.set_value(words, window, cx));
+        self.filter_changed(cx);
+    }
+
+    /// The query as the box shows it, chips first.
+    pub fn query_text(&self) -> String {
+        self.chips.query()
+    }
+
+    fn filter_changed(&mut self, cx: &mut Context<Self>) {
+        self.typed = None;
+        self.auto.clear();
+        crate::stock::explorer::reset_pages(self);
+        self.reapply(cx);
+    }
+
+    /// Picks the type facet over a name search's results, or "All" with `None` (AP-BRW-23).
+    pub fn set_facet(&mut self, facet: Option<String>, cx: &mut Context<Self>) {
+        self.facet = facet;
+        self.rebuild(cx);
     }
 
     /// What Enter and Down in the search box open: the first asset row, or, when the search found only shipped assets,
@@ -313,38 +506,70 @@ impl Explorer {
     /// The first asset row, in the order shown.
     fn first_asset(&self) -> Option<RecordId> {
         self.rows.iter().find_map(|r| match r {
-            Row::Asset { id, .. } => Some(*id),
-            Row::Group { .. } | Row::Stock { .. } => None,
+            Row::Asset { id, pinned_entry: false, .. } => Some(*id),
+            _ => None,
         })
     }
 
+    /// The query's tokens, a `type:` or `gdt:` that names one that exists marked exact (AP-BRW-18).
     fn tokens(&self) -> Vec<QueryToken> {
-        query::parse(&self.chips.query())
+        let mut tokens = query::parse(&self.chips.query());
+        self.existing.mark(&mut tokens);
+        tokens
+    }
+
+    /// Builds the list again, first opening the active asset's GDT in the unfiltered tree.
+    fn reapply(&mut self, cx: &mut Context<Self>) {
+        self.open_active(cx);
+        self.rebuild(cx);
+    }
+
+    /// What an empty list says; `None` when something is listed.
+    fn empty_text(&self, listed: usize, filtered: bool, total: usize) -> Option<SharedString> {
+        if listed > 0 {
+            return None;
+        }
+        Some(if filtered || total > 0 {
+            NO_MATCH.into()
+        } else {
+            format!("No GDTs to list. Make one with New GDT ({}).", Command::NewGdt.gesture_text()).into()
+        })
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         self.rows.clear();
         self.note = SharedString::default();
+        self.empty = None;
         let Some(document) = self.document.clone() else { return };
         let doc = document.read(cx);
         let tokens = self.tokens();
         let total = doc.store.records().count();
         let mut need = None;
+        let mut listed = total;
         self.stock.flat = false;
         if tokens.is_empty() {
+            self.facet = None;
+            self.facets.clear();
             self.count_line = format!("{} assets", query::group_thousands(total)).into();
-            self.build_tree(doc, None);
+            let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND };
+            self.rows = rows::build(&tree, &mut self.auto);
         } else if !query::first_name_word(&tokens).is_empty() {
             let stock_query = self.stock.query_for(&tokens, cx);
             need = self.build_flat(doc, &tokens, total, stock_query);
+            listed = self.rows.len() + usize::from(need.is_some());
         } else {
+            self.facet = None;
+            self.facets.clear();
             let mut matcher = Matcher::new(&tokens);
             let hits: HashSet<RecordId> =
                 doc.store.records().map(|(id, _)| id).filter(|&id| matcher.matches(&doc.view(id))).collect();
             self.count_line =
                 format!("{} of {} assets", query::group_thousands(hits.len()), query::group_thousands(total)).into();
-            self.build_tree(doc, Some(&hits));
+            listed = hits.len();
+            let tree = Tree { doc, hits: Some(&hits), grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND };
+            self.rows = rows::build(&tree, &mut self.auto);
         }
+        self.empty = self.empty_text(listed, !tokens.is_empty(), total);
         cx.notify();
         if let Some(need) = need {
             crate::stock::explorer::request(self, need, cx);
@@ -355,114 +580,8 @@ impl Explorer {
         self.expanded.contains(key) || self.auto.contains(key)
     }
 
-    fn build_tree(&mut self, doc: &Document, hits: Option<&HashSet<RecordId>>) {
-        match self.grouping {
-            Grouping::Gdt => self.build_by_gdt(doc, hits),
-            Grouping::Type => self.build_by_type(doc, hits),
-        }
-    }
-
-    /// Type → asset (AP-BRW-11): types in ordinal order, assets by name ignoring case, each with its GDT's short name
-    /// as a faint suffix.
-    fn build_by_type(&mut self, doc: &Document, hits: Option<&HashSet<RecordId>>) {
-        let auto = hits.is_some_and(|h| h.len() <= AUTO_EXPAND);
-        let mut by_type: std::collections::BTreeMap<&str, Vec<RecordId>> = std::collections::BTreeMap::new();
-        for (id, rec) in doc.store.records() {
-            if hits.is_none_or(|h| h.contains(&id)) {
-                by_type.entry(rec.type_name()).or_default().push(id);
-            }
-        }
-        let mut rows = Vec::new();
-        for (kind, mut ids) in by_type {
-            let key = format!("T:{kind}");
-            if auto {
-                self.auto.insert(key.clone());
-            }
-            rows.push(Row::Group {
-                key: key.clone(),
-                label: kind.to_string().into(),
-                depth: 0,
-                count: ids.len(),
-                gdt: None,
-                tip: None,
-            });
-            if !self.is_open(&key) {
-                continue;
-            }
-            ids.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(doc.store.record(*a).name(), doc.store.record(*b).name()));
-            rows.extend(ids.into_iter().map(|id| {
-                let gdt = query::short_gdt(doc.store.gdt(doc.store.record(id).gdt()).name()).to_owned();
-                Row::Asset { id, depth: 1, suffix: Some(gdt.into()), matched: None }
-            }));
-        }
-        self.rows = rows;
-    }
-
-    /// GDT → type → asset. A GDT holding one type lists its assets directly with the type as a faint suffix. Pinned
-    /// GDTs lead (AP-BRW-13).
-    fn build_by_gdt(&mut self, doc: &Document, hits: Option<&HashSet<RecordId>>) {
-        let auto = hits.is_some_and(|h| h.len() <= AUTO_EXPAND);
-        let mut rows = Vec::new();
-        let mut gdts: Vec<_> = doc.store.gdts().collect();
-        gdts.sort_by_key(|(_, g)| !doc.nav.is_gdt_pinned(g.name()));
-        for (gid, gdt) in gdts {
-            let assets: Vec<RecordId> =
-                gdt.assets().iter().copied().filter(|id| hits.is_none_or(|h| h.contains(id))).collect();
-            if hits.is_some() && assets.is_empty() {
-                continue;
-            }
-            let key = format!("g:{}", gdt.name());
-            if auto {
-                self.auto.insert(key.clone());
-            }
-            let label: SharedString = query::short_gdt(gdt.name()).to_string().into();
-            rows.push(Row::Group {
-                key: key.clone(),
-                label,
-                depth: 0,
-                count: assets.len(),
-                gdt: Some(gid),
-                tip: Some(gdt.name().to_string().into()),
-            });
-            if !self.is_open(&key) {
-                continue;
-            }
-            let mut types: Vec<&str> = assets.iter().map(|&id| doc.store.record(id).type_name()).collect();
-            types.sort_unstable();
-            types.dedup();
-            if types.len() <= 1 {
-                rows.extend(assets.iter().map(|&id| Row::Asset {
-                    id,
-                    depth: 1,
-                    suffix: Some(doc.store.record(id).type_name().to_string().into()),
-                    matched: None,
-                }));
-                continue;
-            }
-            for kind in types {
-                let of_kind: Vec<RecordId> =
-                    assets.iter().copied().filter(|&id| doc.store.record(id).type_name() == kind).collect();
-                let tkey = format!("t:{}:{}", gdt.name(), kind);
-                if auto {
-                    self.auto.insert(tkey.clone());
-                }
-                rows.push(Row::Group {
-                    key: tkey.clone(),
-                    label: kind.to_string().into(),
-                    depth: 1,
-                    count: of_kind.len(),
-                    gdt: Some(gid),
-                    tip: None,
-                });
-                if self.is_open(&tkey) {
-                    rows.extend(of_kind.into_iter().map(|id| Row::Asset { id, depth: 2, suffix: None, matched: None }));
-                }
-            }
-        }
-        self.rows = rows;
-    }
-
     /// A name search: every hit in search rank, the GDT's short name as a suffix, the first name word highlighted.
+    /// The type facets count the whole result and a picked one narrows the list (AP-BRW-23).
     fn build_flat(
         &mut self,
         doc: &Document,
@@ -480,9 +599,27 @@ impl Explorer {
         let use_stock = stock_query.is_some() && source.uses_stock();
         let local_hits = views.len();
         self.stock.local_hits = local_hits;
-        let shown_views: Vec<_> = if use_local { views.iter().collect() } else { Vec::new() };
-        let groups = vec![shown_views];
-        let ranked = query::rank_results(&groups, None, &word);
+        let groups: Vec<Vec<&_>> = if use_local { vec![views.iter().collect()] } else { Vec::new() };
+        // The stock library's side of the same search (None: it does not apply, or its answer is still on its way).
+        let answered = stock_query.as_ref().and_then(|q| self.stock.answer(q).cloned());
+        let pending = use_stock && answered.is_none();
+        // Facets count the whole result set; a selected facet narrows the list, not the query.
+        let mut counts: std::collections::HashMap<String, usize> = query::type_counts(&groups).into_iter().collect();
+        if use_stock && let Some(state) = &answered {
+            for (kind, n) in &state.result.kind_counts {
+                *counts.entry(kind.clone()).or_insert(0) += n;
+            }
+        }
+        let by_type = query::sort_counts(counts.into_iter().collect());
+        let facet = if pending {
+            self.facet.clone()
+        } else {
+            let effective = query::effective_facet(&by_type, self.facet.as_deref()).map(str::to_owned);
+            self.facet = effective.clone();
+            effective
+        };
+        self.facets = query::build_facets(&by_type, facet.as_deref());
+        let ranked = query::rank_results(&groups, facet.as_deref(), &word);
         let mut rows: Vec<Row> = ranked
             .rows
             .iter()
@@ -490,11 +627,11 @@ impl Explorer {
                 let name = doc.store.record(v.id).name();
                 let matched = find_ci(name, &word);
                 let gdt = query::short_gdt(doc.store.gdt(doc.store.record(v.id).gdt()).name()).to_string();
-                Row::Asset { id: v.id, depth: 0, suffix: Some(gdt.into()), matched }
+                Row::Asset { id: v.id, depth: 0, suffix: Some(gdt.into()), matched, kids: None, pinned_entry: false, slot: false }
             })
             .collect();
         let mut note = ranked.note;
-        let mut shown = if use_local { local_hits } else { 0 };
+        let mut shown = ranked.shown;
         let mut need = None;
         let mut asset_count = None;
         self.stock.more = false;
@@ -503,12 +640,14 @@ impl Explorer {
                 ranked.rows.iter().map(|v| (doc.store.record(v.id).type_name(), doc.store.record(v.id).name())),
             );
             let type_kinds = search::type_kinds(tokens);
-            let answered = self.stock.answer(&q).cloned();
             match answered.as_ref() {
                 Some(state) => {
                     asset_count = Some(state.asset_count);
                     if use_stock {
-                        shown += state.result.kind_counts.values().sum::<usize>();
+                        shown += match &facet {
+                            Some(f) => state.result.kind_counts.get(f).copied().unwrap_or(0),
+                            None => state.result.kind_counts.values().sum::<usize>(),
+                        };
                         let has_local = |hit: &ap_stock::StockHit| {
                             let bare = ap_stock::types::bare_name(&hit.engine_type, &hit.name);
                             let kind = hit.kind();
@@ -518,10 +657,15 @@ impl Explorer {
                                 .any(|&id| ap_stock::types::kind_of_apex(doc.store.record(id).type_name()) == kind)
                         };
                         let merged = search::merge(state, has_local);
-                        rows.extend(merged.rows.iter().map(|hit| Row::Stock {
-                            hit: (*hit).clone(),
-                            matched: find_ci(&hit.name, &word),
-                        }));
+                        rows.extend(
+                            merged
+                                .rows
+                                .iter()
+                                .filter(|hit| {
+                                    facet.as_deref().is_none_or(|f| hit.kind().eq_ignore_ascii_case(f))
+                                })
+                                .map(|hit| Row::Stock { hit: (*hit).clone(), matched: find_ci(&hit.name, &word) }),
+                        );
                         self.stock.more = merged.more;
                         if merged.more {
                             note = merged.note;
@@ -535,7 +679,6 @@ impl Explorer {
         self.count_line = search::count_line(shown, total, asset_count).into();
         self.note = note.into();
         self.rows = rows;
-        let _ = TokenKind::Name;
         need
     }
 
@@ -562,6 +705,7 @@ impl Explorer {
         };
         let context = matches!(event, TreeEvent::Context { .. });
         match self.rows.get(index).cloned() {
+            Some(Row::Heading(_)) => None,
             Some(Row::Group { key, .. }) => {
                 if context {
                     return None;
@@ -574,6 +718,14 @@ impl Explorer {
             }
             Some(Row::Asset { id, .. }) => {
                 self.selected_group = None;
+                // The chevron of an asset with derived assets under it: fold or unfold them.
+                if matches!(event, TreeEvent::ToggleGroup { .. }) {
+                    if !self.folded.remove(&id) {
+                        self.folded.insert(id);
+                    }
+                    self.rebuild(cx);
+                    return None;
+                }
                 if context {
                     // A right-click on a row outside the selection selects it alone, as a Windows tree does.
                     if !self.selection.contains(&id) {
@@ -599,13 +751,15 @@ impl Explorer {
                 if range {
                     let from = self.anchor.and_then(|a| self.row_of(a)).unwrap_or(index);
                     let (lo, hi) = (from.min(index), from.max(index));
-                    self.selection = self.rows[lo..=hi]
-                        .iter()
-                        .filter_map(|r| match r {
-                            Row::Asset { id, .. } => Some(*id),
-                            Row::Group { .. } | Row::Stock { .. } => None,
-                        })
-                        .collect();
+                    let mut picked: Vec<RecordId> = Vec::new();
+                    for r in &self.rows[lo..=hi] {
+                        if let Row::Asset { id, .. } = r
+                            && !picked.contains(id)
+                        {
+                            picked.push(*id);
+                        }
+                    }
+                    self.selection = picked;
                     self.selected = Some(id);
                     cx.notify();
                     return None;
@@ -824,20 +978,39 @@ impl TreeSource for Explorer {
 
     fn row(&self, index: usize, cx: &App) -> Option<TreeRow> {
         match self.rows.get(index)? {
-            Row::Group { key, label, depth, count, tip, .. } => {
-                let mut group = TreeGroup::new(label.clone(), !self.is_open(key)).depth(*depth).count(*count);
+            Row::Heading(label) => Some(TreeRow::Group(TreeGroup::heading(label.clone()))),
+            Row::Group { label, depth, count, tip, suffix, pinned, open, members, .. } => {
+                let doc = self.document.as_ref()?.read(cx);
+                let (changed, problem) = group_marks(doc, members);
+                let mut group = TreeGroup::new(label.clone(), !*open)
+                    .depth(*depth)
+                    .count(*count)
+                    .pinned(*pinned)
+                    .changed(changed)
+                    .problem(problem);
                 if let Some(tip) = tip {
                     group = group.tooltip(tip.clone());
                 }
+                if let Some(s) = suffix {
+                    group = group.suffix(s.clone());
+                }
                 Some(TreeRow::Group(group))
             }
-            Row::Asset { id, depth, suffix, matched } => {
+            Row::Asset { id, depth, suffix, matched, kids, pinned_entry, slot } => {
                 let doc = self.document.as_ref()?.read(cx);
                 let rec = doc.store.record(*id);
-                let mut node = TreeNode::new(format!("r{}", id.index()), rec.name().to_string())
+                // The Pinned section lists an asset a second time: its key differs, so the two rows keep their own state.
+                let key = if *pinned_entry { format!("pin{}", id.index()) } else { format!("r{}", id.index()) };
+                let mut node = TreeNode::new(key, rec.name().to_string())
                     .depth(*depth)
                     .selected(self.selection.contains(id))
-                    .favourite(doc.nav.is_pinned(rec.name()));
+                    .favourite(doc.nav.is_pinned(rec.name()))
+                    .changed(rec.has_session_edits())
+                    .problem(doc.problems.contains(id))
+                    .chevron_gap(*slot);
+                if let Some(folded) = kids {
+                    node = node.chevron(*folded);
+                }
                 if self.stock.local_overrides_stock(rec.type_name(), rec.name()) {
                     node = node.tag("overrides stock");
                 }
@@ -878,7 +1051,7 @@ impl TreeSource for Explorer {
             Some(Row::Stock { hit, .. }) => self.stock_menu(hit, cx),
             Some(Row::Asset { id, .. }) => self.asset_menu(*id, cx),
             Some(Row::Group { .. }) => self.group_menu(index, cx),
-            None => Vec::new(),
+            Some(Row::Heading(_)) | None => Vec::new(),
         }
     }
 }

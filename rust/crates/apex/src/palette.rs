@@ -7,14 +7,19 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use ap_model::query::{self, Matcher, TopAssets};
 use ap_model::record::{GdtId, RecordId};
+use ap_model::store::ScanAsset;
 use titanium::prelude::*;
 
 use crate::commands::{self, Command, Scope};
 use crate::document::Document;
 use crate::editor::{AssetEditor, PropertyChoice};
+use crate::guard::GuardedSpawn as _;
+use crate::palette_scan::{self, Gate, Poll};
 use crate::workbench::Workbench;
 
 /// The most rows an asset or GDT list shows (AP-PAL-07).
@@ -22,6 +27,10 @@ const LIMIT: usize = 12;
 /// The most commands (AP-PAL-12) and properties (AP-PAL-13) a list shows.
 const COMMAND_LIMIT: usize = 60;
 const PROPERTY_LIMIT: usize = 40;
+/// The most deffile buttons of the open asset a `>` list adds after the commands (AP-CMD-50).
+const BUTTON_LIMIT: usize = 30;
+/// The glyph of a deffile button's row.
+const BUTTON_GLYPH: &str = "▸";
 
 /// The glyphs of a property row and a GDT row (AP-PAL-05; commands carry their own, assets their type's).
 const PROPERTY_GLYPH: &str = "≡";
@@ -74,6 +83,12 @@ pub struct Snapshot {
     /// The GDT the Explorer's selection sits in, and the open asset's.
     pub explorer_gdt: Option<GdtId>,
     pub active_gdt: Option<GdtId>,
+    /// The assets Back and Forward would go to, so their rows can say "Back to ar_base" (AP-EDT-07).
+    pub back: Option<String>,
+    pub forward: Option<String>,
+    /// The open asset's name and the deffile buttons it can run now: (group, button, title) (AP-CMD-50).
+    pub asset_name: String,
+    pub buttons: Vec<(usize, usize, String)>,
 }
 
 impl Snapshot {
@@ -96,7 +111,13 @@ impl Snapshot {
         let properties = editor.as_ref().map(|e| e.read(cx).property_choices()).unwrap_or_default();
         let active_gdt = active.zip(document).map(|(id, d)| d.store.record(id).gdt());
         let explorer_gdt = bench.explorer.read(cx).paste_target(cx);
+        let buttons = editor.as_ref().map(|e| e.read(cx).palette_buttons()).unwrap_or_default();
+        let asset_name = active.zip(document).map(|(id, d)| d.store.record(id).name().to_owned()).unwrap_or_default();
         Snapshot {
+            back: bench.history_target_name(Command::Back, cx),
+            forward: bench.history_target_name(Command::Forward, cx),
+            asset_name,
+            buttons,
             tabs: bench.tabs.mru().iter().copied().filter(|id| bench.tabs.open.iter().any(|t| t.id == *id)).collect(),
             active,
             available,
@@ -112,6 +133,8 @@ impl Snapshot {
 enum Pick {
     Asset(RecordId),
     Command(Command),
+    /// A deffile button of the open asset: its group and its place in it.
+    Button(usize, usize),
     Property(String),
     Gdt(GdtId),
 }
@@ -123,8 +146,19 @@ struct Narrow {
     count: usize,
 }
 
+/// The slow search (AP-PAL-10): which keystroke it answers, the waiting task, what finished, and the corpus the scan
+/// reads (copied once per state of the store).
+#[derive(Default)]
+struct Scan {
+    gate: Gate,
+    task: Option<Task<()>>,
+    ready: Option<Vec<PaletteItem>>,
+    corpus: Option<((u64, usize), Arc<Vec<Vec<ScanAsset>>>)>,
+}
+
 pub struct Palette {
     bench: WeakEntity<Workbench>,
+    me: WeakEntity<Palette>,
     document: Entity<Document>,
     snap: Snapshot,
     recent: bool,
@@ -133,6 +167,9 @@ pub struct Palette {
     rows: Vec<Pick>,
     hint: SharedString,
     narrow: Option<Narrow>,
+    scan: Scan,
+    /// An asset was opened from the palette: the keyboard goes to its editor, not back to the window (AP-PAL-11).
+    opened_editor: bool,
 }
 
 /// Opens the palette. Deferred a beat, so a command that opens it from inside the workbench's own update can still
@@ -153,8 +190,9 @@ pub fn open(kind: Kind, bench: &Entity<Workbench>, window: &mut Window, cx: &mut
             Kind::Properties => ("@", false, false, None),
             Kind::Gdt(pick) => ("", false, false, Some(pick)),
         };
-        let source = cx.new(|_| Palette {
+        let source = cx.new(|cx| Palette {
             bench: bench.downgrade(),
+            me: cx.weak_entity(),
             document,
             snap,
             recent,
@@ -163,6 +201,8 @@ pub fn open(kind: Kind, bench: &Entity<Workbench>, window: &mut Window, cx: &mut
             rows: Vec::new(),
             hint: SharedString::default(),
             narrow: None,
+            scan: Scan::default(),
+            opened_editor: false,
         });
         titanium::overlay::open_palette_with(source, initial, window, cx);
     });
@@ -183,9 +223,16 @@ impl Palette {
     }
 
     /// Open tabs, or recents; else the Explorer's query ranked like the search menu (AP-PAL-07, AP-PAL-08).
-    fn assets(&mut self, text: &str, cx: &App) -> Vec<PaletteItem> {
-        let doc = self.document.read(cx);
+    fn assets(&mut self, text: &str, cx: &mut App) -> Vec<PaletteItem> {
         let tokens = query::parse(text);
+        let slow = {
+            let doc = self.document.read(cx);
+            palette_scan::wants_async(&tokens, doc.root.is_some(), doc.store.len())
+        };
+        if slow {
+            return self.start_scan(tokens, cx);
+        }
+        let doc = self.document.read(cx);
         self.hint = if self.keeps_tab {
             NEW_TAB_HINT.into()
         } else if !text.is_empty() {
@@ -257,18 +304,120 @@ impl Palette {
         ranked.sort_by_key(|r| (r.0, r.1));
         let _ = cx;
         self.rows = ranked.iter().take(COMMAND_LIMIT).map(|r| Pick::Command(r.2.command)).collect();
-        ranked
+        let mut items: Vec<PaletteItem> = ranked
             .iter()
             .take(COMMAND_LIMIT)
             .map(|(_, _, info)| PaletteItem {
-                title: palette_title(info).into(),
+                title: self.command_title(info).into(),
                 shortcut: (info.scope == Scope::Window && !info.keys.is_empty())
                     .then(|| info.command.gesture_text().into()),
                 detail: command_detail(info, self.snap.checked.get(&info.command).copied()).into(),
                 glyph: Some(info.glyph.into()),
                 ..Default::default()
             })
-            .collect()
+            .collect();
+        // The open asset's deffile buttons ("Medal 4 → Add Item"), after the app's own commands (AP-CMD-50).
+        let mut buttons: Vec<(usize, usize, &(usize, usize, String))> = Vec::new();
+        for (order, b) in self.snap.buttons.iter().enumerate() {
+            if let Some(score) = text_score(&b.2, q) {
+                buttons.push((score, order, b));
+            }
+        }
+        buttons.sort_by_key(|b| (b.0, b.1));
+        buttons.truncate(BUTTON_LIMIT);
+        for (_, _, (g, k, title)) in buttons {
+            self.rows.push(Pick::Button(*g, *k));
+            items.push(PaletteItem {
+                title: title.clone().into(),
+                detail: format!("deffile button on {}", self.snap.asset_name).into(),
+                glyph: Some(BUTTON_GLYPH.into()),
+                ..Default::default()
+            });
+        }
+        items
+    }
+
+    /// The row's title: "Go: Back", or "Go: Back to ar_base" when there is somewhere to go (AP-EDT-07).
+    fn command_title(&self, info: &commands::Info) -> String {
+        let base = palette_title(info);
+        let target = match info.command {
+            Command::Back => self.snap.back.as_ref(),
+            Command::Forward => self.snap.forward.as_ref(),
+            _ => None,
+        };
+        target.map_or(base.clone(), |name| format!("{base} to {name}"))
+    }
+
+    // ── The slow search (AP-PAL-10) ──────────────────────────────────────────────────────────────────────────────
+
+    /// Waits for the typing to go quiet, then scans the corpus off the UI thread; the list stays empty (the footer says
+    /// "Searching") until the answer lands, if it is still the answer wanted.
+    fn start_scan(&mut self, tokens: Vec<query::QueryToken>, cx: &mut App) -> Vec<PaletteItem> {
+        self.hint = "Searching…".into();
+        self.rows.clear();
+        self.narrow = None;
+        let generation = self.scan.gate.keystroke(crate::clock::now().0);
+        let (gate, me) = (self.scan.gate.clone(), self.me.clone());
+        self.scan.task = Some(cx.spawn(async move |cx| {
+            // Quiet for 150 ms first; a newer keystroke makes this one stale.
+            loop {
+                match gate.poll(generation, crate::clock::now().0) {
+                    Poll::Stale => return,
+                    Poll::Run => break,
+                    Poll::Wait(ms) => cx.background_executor().timer(Duration::from_millis(ms)).await,
+                }
+            }
+            let work = me.update(cx, |p, cx| p.begin_scan(generation, tokens, cx)).ok().flatten();
+            let Some(work) = work else { return };
+            // None: a newer keystroke cancelled it between chunks, or it failed.
+            let Some(Some(ids)) = work.await else { return };
+            me.update(cx, |p, cx| p.finish_scan(generation, &ids, cx)).ok();
+        }));
+        Vec::new()
+    }
+
+    /// The copy of the corpus the scan reads, made again only when the store has changed.
+    fn corpus(&mut self, cx: &App) -> Arc<Vec<Vec<ScanAsset>>> {
+        let doc = self.document.read(cx);
+        let key = (doc.store.revision(), doc.problems.len());
+        if let Some((have, groups)) = &self.scan.corpus
+            && *have == key
+        {
+            return groups.clone();
+        }
+        let groups = Arc::new(doc.store.scan_snapshot(&doc.problems));
+        self.scan.corpus = Some((key, groups.clone()));
+        groups
+    }
+
+    /// The quiet time is over: starts the scan on a background thread (None when a keystroke got in first).
+    fn begin_scan(
+        &mut self,
+        generation: u64,
+        tokens: Vec<query::QueryToken>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<Option<Vec<RecordId>>>>> {
+        if !self.scan.gate.is_current(generation) {
+            return None;
+        }
+        let groups = self.corpus(cx);
+        let gate = self.scan.gate.clone();
+        Some(cx.guarded_spawn(move || {
+            let found = palette_scan::scan(&groups, &tokens, LIMIT, &|| !gate.is_current(generation))?;
+            Some(found.iter().map(|a| a.id).collect::<Vec<RecordId>>())
+        }))
+    }
+
+    /// The scan's answer, unless a newer keystroke overtook it: the list the palette shows now.
+    fn finish_scan(&mut self, generation: u64, ids: &[RecordId], cx: &mut Context<Self>) {
+        if !self.scan.gate.is_current(generation) {
+            return;
+        }
+        self.hint = ASSET_HINT.into();
+        self.rows = ids.iter().map(|&id| Pick::Asset(id)).collect();
+        let doc = self.document.read(cx);
+        self.scan.ready = Some(ids.iter().map(|&id| self.asset_item(doc, id)).collect());
+        cx.notify();
     }
 
     /// The open asset's properties, by label or key (AP-PAL-13).
@@ -355,6 +504,10 @@ impl Palette {
 
 impl PaletteSource for Palette {
     fn items(&mut self, text: &str, cx: &mut App) -> Vec<PaletteItem> {
+        // Any keystroke overtakes a scan in flight; only a slow query starts another.
+        self.scan.gate.cancel();
+        self.scan.task = None;
+        self.scan.ready = None;
         if let Some(pick) = self.picker.clone() {
             return self.gdts(text, &pick, cx);
         }
@@ -372,11 +525,30 @@ impl PaletteSource for Palette {
         match pick {
             Pick::Asset(id) => {
                 let (id, preview) = (*id, !self.keeps_tab);
-                self.bench.update(cx, |b, cx| b.open_asset(id, preview, window, cx)).ok();
+                // The keyboard goes to the opened editor's first field, not back to the window (AP-PAL-11).
+                self.opened_editor = true;
+                self.bench
+                    .update(cx, |b, cx| {
+                        b.open_asset(id, preview, window, cx);
+                        b.focus_editor(id, window, cx);
+                    })
+                    .ok();
             }
             Pick::Command(command) => {
                 let command = *command;
-                self.bench.update(cx, |b, cx| b.run(command, window, cx)).ok();
+                // Run from the palette, Next tab is one step: there is no held Ctrl to let go of (AP-CMD-34).
+                self.bench
+                    .update(cx, |b, cx| {
+                        b.run(command, window, cx);
+                        b.end_tab_walk(cx);
+                    })
+                    .ok();
+            }
+            Pick::Button(group, button) => {
+                let (group, button) = (*group, *button);
+                if let Some(editor) = self.snap.editor.as_ref().and_then(WeakEntity::upgrade) {
+                    editor.update(cx, |e, cx| e.press_button(group, button, window, cx));
+                }
             }
             Pick::Property(key) => {
                 let key = key.clone();
@@ -392,10 +564,16 @@ impl PaletteSource for Palette {
         }
     }
 
+    fn ready(&mut self, _: &str, _: &mut App) -> Option<Vec<PaletteItem>> {
+        self.scan.ready.take()
+    }
+
     fn closed(&mut self, window: &mut Window, cx: &mut App) {
+        self.scan.gate.cancel();
+        self.scan.task = None;
         // The palette ran its pick before it closed; the keys the window owns go back to it, unless the pick opened a
-        // dialog, which keeps the keyboard so Escape and Enter reach it (AP-WIN-08).
-        if !titanium::overlay::is_dialog_open(window, cx) {
+        // dialog, which keeps the keyboard so Escape and Enter reach it (AP-WIN-08), or an editor, which has it (AP-PAL-11).
+        if !self.opened_editor && !titanium::overlay::is_dialog_open(window, cx) {
             self.bench.update(cx, |b, cx| b.refocus(window, cx)).ok();
         }
     }
@@ -440,23 +618,7 @@ fn command_detail(info: &commands::Info, checked: Option<bool>) -> &'static str 
 
 /// Commands no part of the app runs yet; the palette leaves them out rather than list a row that does nothing.
 /// Whoever wires one removes it here.
-const NOT_WIRED: &[Command] = &[
-    Command::ShowAllTabs,
-    Command::MaximizePreview,
-    Command::PreviewWindow,
-    Command::ShowChangedAssets,
-    Command::ShowProblemAssets,
-    Command::ClearFilters,
-    Command::PlayPause,
-    Command::PreviousFrame,
-    Command::NextFrame,
-    Command::FirstFrame,
-    Command::LastFrame,
-    Command::FramePreview,
-    Command::Fire,
-    Command::AimDownSights,
-    Command::ResetRecoil,
-];
+const NOT_WIRED: &[Command] = &[];
 
 pub fn wired(command: Command) -> bool {
     !NOT_WIRED.contains(&command)

@@ -14,6 +14,9 @@ pub struct Document {
     pub store: AssetStore,
     /// Assets with a validation problem (AP-PROP); the Explorer's `is:problems` and its dots read it.
     pub problems: HashSet<RecordId>,
+    /// How many problems each of those assets has, and their sum: the status bar's "<n> problems" (AP-SHELL-09).
+    pub problem_counts: std::collections::HashMap<RecordId, usize>,
+    pub problem_total: usize,
     /// Each type's deffile, re-run per asset for what it shows, enables and offers (AP-EDT-12).
     pub runtime: Arc<GdfRuntime>,
     /// The Black Ops III folder file fields are relative to; `None` without an install.
@@ -26,6 +29,9 @@ pub struct Document {
     pub bodies: Option<Arc<ap_files::sources::DiskBodies>>,
     /// The installed schema extensions (AP-EXT): empty until the install has loaded, or when none are installed.
     pub extensions: Arc<ap_ext::Registry>,
+    /// A save is running (or about to): placements and class changes wait for it, and so do their undo and redo
+    /// (AP-BRW-43). Kept by `persist`.
+    pub save_running: bool,
     // ── Stock (stock/): what each opened shipped asset has read about itself, by its record ──
     pub stock_origins: std::collections::HashMap<RecordId, ap_stock::StockOrigin>,
 }
@@ -44,12 +50,15 @@ impl Document {
         Document {
             store,
             problems: HashSet::new(),
+            problem_counts: std::collections::HashMap::new(),
+            problem_total: 0,
             runtime: Arc::new(GdfRuntime::new(None)),
             root: None,
             shipped: Arc::default(),
             nav: crate::nav::Nav::default(),
             bodies: None,
             extensions: Arc::default(),
+            save_running: false,
             stock_origins: std::collections::HashMap::new(),
         }
     }
@@ -67,8 +76,17 @@ impl Document {
         RecordView { store: &self.store, id, problems: self.problems.contains(&id) }
     }
 
-    /// Records whether `id` has problems now (the editor counts them as it checks the asset).
-    pub fn set_problems(&mut self, id: RecordId, has: bool) -> bool {
-        if has { self.problems.insert(id) } else { self.problems.remove(&id) }
+    /// Records how many problems `id` has now; true when the count changed. Problems are counted when an asset is
+    /// opened and checked, never for the whole install up front (AP-BRW-27).
+    pub fn set_problem_count(&mut self, id: RecordId, count: usize) -> bool {
+        let before = if count == 0 { self.problem_counts.remove(&id) } else { self.problem_counts.insert(id, count) };
+        let before = before.unwrap_or(0);
+        self.problem_total = self.problem_total + count - before;
+        if count > 0 {
+            self.problems.insert(id);
+        } else {
+            self.problems.remove(&id);
+        }
+        before != count
     }
 }
