@@ -28,6 +28,7 @@ pub mod data;
 pub mod assets;
 pub mod camera;
 pub mod device;
+pub mod ispc;
 pub mod environment;
 pub mod renderer;
 pub mod timer;
