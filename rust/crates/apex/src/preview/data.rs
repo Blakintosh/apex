@@ -27,6 +27,85 @@ pub struct Ready {
 /// The data, or why the renderer can't be used.
 pub type Loaded = Result<Ready, String>;
 
+/// The frame-rate cap of every preview (AP-RND-04): a drag asks for a frame per move and the render thread draws at most
+/// this many a second.
+pub const MAX_FPS: f64 = 120.0;
+
+/// The chip on a preview the renderer couldn't draw (AP-PREV-43); the reason is its tooltip. 0.4.4 drew an OpenGL
+/// approximation under it; the port has none, so the chip stands over the message.
+pub const FALLBACK_CHIP: &str = "Approximate preview, without the game's shaders";
+
+/// What the preview says once a viewport's renderer has failed to set up or draw (AP-PREV-44).
+pub fn renderer_failed(reason: &str) -> String {
+    format!("the preview renderer failed: {reason}")
+}
+
+/// What it says when a model's GPU copy couldn't be made (AP-PREV-44).
+pub fn model_failed(reason: &str) -> String {
+    format!("model could not be created on the GPU: {reason}")
+}
+
+/// What the preview says when the render thread has no device at all.
+pub const UNAVAILABLE: &str = "3D preview unavailable";
+
+/// Whether a failure reason means Direct3D interop itself is unavailable, for the whole process (AP-PREV-44): the
+/// reason names interop, the compositor or the adapter.
+pub fn marks_interop_unavailable(reason: &str) -> bool {
+    let r = reason.to_ascii_lowercase();
+    ["interop", "compositor", "adapter"].iter().any(|k| r.contains(k))
+}
+
+static INTEROP_UNAVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records a viewport failure: a reason that marks interop unavailable makes every later preview in this process fall
+/// back without trying (AP-PREV-43). Returns whether it did.
+pub fn note_failure(reason: &str) -> bool {
+    note_into(&INTEROP_UNAVAILABLE, reason)
+}
+
+fn note_into(flag: &std::sync::atomic::AtomicBool, reason: &str) -> bool {
+    let marks = marks_interop_unavailable(reason);
+    if marks {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    marks
+}
+
+/// Whether some viewport found interop unavailable.
+pub fn interop_unavailable() -> bool {
+    INTEROP_UNAVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `loaded`, or the interop reason once some viewport found it unavailable.
+pub fn gate(loaded: Loaded) -> Loaded {
+    if interop_unavailable() { Err("D3D11 interop unavailable".to_owned()) } else { loaded }
+}
+
+/// What is wrong with a preview's viewport right now, if anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// A lost device is being replaced: "recovering: <reason>". Nothing failed.
+    Recovering(String),
+    /// The preview can't draw: what it says, and why (the tooltip).
+    Failed { message: String, reason: String },
+}
+
+/// What a poll of the viewport's state says (AP-RND-03, AP-PREV-44). A device loss is never reported as a model or
+/// renderer failure; a host without a device is unavailable; a stopped viewport and a model that couldn't be made
+/// say so in 0.4.4's words.
+pub fn problem(recovering: Option<&str>, host_error: Option<&str>, view_error: Option<&str>, model_error: Option<&str>) -> Option<Problem> {
+    if let Some(r) = recovering {
+        return Some(Problem::Recovering(r.to_owned()));
+    }
+    if let Some(e) = host_error {
+        return Some(Problem::Failed { message: UNAVAILABLE.to_owned(), reason: e.to_owned() });
+    }
+    if let Some(e) = view_error {
+        return Some(Problem::Failed { message: renderer_failed(e), reason: e.to_owned() });
+    }
+    model_error.map(|e| Problem::Failed { message: model_failed(e), reason: e.to_owned() })
+}
+
 /// `APEX_PREVIEW_RENDERER=warp` (or 0.4.4's `gl`): the port has no OpenGL approximation (AP-PREV-45); the switch draws
 /// with WARP, the software rasterizer, as a machine without a Direct3D 11 adapter does.
 pub fn force_warp() -> bool {
@@ -49,6 +128,9 @@ pub fn software_note(warp: bool, adapter: &str) -> Option<(&'static str, String)
 pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLightState, stock_root: Option<PathBuf>) -> Loaded {
     if let Some(e) = host_error {
         return Err(format!("D3D11 interop unavailable: {e}"));
+    }
+    if interop_unavailable() {
+        return Err("D3D11 interop unavailable".into());
     }
     let Some(root) = root else { return Err("BO3 install not available".into()) };
     if !InstallPaths::new(&root).is_available() {
@@ -129,5 +211,40 @@ mod tests {
         let (label, tip) = software_note(true, "Microsoft Basic Render Driver").expect("note");
         assert_eq!(label, "Software rendering");
         assert!(tip.contains("Microsoft Basic Render Driver"));
+    }
+
+    #[test]
+    fn ap_prev_44_a_reason_naming_interop_the_compositor_or_the_adapter_marks_interop_unavailable() {
+        assert!(marks_interop_unavailable("CreateSwapChainForComposition failed: compositor lost"));
+        assert!(marks_interop_unavailable("D3D11 interop unavailable: no device"));
+        assert!(marks_interop_unavailable("No suitable Adapter"));
+        assert!(!marks_interop_unavailable("model could not be created on the GPU: out of memory"));
+        assert_eq!(renderer_failed("boom"), "the preview renderer failed: boom");
+        assert_eq!(model_failed("out of memory"), "model could not be created on the GPU: out of memory");
+    }
+
+    #[test]
+    fn ap_prev_44_the_viewports_state_reads_as_one_problem_with_a_loss_first() {
+        // A loss is never reported as a failure, whatever else the stats say.
+        assert_eq!(problem(Some("recovering: removed"), Some("no device"), Some("x"), Some("y")), Some(Problem::Recovering("recovering: removed".into())));
+        let failed = |m: &str, r: &str| Some(Problem::Failed { message: m.into(), reason: r.into() });
+        assert_eq!(problem(None, Some("no adapter"), Some("x"), Some("y")), failed(UNAVAILABLE, "no adapter"));
+        assert_eq!(problem(None, None, Some("Present failed"), Some("y")), failed("the preview renderer failed: Present failed", "Present failed"));
+        assert_eq!(problem(None, None, None, Some("oom")), failed("model could not be created on the GPU: oom", "oom"));
+        assert_eq!(problem(None, None, None, None), None);
+    }
+
+    #[test]
+    fn ap_prev_43_the_fallback_chip_reads_as_the_c_sharp_and_interop_loss_is_process_wide() {
+        assert_eq!(FALLBACK_CHIP, "Approximate preview, without the game's shaders");
+        assert_eq!(MAX_FPS, 120.0);
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        assert!(!note_into(&flag, "model could not be created on the GPU: oom"));
+        assert!(!flag.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(note_into(&flag, "the compositor was lost"));
+        assert!(flag.load(std::sync::atomic::Ordering::Relaxed));
+        // The process-wide flag gates later loads (not set here: it would reach every other test in this binary).
+        assert!(!interop_unavailable());
+        assert_eq!(gate(Err("BO3 install not available".into())), Err("BO3 install not available".into()));
     }
 }

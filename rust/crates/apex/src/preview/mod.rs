@@ -46,7 +46,7 @@ use crate::document::Document;
 use crate::guard::GuardedSpawn as _;
 use crate::workbench::Workbench;
 
-pub use data::force_warp;
+pub use data::{MAX_FPS, force_warp};
 pub use dock::DockView;
 pub use pane::Pane;
 use data::Loaded;
@@ -497,7 +497,7 @@ impl Hub {
     pub(crate) fn with_data(&mut self, cx: &mut Context<Self>, then: impl FnOnce(&Loaded, &mut App) + 'static) {
         match &mut self.data {
             DataState::Done(d) => {
-                let d = d.clone();
+                let d = data::gate(d.clone());
                 cx.defer(move |cx| then(&d, cx));
             }
             DataState::Loading(waiters, _) => waiters.push(Box::new(then)),
@@ -714,6 +714,28 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Why a preview command can't act now, as a menu says it; `None` when it can (AP-CMD-05). Its key is let through
+/// when it can't, so a Space or an arrow with no preview to act on still reaches the control that has it.
+pub fn reason(command: Command, cx: &App) -> Option<&'static str> {
+    let hub = hub(cx);
+    let current = hub.as_ref().and_then(|h| h.read(cx).current.clone());
+    match command {
+        Command::PlayPause | Command::PreviousFrame | Command::NextFrame | Command::FirstFrame | Command::LastFrame => {
+            hub.as_ref().and_then(|h| h.read(cx).current_anim(cx)).is_none().then_some("Needs an anim preview")
+        }
+        Command::FramePreview => current.is_none().then_some("Needs a preview"),
+        // Fire and Reset need a simulation to act on; aiming down sights moves the pose without one.
+        Command::AimDownSights => {
+            (!current.is_some_and(|p| p.read(cx).kind == Kind::Weapon)).then_some("Needs a recoil preview")
+        }
+        Command::Fire | Command::ResetRecoil => {
+            (!current.is_some_and(|p| p.read(cx).recoil.as_ref().is_some_and(|r| r.can_fire)))
+                .then_some("Needs a recoil simulation")
+        }
+        _ => None,
+    }
 }
 
 /// The Preview layout is on: the Explorer and the Inspector are tucked away.
