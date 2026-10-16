@@ -56,6 +56,12 @@ pub trait PreviewPose {
 
     /// cb9 `siegeTime`: the clip's seconds.
     fn seconds(&self) -> f32;
+
+    /// Called once per frame drawn, before anything else is asked, with the frame's time: a playing pose advances here
+    /// (`crate::preview::playback`). True asks for another frame.
+    fn tick(&mut self, _now: std::time::Duration) -> bool {
+        false
+    }
 }
 
 /// `member` of a pose as [`LodBones`] for the model's selection.

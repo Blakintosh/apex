@@ -225,6 +225,8 @@ impl PreviewRenderer {
         // A pose bound to another model (the host swaps model and pose one after the other) isn't applied.
         let model_ptr = self.gpu_model.as_ref().map(|(p, _)| Arc::as_ptr(p));
         let pose_applies = self.pose.as_ref().is_some_and(|p| Some(Arc::as_ptr(p.model())) == model_ptr);
+        // A playing pose advances one step per frame drawn, and keeps frames coming while it plays.
+        let ticking = pose_applies && self.pose.as_mut().is_some_and(|p| p.tick(frame.time));
         let mut camera = self.camera;
         if let (Some(fov), true) = (self.first_person_fov, pose_applies)
             && let Some(tag) = self.pose.as_mut().and_then(|p| p.view_tag())
@@ -326,7 +328,7 @@ impl PreviewRenderer {
             None => (0, 0),
         };
         let animates = self.model.as_ref().is_some_and(|m| m.reads_scene_time()) || self.attached.values().any(|(m, _)| m.reads_scene_time());
-        frame.set_continuous(animates);
+        frame.set_continuous(animates || ticking);
         let (cpu, frames, adapter, sky_ready) = (started.elapsed().as_secs_f64() * 1000.0, self.frames, gpu.adapter_name().to_owned(), sky.is_some());
         self.with_stats(|s| {
             s.cpu_ms = cpu;

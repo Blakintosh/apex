@@ -1,0 +1,151 @@
+//! An anim preview's transport (C# `AnimPreviewViewModel`'s playback, AP-PREV-27 to -33): the frame the slider
+//! shows, play and pause, steps, the readout, and the notetrack timeline whose sounds play as the frame passes them.
+//! The clock itself runs on the render thread ([`ap_render::preview::playback`]); while playing, the pane reads it back
+//! a frame at a time for the slider and the sounds, and stops reading when it pauses (an idle anim costs nothing).
+
+use std::sync::Arc;
+
+use ap_audio::{NotetrackMarker, NotetrackTimeline, SeededChooser, SoundState};
+use ap_render::preview::playback::PlaybackClock;
+use titanium::prelude::*;
+
+use super::text;
+
+/// How often the readout follows the clock while playing.
+pub const LABEL_MS: u64 = 100;
+/// How often a playing anim's frame is read back (sounds and the slider).
+pub const POLL_MS: u64 = 16;
+
+/// A loaded clip's transport.
+pub struct Anim {
+    pub clock: Arc<PlaybackClock>,
+    /// N (frames as APE counts them) and the clip's rate.
+    pub frames: i32,
+    pub fps: f32,
+    pub duration: f32,
+    /// The slider's last frame (N − 1).
+    pub last_frame: i32,
+    /// Where the slider is: (N − 1)·t, whole except while playing.
+    pub frame: f64,
+    pub playing: bool,
+    pub has_view_tag: bool,
+    pub timeline: NotetrackTimeline,
+    /// The exported notetracks: a GDT notetrack edit rebuilds the markers from them.
+    pub export_notes: Vec<(String, i32)>,
+    pub label: SharedString,
+    pub label_at: u64,
+    pub poll: Option<Task<()>>,
+    /// Playback paused by a scrub, to resume when it ends.
+    pub resume_after_scrub: bool,
+    pub scrubbing: bool,
+    /// What the hands and gun boxes say when empty ("Drawing …").
+    pub drawn_hands: Option<String>,
+    pub drawn_gun: Option<String>,
+}
+
+impl Anim {
+    pub fn new(clock: Arc<PlaybackClock>, frames: i32, fps: f32, duration: f32, audio: Box<dyn ap_audio::NotetrackAudio>) -> Anim {
+        let mut a = Anim {
+            clock,
+            frames,
+            fps,
+            duration,
+            last_frame: (frames - 1).max(0),
+            frame: 0.0,
+            playing: false,
+            has_view_tag: false,
+            timeline: NotetrackTimeline::new(audio, Box::new(SeededChooser::new(0x5eed))),
+            export_notes: Vec::new(),
+            label: SharedString::default(),
+            label_at: 0,
+            poll: None,
+            resume_after_scrub: false,
+            scrubbing: false,
+            drawn_hands: None,
+            drawn_gun: None,
+        };
+        a.update_label();
+        a
+    }
+
+    /// The readout, "f / N  ·  t.tts / d.dds  ·  fps fps".
+    pub fn update_label(&mut self) {
+        self.label = text::transport(self.frame, self.frames, self.clock.time(), self.duration, self.fps).into();
+    }
+
+    /// The seconds a slider frame stands for: (frame / (N − 1)) · duration.
+    pub fn seconds_at(&self, frame: f64) -> f32 {
+        if self.last_frame <= 0 {
+            return 0.0;
+        }
+        ((frame / f64::from(self.last_frame)).clamp(0.0, 1.0) as f32) * self.duration
+    }
+
+    /// The slider frame of the clock's time: (N − 1)·t.
+    pub fn frame_of_clock(&self) -> f64 {
+        f64::from(self.clock.normalized()) * f64::from(self.last_frame)
+    }
+
+    /// The marks under the slider: each marker's place, sounds that play in the accent, silent sounds in caution.
+    pub fn marks(&self) -> Vec<SliderMark> {
+        let last = self.last_frame.max(1) as f32;
+        self.timeline
+            .markers()
+            .iter()
+            .map(|m: &NotetrackMarker| SliderMark {
+                at: m.frame as f32 / last,
+                intent: match m.sound_state {
+                    SoundState::Playable => Some(Intent::Accent),
+                    SoundState::UnknownAlias | SoundState::NoRawFile | SoundState::Undecodable => Some(Intent::Caution),
+                    SoundState::None | SoundState::Pending => None,
+                },
+            })
+            .collect()
+    }
+}
+
+/// The frame a step lands on: whole, wrapping at either end (AP-PREV-28). `None` while there is nothing to step.
+pub fn stepped(frame: f64, delta: i32, last_frame: i32) -> Option<f64> {
+    if last_frame <= 0 {
+        return None;
+    }
+    let n = i64::from(last_frame) + 1;
+    let next = (frame.round() as i64) + i64::from(delta);
+    Some((((next % n) + n) % n) as f64)
+}
+
+/// Home and End: the first or last frame (`None` while there is nothing to go to).
+pub fn gone_to(frame: i32, last_frame: i32) -> Option<f64> {
+    (last_frame > 0).then(|| f64::from(frame.clamp(0, last_frame)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_prev_28_steps_wrap_and_nothing_moves_without_frames() {
+        assert_eq!(stepped(0.0, -1, 9), Some(9.0));
+        assert_eq!(stepped(9.0, 1, 9), Some(0.0));
+        assert_eq!(stepped(4.4, 1, 9), Some(5.0));
+        assert_eq!(stepped(3.0, 1, 0), None);
+        assert_eq!(gone_to(i32::MAX, 9), Some(9.0));
+        assert_eq!(gone_to(0, 9), Some(0.0));
+        assert_eq!(gone_to(0, 0), None);
+    }
+
+    #[test]
+    fn ap_prev_29_the_slider_frame_is_n_minus_one_times_t() {
+        struct Silent;
+        impl ap_audio::NotetrackAudio for Silent {
+            fn play(&self, _: &std::path::Path, _: f32) {}
+            fn stop_all(&self) {}
+        }
+        let clock = PlaybackClock::new(2.0, true, false);
+        let a = Anim::new(clock.clone(), 61, 30.0, 2.0, Box::new(Silent));
+        clock.seek(1.0);
+        assert!((a.frame_of_clock() - 30.0).abs() < 1e-6);
+        assert!((a.seconds_at(60.0) - 2.0).abs() < 1e-6);
+        assert_eq!(a.label.as_ref(), " 0 / 61  ·  0.00s / 2.00s  ·  30 fps");
+    }
+}

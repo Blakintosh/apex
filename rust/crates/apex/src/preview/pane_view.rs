@@ -1,0 +1,282 @@
+//! How a preview draws (C# `PreviewPaneView.axaml`, AP-PREV-49): one layout on every 3D render, its chips and pills
+//! over the render so the pane spends no rows on them — lighting top left; first person, joints, Frame and the pop-out
+//! top right; Loading…, the caption and the stats bottom left; the warnings bottom right; the error centred — and for
+//! an anim, the transport under it.
+
+use ap_render_data::lighting::PreviewLightState;
+use titanium::prelude::*;
+use viewport::viewport;
+
+use super::pane::Pane;
+use super::subjects::Kind;
+use super::text;
+use crate::commands::{Command, act};
+
+fn light_name(s: PreviewLightState) -> &'static str {
+    match s {
+        PreviewLightState::Morning => "Morning",
+        PreviewLightState::Day => "Day",
+        PreviewLightState::Sunset => "Sunset",
+        PreviewLightState::Night => "Night",
+    }
+}
+
+impl Pane {
+    fn showing(&self) -> bool {
+        self.view.is_some() && (self.stats.is_some() || self.anim.is_some() || self.kind == Kind::Material && self.error.is_none() && !self.loading)
+    }
+
+    fn lighting_chip(&self) -> OverlayChip {
+        let current = self.shared.borrow().light;
+        let entries = PreviewLightState::ALL
+            .iter()
+            .map(|&s| {
+                let hub = self.hub.clone();
+                MenuEntry::item(light_name(s), move |_, cx| {
+                    hub.update(cx, |h, cx| h.set_light(s, cx)).ok();
+                })
+                .checked(s == current)
+            })
+            .collect();
+        OverlayChip::new("preview-lighting", light_name(current)).tooltip(text::LIGHTING_TIP).menu(entries)
+    }
+
+    fn frame_chip(&self, cx: &mut Context<Self>) -> OverlayChip {
+        let this = cx.entity();
+        OverlayChip::new("preview-frame", "Frame").tooltip(text::frame_tip()).on_click(move |_, _, cx| this.update(cx, |p, cx| p.frame(cx)))
+    }
+
+    fn fov_flyout(&self, cx: &mut Context<Self>) -> OverlayChip {
+        let this = cx.entity();
+        let disabled = !self.anim.as_ref().is_some_and(|a| a.has_view_tag);
+        OverlayChip::new("preview-fp-options", "First-person options")
+            .icon(Icon::ChevronDown)
+            .tooltip(text::FP_OPTIONS_TIP)
+            .disabled(disabled.then_some(text::NO_CAMERA_TAG_TIP))
+            .flyout(272., move |_, cx| {
+                let p = this.read(cx);
+                let session = p.shared.borrow().session.clone();
+                let looks = p.looks_through(cx);
+                let set_fov = {
+                    let this = this.clone();
+                    move |c: SliderChange, _: &mut Window, cx: &mut App| {
+                        let v = match c {
+                            SliderChange::Moved(v) | SliderChange::Released(v) => f64::from(v),
+                        };
+                        this.update(cx, |p, cx| {
+                            p.shared.borrow_mut().session.fov = v.round();
+                            p.push_camera(cx);
+                            cx.notify();
+                        });
+                    }
+                };
+                let mut panel = vstack()
+                    .gap(Space::S1)
+                    .child(
+                        hstack()
+                            .align(Align::Center)
+                            .child(text(Text::Body, "Field of view").fg(Fg::Muted).tooltip(text::FOV_TIP))
+                            .child(spacer())
+                            .child(text(Text::MonoSmall, format!("{:.0}", session.fov)).fg(Fg::Subtle)),
+                    )
+                    .child(
+                        hstack().child(
+                            Slider::new("preview-fov", "First-person field of view", 65., 120., 1., session.fov as f32).disabled(!looks).on_change(set_fov),
+                        ),
+                    );
+                if p.shows_viewmodel_choice(cx) {
+                    let (hands_note, hands_bad) = p.box_note(false, cx);
+                    let (gun_note, gun_bad) = p.box_note(true, cx);
+                    let note = |s: String, bad: bool| {
+                        let t = text(Text::Micro, s.clone()).fg(Fg::Subtle).truncate().tooltip(s);
+                        if bad { t.intent(Intent::Danger) } else { t }
+                    };
+                    panel = panel
+                        .child(text(Text::Body, "Hands").fg(Fg::Muted))
+                        .child(TextField::new(&p.hands).mono())
+                        .child(note(hands_note, hands_bad))
+                        .child(text(Text::Body, "Gun").fg(Fg::Muted))
+                        .child(TextField::new(&p.gun).mono())
+                        .child(note(gun_note, gun_bad));
+                }
+                panel.into_any_element()
+            })
+    }
+
+    fn view_chips(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut chips = Vec::new();
+        let showing = self.showing();
+        if self.kind == Kind::Anim && showing {
+            let this = cx.entity();
+            let has_tag = self.anim.as_ref().is_some_and(|a| a.has_view_tag);
+            let looks = self.looks_through(cx);
+            let session = self.shared.borrow().session.clone();
+            let toggle_fp = this.clone();
+            chips.push(
+                OverlayGroup::new("preview-fp")
+                    .tooltip(if has_tag { text::FIRST_PERSON_TIP } else { text::NO_CAMERA_TAG_TIP })
+                    .chip(
+                        OverlayChip::new("preview-fp-toggle", "First person")
+                            .toggled(looks)
+                            .disabled((!has_tag).then_some(text::NO_CAMERA_TAG_TIP))
+                            .on_click(move |_, _, cx| {
+                                toggle_fp.update(cx, |p, cx| {
+                                    let mut sh = p.shared.borrow_mut();
+                                    sh.session.first_person = !sh.session.first_person;
+                                    drop(sh);
+                                    p.push_camera(cx);
+                                    cx.notify();
+                                })
+                            }),
+                    )
+                    .chip(self.fov_flyout(cx))
+                    .into_any_element(),
+            );
+            let toggle_joints = this.clone();
+            chips.push(
+                OverlayChip::new("preview-joints", "Joints")
+                    .toggled(session.joints)
+                    .tooltip(text::JOINTS_TIP)
+                    .on_click(move |_, _, cx| {
+                        toggle_joints.update(cx, |p, cx| {
+                            let mut sh = p.shared.borrow_mut();
+                            sh.session.joints = !sh.session.joints;
+                            drop(sh);
+                            p.push_camera(cx);
+                            cx.notify();
+                        })
+                    })
+                    .into_any_element(),
+            );
+            if !looks {
+                chips.push(self.frame_chip(cx).into_any_element());
+            }
+        } else if showing {
+            chips.push(self.frame_chip(cx).into_any_element());
+        }
+        if self.compact {
+            let hub = self.hub.clone();
+            let label = Command::PreviewWindow.info().name;
+            chips.push(
+                OverlayChip::new("preview-popout-chip", label)
+                    .icon(Icon::PopOut)
+                    .tooltip(text::tip(Command::PreviewWindow))
+                    .on_click(move |_, window, cx| {
+                        hub.update(cx, |h, cx| h.toggle_floating(window, cx)).ok();
+                    })
+                    .into_any_element(),
+            );
+        }
+        chips
+    }
+
+    fn frame_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let showing = self.showing();
+        let mut frame = ViewportFrame::new("preview-render");
+        if showing && let Some(v) = &self.view {
+            let this = cx.entity();
+            frame = frame
+                .body(viewport(&v.handle).focus(&self.focus_view).on_input(move |e, _, cx| this.update(cx, |p, cx| p.input(e, cx))))
+                .top_left(self.lighting_chip());
+        }
+        for chip in self.view_chips(cx) {
+            frame = frame.top_right(chip);
+        }
+        if self.loading_shown && showing {
+            frame = frame.bottom_left(OverlayText::new(text::LOADING));
+        }
+        if showing && let Some(c) = &self.caption {
+            frame = frame.bottom_left(OverlayText::new(c.clone()).mono().lines(2).tooltip("preview-caption", c.clone()));
+        }
+        if showing && let Some(s) = &self.stats {
+            let tip = self.stats_tip.clone().unwrap_or_else(|| s.clone());
+            frame = frame.bottom_left(OverlayText::new(s.clone()).mono().tooltip("preview-stats", tip));
+        }
+        if showing && let Some(line) = &self.status_line {
+            frame = frame.bottom_right(OverlayText::new(line.clone()).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
+        } else if showing && !self.warnings.is_empty() {
+            frame = frame.bottom_right(OverlayText::new(text::warnings(self.warnings.len())).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
+        }
+        if self.loading_shown && !showing {
+            frame = frame.center(OverlayText::new(text::LOADING).fg(Fg::Muted));
+        } else if !self.loading_shown
+            && let Some(e) = &self.error
+        {
+            let mut t = OverlayText::new(e.clone()).lines(4);
+            if let Some(reason) = &self.fallback {
+                t = t.tooltip("preview-error", reason.clone());
+            }
+            frame = frame.center(t);
+        }
+        frame.into_any_element()
+    }
+
+    fn transport(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let a = self.anim.as_ref()?;
+        if !self.has_transport() {
+            return None;
+        }
+        let this = cx.entity();
+        let looping = self.shared.borrow().session.looping;
+        let (back, play, fwd, slide, lp) = (this.clone(), this.clone(), this.clone(), this.clone(), this);
+        let marks = SliderMarks::new("preview-notetracks", "Notetracks", a.marks());
+        let marks = if a.last_frame > 0 { marks.playhead((a.frame / f64::from(a.last_frame)) as f32) } else { marks };
+        Some(
+            vstack()
+                .gap(Space::S1)
+                .pad_x(Space::S1)
+                .child(
+                    hstack()
+                        .gap(Space::S1)
+                        .align(Align::Center)
+                        .child(IconButton::new("preview-step-back", Icon::StepBack, text::tip(Command::PreviousFrame)).on_click(move |_, _, cx| back.update(cx, |p, cx| p.step(-1, cx))))
+                        .child(
+                            IconButton::new("preview-play", if a.playing { Icon::Pause } else { Icon::Play }, "Play or pause animation")
+                                .on_click(move |_, _, cx| play.update(cx, |p, cx| p.toggle_play(cx))),
+                        )
+                        .child(IconButton::new("preview-step-forward", Icon::StepForward, text::tip(Command::NextFrame)).on_click(move |_, _, cx| fwd.update(cx, |p, cx| p.step(1, cx))))
+                        .child(
+                            vstack()
+                                .grow()
+                                .gap(Space::S0_5)
+                                .child(
+                                    hstack().child(Slider::new("preview-frame-slider", "Animation frame", 0., a.last_frame.max(0) as f32, 1., a.frame as f32).on_change(
+                                        move |c, _, cx| slide.update(cx, |p, cx| p.slider(c, cx)),
+                                    )),
+                                )
+                                .child(marks),
+                        )
+                        .child(Checkbox::new("preview-loop", "Loop", looping).on_toggle(move |on, _, cx| lp.update(cx, |p, cx| p.set_loop(on, cx)))),
+                )
+                .child(text(Text::MonoSmall, a.label.clone()).fg(Fg::Subtle).truncate().tooltip(text::LOOP_TIP))
+                .into_any_element(),
+        )
+    }
+}
+
+impl Render for Pane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let frame = self.frame_element(cx);
+        let transport = if self.kind == Kind::Anim { self.transport(cx) } else { None };
+        let summary = (self.kind == Kind::Material && !self.compact).then(|| self.summary.clone()).flatten();
+        let body = vstack()
+            .fill()
+            .gap(Space::S1)
+            .child(vstack().grow().child(frame))
+            .children(summary.map(|s| hstack().pad_x(Space::S1).child(text(Text::MonoSmall, s).fg(Fg::Subtle).truncate())))
+            .children(transport);
+        let this = cx.entity();
+        if self.kind == Kind::Anim {
+            let (a, b, c, d, e) = (this.clone(), this.clone(), this.clone(), this.clone(), this);
+            key_scope("AnimPreview", &self.focus_root)
+                .on_action(move |_: &act::PlayPause, _, cx| a.update(cx, |p, cx| p.toggle_play(cx)))
+                .on_action(move |_: &act::PreviousFrame, _, cx| b.update(cx, |p, cx| p.step(-1, cx)))
+                .on_action(move |_: &act::NextFrame, _, cx| c.update(cx, |p, cx| p.step(1, cx)))
+                .on_action(move |_: &act::FirstFrame, _, cx| d.update(cx, |p, cx| p.go_to(false, cx)))
+                .on_action(move |_: &act::LastFrame, _, cx| e.update(cx, |p, cx| p.go_to(true, cx)))
+                .child(body)
+        } else {
+            key_scope("Viewport", &self.focus_root).on_action(move |_: &act::FramePreview, _, cx| this.update(cx, |p, cx| p.frame(cx))).child(body)
+        }
+    }
+}

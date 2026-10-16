@@ -1,0 +1,929 @@
+//! One asset's preview (C# `PreviewPaneViewModel` and its content view models): it loads on a background task when
+//! made and again 150 ms after an edit it depends on settles (AP-PREV-04, -05), says "Loading…" only once a load has
+//! run 150 ms (AP-PREV-06), and drops a superseded load without a word (AP-PREV-07). The render is a viewport on the
+//! app's render thread; this entity holds its camera and, for an anim, its transport.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use ap_gdf::{PropertyFileKind, PropertyKind};
+use ap_model::record::RecordId;
+use ap_render::camera::OrbitCamera;
+use ap_render::environment::Environment;
+use ap_render::preview::compose::{CancelFlag, ViewmodelChoice};
+use ap_render::preview::load::{self, AnimReady, AnimRequest, Failure, ModelReady, Outcome};
+use ap_render::preview::playback::{AnimPose, PlaybackClock, PlaybackPose};
+use ap_render::renderer::{PreviewRenderer, SharedStats};
+use ap_render::assets::{ClipPose, RigPose};
+use ap_render_data::assets::math::Vec3;
+use titanium::actions::FocusHandle;
+use titanium::prelude::*;
+use viewport::{ViewportHandle, ViewportHost};
+
+use super::anim::{self, Anim};
+use super::data::{Loaded, snapshot};
+use super::subjects::Kind;
+use super::{Hub, text};
+use crate::document::Document;
+use crate::guard::GuardedSpawn as _;
+
+/// "Loading…" waits this long, so a quick load never flashes it.
+pub const LOADING_DELAY_MS: u64 = 150;
+/// Edits reload once they've settled this long.
+pub const SETTLE_MS: u64 = 150;
+
+/// What the camera was framed on: nothing yet, the bind bounds, or the first pose (which reframes once).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Framed {
+    Not,
+    Bounds,
+    Pose,
+}
+
+/// The render.
+pub(super) struct View {
+    pub handle: ViewportHandle<PreviewRenderer>,
+    pub stats: SharedStats,
+    pub env: Arc<Environment>,
+}
+
+pub struct Pane {
+    pub record: RecordId,
+    pub kind: Kind,
+    pub(super) name: SharedString,
+    pub(super) hub: WeakEntity<Hub>,
+    pub(super) shared: super::SharedState,
+    document: Entity<Document>,
+    /// Shown in the xanim editor: no transport rows, a pop-out chip (AP-PREV-58).
+    pub(super) compact: bool,
+    load: Option<Task<()>>,
+    cancel: Option<CancelFlag>,
+    pub(super) loading: bool,
+    pub(super) loading_shown: bool,
+    loading_timer: Option<Task<()>>,
+    pub(super) error: Option<String>,
+    /// Why the renderer couldn't draw it (the fallback chip's tooltip).
+    pub(super) fallback: Option<String>,
+    pub(super) view: Option<View>,
+    pub(super) camera: OrbitCamera,
+    framed: Framed,
+    frame_bounds: Option<(Vec3, Vec3)>,
+    pub(super) stats: Option<SharedString>,
+    pub(super) stats_tip: Option<SharedString>,
+    pub(super) caption: Option<SharedString>,
+    pub(super) summary: Option<SharedString>,
+    pub(super) warnings: Vec<String>,
+    /// `APEX_PREVIEW_STATS_LOG`: the full status line in the warnings' place (AP-PREV-46).
+    pub(super) status_line: Option<String>,
+    stats_poll: Option<Task<()>>,
+    pub(super) anim: Option<Anim>,
+    deps: Vec<(String, String)>,
+    notes: Vec<(String, String)>,
+    refresh: Option<Task<()>>,
+    pub(super) focus_root: FocusHandle,
+    pub(super) focus_view: FocusHandle,
+    pub(super) hands: Entity<TextInput>,
+    pub(super) gun: Entity<TextInput>,
+    /// The hands and gun the current composition was built with: a commit that changes neither reloads nothing.
+    applied: (Option<String>, Option<String>),
+    _subs: Vec<Subscription>,
+}
+
+/// Whether `key` is one a preview of `kind` depends on (AP-PREV-05); notetrack keys are apart (AP-PREV-04).
+fn depends(kind: Kind, schema: Option<&ap_gdf::AssetSchema>, key: &str) -> bool {
+    let file_kind = schema.and_then(|s| s.properties.iter().find(|p| p.key.eq_ignore_ascii_case(key))).map(|p| (p.file_kind, p.kind));
+    let k = key.to_ascii_lowercase();
+    match kind {
+        // Any material field can change ToolsGfx's evaluation.
+        Kind::Material => true,
+        Kind::Model => {
+            k == "filename"
+                || k == "skinoverride"
+                || k.ends_with("lod")
+                || k.starts_with("autogen")
+                || k.ends_with("priority")
+                || k == "customautogenparams"
+                || key.ends_with("File")
+                || matches!(file_kind, Some((PropertyFileKind::Model, _)))
+        }
+        Kind::Anim => {
+            ["filename", "previewmodel", "model", "type", "looping", "usebones", "node", "previewattachmodel", "previewalignparenttag"].contains(&k.as_str())
+                || matches!(file_kind, Some((PropertyFileKind::Anim | PropertyFileKind::Model, _)))
+        }
+    }
+}
+
+/// The first filled property of `file_kind` (inherited), else `filename`.
+fn file_value(store: &ap_model::store::AssetStore, id: RecordId, file_kind: PropertyFileKind) -> String {
+    let rec = store.record(id);
+    let value = |key: &str| store.value(id, key).map(str::to_owned).or_else(|| store.inherited_value(id, key).map(str::to_owned)).unwrap_or_default();
+    if let Some(schema) = store.schema(rec.type_name()) {
+        for p in schema.properties.iter().filter(|p| p.file_kind == file_kind) {
+            let v = value(&p.key);
+            if !v.trim().is_empty() {
+                return v;
+            }
+        }
+    }
+    value("filename")
+}
+
+/// The image slots a material fills (AP-PREV-14).
+fn filled_slots(store: &ap_model::store::AssetStore, id: RecordId) -> usize {
+    let rec = store.record(id);
+    let Some(schema) = store.schema(rec.type_name()) else { return 0 };
+    schema
+        .properties
+        .iter()
+        .filter(|p| p.kind == PropertyKind::AssetRef && p.ref_type.eq_ignore_ascii_case("image"))
+        .filter(|p| store.value(id, &p.key).or_else(|| store.inherited_value(id, &p.key)).is_some_and(|v| !v.trim().is_empty()))
+        .count()
+}
+
+enum Request {
+    Model { name: String, file: String },
+    Material { name: String },
+    Anim { name: String, fields: HashMap<String, String>, file: String, choice: ViewmodelChoice, parity: bool },
+}
+
+/// What a background load hands back.
+enum Done {
+    Model(Outcome<ModelReady>),
+    Anim(Box<Outcome<AnimReady>>),
+}
+
+/// A preview's dependency values, and its notetrack values.
+type Snapshots = (Vec<(String, String)>, Vec<(String, String)>);
+
+impl Pane {
+    pub fn new(hub: WeakEntity<Hub>, shared: super::SharedState, document: Entity<Document>, record: RecordId, kind: Kind, window: &mut Window, cx: &mut Context<Self>) -> Pane {
+        let name: SharedString = document.read(cx).store.record(record).name().to_owned().into();
+        let hands = cx.new(|cx| text_input("Viewhands xmodel", window, cx));
+        let gun = cx.new(|cx| text_input("Gun xmodel", window, cx));
+        let session = shared.borrow().session.clone();
+        hands.update(cx, |i, cx| i.set_value(session.scripted_hands.clone().unwrap_or_default(), window, cx));
+        gun.update(cx, |i, cx| i.set_value(session.scripted_gun.clone().unwrap_or_default(), window, cx));
+        let commit = |this: &mut Pane, _: &Entity<TextInput>, e: &TextInputEvent, _: &mut Window, cx: &mut Context<Pane>| {
+            if matches!(e, TextInputEvent::PressEnter { .. } | TextInputEvent::Blur) {
+                this.apply_viewmodel(cx);
+            }
+        };
+        let subs = vec![
+            cx.observe(&document, |this: &mut Pane, _, cx| this.document_changed(cx)),
+            cx.subscribe_in(&hands, window, commit),
+            cx.subscribe_in(&gun, window, commit),
+        ];
+        let mut pane = Pane {
+            record,
+            kind,
+            name,
+            hub,
+            shared,
+            document,
+            compact: false,
+            load: None,
+            cancel: None,
+            loading: false,
+            loading_shown: false,
+            loading_timer: None,
+            error: None,
+            fallback: None,
+            view: None,
+            camera: OrbitCamera::default(),
+            framed: Framed::Not,
+            frame_bounds: None,
+            stats: None,
+            stats_tip: None,
+            caption: None,
+            summary: None,
+            warnings: Vec::new(),
+            status_line: None,
+            stats_poll: None,
+            anim: None,
+            deps: Vec::new(),
+            notes: Vec::new(),
+            refresh: None,
+            focus_root: cx.focus_handle(),
+            focus_view: cx.focus_handle(),
+            hands,
+            gun,
+            applied: (None, None),
+            _subs: subs,
+        };
+        (pane.deps, pane.notes) = pane.snapshots(cx);
+        // The first load starts once the hub that made this pane is done (it reaches back into the hub).
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |p, cx| p.reload(cx)).ok();
+        })
+        .detach(); // detach: one step, ends at once
+        pane
+    }
+
+    fn snapshots(&self, cx: &App) -> Snapshots {
+        let doc = self.document.read(cx);
+        let store = &doc.store;
+        if !store.record(self.record).is_live() {
+            return (Vec::new(), Vec::new());
+        }
+        let schema = store.schema(store.record(self.record).type_name()).cloned();
+        let kind = self.kind;
+        let deps = snapshot(store, self.record, |k| !ap_audio::notes::is_notetrack_key(k) && depends(kind, schema.as_deref(), k));
+        let notes = if kind == Kind::Anim { snapshot(store, self.record, ap_audio::notes::is_notetrack_key) } else { Vec::new() };
+        (deps, notes)
+    }
+
+    /// The store changed: a dependency edit reloads once edits settle; a notetrack edit only rebuilds the markers.
+    fn document_changed(&mut self, cx: &mut Context<Self>) {
+        let (deps, notes) = self.snapshots(cx);
+        if notes != self.notes {
+            self.notes = notes;
+            self.reload_markers(cx);
+        }
+        if deps != self.deps {
+            self.deps = deps;
+            self.schedule_reload(cx);
+        }
+    }
+
+    /// Reloads 150 ms after the last change (latest wins).
+    pub fn schedule_reload(&mut self, cx: &mut Context<Self>) {
+        self.refresh = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(SETTLE_MS)).await;
+            this.update(cx, |p, cx| p.reload(cx)).ok();
+        }));
+    }
+
+    fn hub_session(&self, cx: &App) -> super::Session {
+        let _ = cx;
+        self.shared.borrow().session.clone()
+    }
+
+    /// What the hands and gun boxes ask for: a name that isn't an xmodel counts as empty (AP-PREV-24).
+    fn choice(&self, cx: &App) -> ViewmodelChoice {
+        let store = &self.document.read(cx).store;
+        let read = |e: &Entity<TextInput>| {
+            let v = e.read(cx).value().trim().to_owned();
+            (!v.is_empty()).then_some(v)
+        };
+        let hands = read(&self.hands).filter(|h| store.find_typed("xmodel", h).is_some());
+        let gun = read(&self.gun).filter(|g| g.eq_ignore_ascii_case("none") || store.find_typed("xmodel", g).is_some());
+        ViewmodelChoice { hands, gun, last_hands: self.hub_session(cx).hands }
+    }
+
+    /// A box committed: remember the hands for the session, and recompose only when what it would draw changed.
+    fn apply_viewmodel(&mut self, cx: &mut Context<Self>) {
+        let choice = self.choice(cx);
+        if let Some(h) = choice.hands.clone() {
+            self.shared.borrow_mut().session.hands = Some(h);
+        }
+        cx.notify();
+        if (choice.hands.clone(), choice.gun.clone()) != self.applied {
+            self.reload(cx);
+        }
+    }
+
+    /// The note under a box: the typed name's problem, or what an empty box draws.
+    pub(super) fn box_note(&self, gun: bool, cx: &App) -> (String, bool) {
+        let (input, drawn, empty) = if gun {
+            (&self.gun, self.anim.as_ref().and_then(|a| a.drawn_gun.clone()), "Empty finds the gun: previewAttachModel, or the weapon's gunModel")
+        } else {
+            (&self.hands, self.anim.as_ref().and_then(|a| a.drawn_hands.clone()), "Empty finds the hands: the weapon's handModel, or its sibling anims'")
+        };
+        let value = input.read(cx).value().trim().to_owned();
+        if value.is_empty() {
+            return (drawn.unwrap_or_else(|| empty.to_owned()), false);
+        }
+        let store = &self.document.read(cx).store;
+        if (gun && value.eq_ignore_ascii_case("none")) || store.find_typed("xmodel", &value).is_some() {
+            return (String::new(), false);
+        }
+        (format!("{value} isn't an xmodel in the loaded GDTs"), true)
+    }
+
+    /// The hands and gun boxes show only for an anim without a usable `previewModel` (and not in parity mode).
+    pub(super) fn shows_viewmodel_choice(&self, cx: &App) -> bool {
+        if parity() {
+            return false;
+        }
+        let store = &self.document.read(cx).store;
+        let pm = store.value(self.record, "previewModel").unwrap_or_default().trim().to_owned();
+        pm.is_empty() || store.find_typed("xmodel", &pm).is_none()
+    }
+
+    fn request(&self, cx: &App) -> std::result::Result<Request, String> {
+        let doc = self.document.read(cx);
+        let store = &doc.store;
+        let name = self.name.to_string();
+        match self.kind {
+            Kind::Model => {
+                let file = file_value(store, self.record, PropertyFileKind::Model);
+                if file.trim().is_empty() {
+                    return Err("No model filename set.".into());
+                }
+                Ok(Request::Model { name, file })
+            }
+            Kind::Material => {
+                if filled_slots(store, self.record) == 0 {
+                    return Err("No texture slots are set on this material.".into());
+                }
+                if doc.root.is_none() {
+                    return Err("Material previews need the BO3 install.".into());
+                }
+                Ok(Request::Material { name })
+            }
+            Kind::Anim => {
+                let fields = store.effective_values(self.record).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
+                let file = file_value(store, self.record, PropertyFileKind::Anim);
+                Ok(Request::Anim { name, fields, file, choice: self.choice(cx), parity: parity() })
+            }
+        }
+    }
+
+    /// Starts a load; the one before it is dropped.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = self.cancel.take() {
+            c.store(true, Ordering::Relaxed);
+        }
+        self.load = None;
+        self.set_playing(false, cx);
+        if self.kind == Kind::Material {
+            let doc = self.document.read(cx);
+            let store = &doc.store;
+            let v = |k: &str| store.value(self.record, k).or_else(|| store.inherited_value(self.record, k)).unwrap_or_default().to_owned();
+            let s = text::material_summary(&v("materialType"), &v("surfaceType"));
+            self.summary = (!s.is_empty()).then(|| s.into());
+        }
+        let request = match self.request(cx) {
+            Ok(r) => r,
+            Err(e) => {
+                self.end_loading();
+                self.clear_render();
+                self.error = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        if let Request::Anim { choice, .. } = &request {
+            self.applied = (choice.hands.clone(), choice.gun.clone());
+        }
+        let cancel: CancelFlag = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
+        self.begin_loading(cx);
+        let Some(hub) = self.hub.upgrade() else { return };
+        hub.update(cx, |h, cx| h.sync_overlay(cx));
+        let this = cx.entity().downgrade();
+        hub.update(cx, |h, cx| {
+            h.with_data(cx, move |data, cx| {
+                this.update(cx, |p, cx| p.run_load(data, request, cancel, cx)).ok();
+            });
+        });
+    }
+
+    fn run_load(&mut self, data: &Loaded, request: Request, cancel: CancelFlag, cx: &mut Context<Self>) {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let ready = match data {
+            Ok(r) => r.clone(),
+            Err(reason) => {
+                self.fail(Failure { error: reason.clone(), reason: Some(reason.clone()) }, cx);
+                return;
+            }
+        };
+        let pd = ready.pd.clone();
+        let flag = cancel.clone();
+        let work = cx.guarded_spawn(move || match request {
+            Request::Model { name, file } => Done::Model(load::load_model(&pd, &name, &file)),
+            Request::Material { name } => Done::Model(load::load_material(&pd, &name)),
+            Request::Anim { name, fields, file, choice, parity } => {
+                Done::Anim(Box::new(load::load_anim(&pd, &AnimRequest { name: &name, fields: &fields, anim_file: &file, choice: &choice, parity }, &flag)))
+            }
+        });
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |p, cx| {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                match result {
+                    None => p.fail(Failure { error: text::FAILED.into(), reason: None }, cx),
+                    Some(Done::Model(o)) => p.apply_model(o, &ready.env, cx),
+                    Some(Done::Anim(o)) => p.apply_anim(*o, &ready.env, cx),
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn begin_loading(&mut self, cx: &mut Context<Self>) {
+        self.loading = true;
+        self.loading_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(LOADING_DELAY_MS)).await;
+            this.update(cx, |p, cx| {
+                if p.loading {
+                    p.loading_shown = true;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn end_loading(&mut self) {
+        self.loading = false;
+        self.loading_shown = false;
+        self.loading_timer = None;
+    }
+
+    fn fail(&mut self, failure: Failure, cx: &mut Context<Self>) {
+        self.end_loading();
+        self.clear_render();
+        // The C# drew an OpenGL approximation here; the port has none, so the reason goes in the message's tooltip.
+        self.fallback = failure.reason.filter(|r| *r != failure.error);
+        self.error = Some(failure.error);
+        cx.notify();
+    }
+
+    /// Drops what's drawn (the viewport stays, empty, so a reload keeps its camera).
+    fn clear_render(&mut self) {
+        if let Some(v) = &self.view {
+            v.handle.update(|r| {
+                r.model = None;
+                r.pose = None;
+            });
+        }
+        self.stats = None;
+        self.stats_tip = None;
+        self.caption = None;
+        self.warnings.clear();
+        if let Some(a) = &mut self.anim {
+            a.timeline.clear();
+            a.poll = None;
+        }
+        self.anim = None;
+    }
+
+    /// The viewport, made the first time something is drawn.
+    fn ensure_view(&mut self, env: &Arc<Environment>, cx: &mut Context<Self>) -> Option<ViewportHandle<PreviewRenderer>> {
+        if let Some(v) = &self.view
+            && Arc::ptr_eq(&v.env, env)
+        {
+            return Some(v.handle.clone());
+        }
+        let host = ViewportHost::global(cx)?;
+        let stats = SharedStats::default();
+        let (env2, stats2) = (env.clone(), stats.clone());
+        let handle = host.add(move || {
+            let mut r = PreviewRenderer::new(env2);
+            r.stats = stats2;
+            r
+        });
+        let waker = handle.redraw_waker();
+        handle.update(move |r| r.waker = Some(waker));
+        self.view = Some(View { handle: handle.clone(), stats, env: env.clone() });
+        if ap_render::preview::stats_log::path().is_some() {
+            // Throttled to one update per 250 ms.
+            self.stats_poll = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(250)).await;
+                    if this.update(cx, |p, cx| p.poll_stats(cx)).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        Some(handle)
+    }
+
+    fn poll_stats(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = &self.view else { return };
+        let stats = v.stats.lock().map(|s| s.clone()).unwrap_or_default();
+        let light = self.shared.borrow().light;
+        let line = ap_render::preview::stats_log::line(&stats, &format!("{light:?}"), self.warnings.len());
+        if self.status_line.as_deref() != Some(line.as_str()) {
+            if stats.width > 0 && !stats.gpu_ms.is_nan() {
+                ap_render::preview::stats_log::append(&format!("{} | {line}", self.name));
+            }
+            self.status_line = Some(line);
+            cx.notify();
+        }
+    }
+
+    fn frame_on(&mut self, bounds: (Vec3, Vec3)) {
+        let (min, max) = bounds;
+        self.frame_bounds = Some(bounds);
+        self.camera = OrbitCamera::framed([min.x, min.y, min.z], [max.x, max.y, max.z]);
+    }
+
+    /// Back to APE's framing (Frame, F, double-click). Resets the sun.
+    pub fn frame(&mut self, cx: &mut Context<Self>) {
+        if let Some(b) = self.frame_bounds {
+            self.frame_on(b);
+            self.push_camera(cx);
+        }
+    }
+
+    fn apply_model(&mut self, outcome: Outcome<ModelReady>, env: &Arc<Environment>, cx: &mut Context<Self>) {
+        let ready = match outcome {
+            Outcome::Cancelled => return,
+            Outcome::Failed(f) => return self.fail(f, cx),
+            Outcome::Ready(r) => r,
+        };
+        self.end_loading();
+        self.error = None;
+        self.fallback = None;
+        let Some(handle) = self.ensure_view(env, cx) else {
+            self.error = Some("3D preview unavailable".into());
+            cx.notify();
+            return;
+        };
+        let m = ready.prepared.model.clone();
+        self.warnings = m.warnings.clone();
+        if self.kind == Kind::Model {
+            let lods: Vec<usize> = (0..m.lods.len()).map(|i| m.triangle_count(i)).collect();
+            let notes: Vec<String> = ready.prepared.conversion_note.clone().into_iter().collect();
+            let bones = m.lods.first().map_or(0, |l| l.bones.len());
+            let stats = text::model_stats(&text::ModelStats {
+                lod_triangles: &lods,
+                bones,
+                materials: m.materials.len(),
+                missing: m.broken_material_count(),
+                notes: &notes,
+            });
+            self.stats = Some(stats.into());
+        }
+        let model = m.clone();
+        handle.update(move |r| {
+            r.model = Some(model);
+            r.pose = None;
+        });
+        if self.framed == Framed::Not {
+            let (min, max) = m.bounds();
+            self.frame_on((min, max));
+            self.framed = Framed::Bounds;
+        }
+        self.push_camera(cx);
+        cx.notify();
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn apply_anim(&mut self, outcome: Outcome<AnimReady>, env: &Arc<Environment>, cx: &mut Context<Self>) {
+        let ready = match outcome {
+            Outcome::Cancelled => return,
+            Outcome::Failed(f) => return self.fail(f, cx),
+            Outcome::Ready(r) => r,
+        };
+        self.end_loading();
+        self.fallback = None;
+        let Some(handle) = self.ensure_view(env, cx) else {
+            self.error = Some("3D preview unavailable".into());
+            cx.notify();
+            return;
+        };
+        let session = self.hub_session(cx);
+        let clock = PlaybackClock::new(ready.duration, session.looping, session.joints);
+        let model = ready.primary.model.clone();
+        self.warnings = model.warnings.clone();
+        for a in &ready.attached {
+            self.warnings.extend(a.warnings.iter().cloned());
+        }
+        let (pose_model, attached, rig, clip, pose_clock) = (model.clone(), ready.attached.clone(), ready.rig, ready.clip.clone(), clock.clone());
+        handle.update(move |r| {
+            let pose = match rig {
+                Some(rig) => AnimPose::Rig(RigPose::new(pose_model.clone(), attached, rig, clip)),
+                None => AnimPose::Clip(ClipPose::new(pose_model.clone(), clip)),
+            };
+            r.model = Some(pose_model);
+            r.pose = Some(Box::new(PlaybackPose::new(pose, pose_clock)));
+        });
+        // A new asset frames; the first pose reframes once; a reload of the same asset keeps the camera.
+        match (self.framed, ready.framing) {
+            (Framed::Not | Framed::Bounds, Some(b)) => {
+                self.frame_on(b);
+                self.framed = Framed::Pose;
+            }
+            (Framed::Not, None) => {
+                self.frame_on(model.bounds());
+                self.framed = Framed::Bounds;
+            }
+            _ => {}
+        }
+        let audio = self.hub.upgrade().map(|h| h.update(cx, |h, _| h.sound_handle()));
+        let audio: Box<dyn ap_audio::NotetrackAudio> = match audio {
+            Some(a) => Box::new(a),
+            None => Box::new(super::Silent),
+        };
+        let mut a = Anim::new(clock.clone(), ready.frames, ready.fps, ready.duration, audio);
+        a.has_view_tag = ready.has_view_tag;
+        a.export_notes = ready.notetracks.clone();
+        a.drawn_hands = ready.drawn_hands.clone();
+        a.drawn_gun = ready.drawn_gun.clone();
+        if let Some(old) = self.anim.take() {
+            old.timeline.silence();
+        }
+        self.anim = Some(a);
+        self.reload_markers(cx);
+        self.error = (!ready.animated).then(|| text::NO_SKELETON.to_owned());
+        self.stats = Some(ready.stats.clone().into());
+        self.stats_tip = Some(ready.stats_tip.clone().into());
+        self.caption = ready.caption.clone().map(Into::into);
+        if let Some(t) = scripted_start() {
+            let seconds = t * ready.duration;
+            clock.seek(seconds);
+            if let Some(a) = &mut self.anim {
+                a.frame = f64::from(t) * f64::from(a.last_frame);
+                a.update_label();
+            }
+        }
+        self.push_camera(cx);
+        if std::env::var("APEX_PREVIEW_ANIM_PLAY").is_ok_and(|v| v == "1") {
+            self.set_playing(true, cx);
+        }
+        cx.notify();
+    }
+
+    /// The timeline's markers from the exported notetracks and the GDT's actions; sound aliases resolve off the UI
+    /// thread.
+    fn reload_markers(&mut self, cx: &mut Context<Self>) {
+        let doc = self.document.read(cx);
+        let fields: HashMap<String, String> = doc.store.effective_values(self.record).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
+        let root = doc.root.clone();
+        let Some(a) = &mut self.anim else { return };
+        let mut markers = ap_audio::notes::export_markers(&a.export_notes, a.last_frame);
+        markers.extend(ap_audio::notes::read_gdt_notes(&fields, &a.export_notes, a.last_frame));
+        let has_aliases = root.is_some();
+        let generation = a.timeline.load(markers, a.last_frame, has_aliases, a.frame);
+        let pending = a.timeline.pending_aliases();
+        let (Some(root), false) = (root, pending.is_empty()) else { return };
+        let index = self.hub.upgrade().map(|h| h.update(cx, |h, _| h.aliases(&root)));
+        let Some(index) = index else { return };
+        let work = cx.guarded_spawn(move || {
+            pending.into_iter().map(|alias| (alias.to_lowercase(), index.resolve(&alias))).collect::<HashMap<_, _>>()
+        });
+        cx.spawn(async move |this, cx| {
+            if let Some(found) = work.await {
+                this.update(cx, |p, cx| {
+                    if let Some(a) = &mut p.anim
+                        && a.timeline.apply_resolutions(generation, &found)
+                    {
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach(); // detach: a lookup for a clip since replaced is dropped by its generation
+    }
+
+    /// Looking through the rig's camera: first person on and the rig has a tag.
+    pub(super) fn looks_through(&self, cx: &App) -> bool {
+        self.kind == Kind::Anim && self.hub_session(cx).first_person && self.anim.as_ref().is_some_and(|a| a.has_view_tag)
+    }
+
+    /// Sends the camera, the lighting and the first-person FOV to the render thread.
+    pub fn push_camera(&self, cx: &App) {
+        let Some(v) = &self.view else { return };
+        let session = self.hub_session(cx);
+        let light = self.shared.borrow().light;
+        let fov = self.looks_through(cx).then(|| ap_render::camera::preview_fov(session.fov));
+        let (camera, sun_pitch, sun_yaw) = (self.camera.camera(), self.camera.sun_pitch, self.camera.sun_yaw);
+        let joints = session.joints;
+        if let Some(a) = &self.anim {
+            a.clock.set_show_joints(joints);
+            a.clock.set_looping(session.looping);
+        }
+        v.handle.update(move |r| {
+            r.camera = camera;
+            r.sun_pitch = sun_pitch;
+            r.sun_yaw = sun_yaw;
+            r.light_state = light;
+            r.first_person_fov = fov;
+        });
+    }
+
+    /// A new lighting state brings its own sun.
+    pub fn light_changed(&mut self, cx: &mut Context<Self>) {
+        self.camera.sun_pitch = None;
+        self.camera.sun_yaw = None;
+        self.push_camera(cx);
+        cx.notify();
+    }
+
+    /// Pointer, wheel and keys over the render.
+    pub(super) fn input(&mut self, e: &viewport::ViewportInput, cx: &mut Context<Self>) {
+        let session = self.hub_session(cx);
+        let Some(action) = super::input::action(e, self.looks_through(cx), session.fov) else { return };
+        match action {
+            super::input::CameraAction::Frame => self.frame(cx),
+            super::input::CameraAction::Fov(fov) => {
+                self.shared.borrow_mut().session.fov = fov;
+                self.push_camera(cx);
+                cx.notify();
+            }
+            a => {
+                let light = self.shared.borrow().light;
+                let sun = self.view.as_ref().and_then(|v| v.env.state(light).sun.as_ref().map(|s| (s.pitch, s.yaw)));
+                super::input::apply(&mut self.camera, a, sun);
+                self.push_camera(cx);
+            }
+        }
+    }
+
+    // ── Transport ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    pub(super) fn has_transport(&self) -> bool {
+        self.anim.is_some() && self.view.is_some()
+    }
+
+    /// Space: play or pause.
+    pub fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        if let Some(a) = &self.anim {
+            let on = !a.playing;
+            self.set_playing(on, cx);
+        }
+    }
+
+    /// Plays or pauses (AP-PREV-29, -30): playing from the end with loop off starts over; pausing lands on a whole
+    /// frame and silences the notetracks.
+    pub fn set_playing(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(a) = &mut self.anim else { return };
+        if on == a.playing {
+            return;
+        }
+        let looping = self.shared.borrow().session.looping;
+        if on && a.duration > 0.0 {
+            if !looping && a.last_frame > 0 && a.frame >= f64::from(a.last_frame) - 1e-3 {
+                a.clock.seek(0.0);
+                a.frame = 0.0;
+            }
+            a.playing = true;
+            a.timeline.playback_started(a.frame);
+            a.clock.set_looping(looping);
+            a.clock.set_playing(true);
+            a.label_at = crate::clock::now().0;
+            if let Some(v) = &self.view {
+                v.handle.request_redraw();
+            }
+            a.poll = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(anim::POLL_MS)).await;
+                    let going = this.update(cx, |p, cx| p.follow_clock(cx)).unwrap_or(false);
+                    if !going {
+                        break;
+                    }
+                }
+            }));
+        } else if !on {
+            a.playing = false;
+            a.poll = None;
+            a.clock.set_playing(false);
+            a.timeline.silence();
+            // Pausing lands on a whole frame, so what is drawn is the frame the readout names (no note plays for it).
+            let whole = a.frame.round();
+            a.frame = whole;
+            let seconds = a.seconds_at(whole);
+            a.clock.seek(seconds);
+            a.update_label();
+            if let Some(v) = &self.view {
+                v.handle.request_redraw();
+            }
+        }
+        cx.notify();
+    }
+
+    /// While playing: the slider follows the clock, sounds play as markers pass, the readout updates every 100 ms.
+    fn follow_clock(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(a) = &mut self.anim else { return false };
+        if !a.playing {
+            return false;
+        }
+        a.frame = a.frame_of_clock();
+        let _ = a.timeline.frame_changed(a.frame, true);
+        let now = crate::clock::now().0;
+        if now.saturating_sub(a.label_at) >= anim::LABEL_MS {
+            a.label_at = now;
+            a.update_label();
+        }
+        if !a.clock.is_playing() {
+            // Loop off: it stopped on the last frame.
+            self.set_playing(false, cx);
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// A user move to `frame` (slider, keys): a whole frame; plays the markers it lands on or passes.
+    fn move_to(&mut self, frame: f64, cx: &mut Context<Self>) {
+        let Some(a) = &mut self.anim else { return };
+        let frame = frame.round().clamp(0.0, f64::from(a.last_frame));
+        a.frame = frame;
+        let _ = a.timeline.frame_changed(frame, false);
+        let seconds = a.seconds_at(frame);
+        a.clock.seek(seconds);
+        a.update_label();
+        if let Some(v) = &self.view {
+            v.handle.request_redraw();
+        }
+        cx.notify();
+    }
+
+    /// , . ← → and the step buttons: pause, then one frame, wrapping.
+    pub fn step(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let Some(a) = &self.anim else { return };
+        let Some(next) = anim::stepped(a.frame, delta, a.last_frame) else { return };
+        self.set_playing(false, cx);
+        self.move_to(next, cx);
+    }
+
+    /// Home and End: pause on the first or last frame.
+    pub fn go_to(&mut self, last: bool, cx: &mut Context<Self>) {
+        let Some(a) = &self.anim else { return };
+        let Some(f) = anim::gone_to(if last { i32::MAX } else { 0 }, a.last_frame) else { return };
+        self.set_playing(false, cx);
+        self.move_to(f, cx);
+    }
+
+    /// The frame slider (AP-PREV-31): a press pauses playback, scrubbing; the release resumes it if the press paused it.
+    pub(super) fn slider(&mut self, change: SliderChange, cx: &mut Context<Self>) {
+        let Some(a) = &mut self.anim else { return };
+        match change {
+            SliderChange::Moved(v) => {
+                if !a.scrubbing {
+                    a.scrubbing = true;
+                    a.resume_after_scrub |= a.playing;
+                    a.timeline.scrub_pressed();
+                    a.timeline.set_scrubbing(true);
+                    self.set_playing(false, cx);
+                }
+                self.move_to(f64::from(v), cx);
+            }
+            SliderChange::Released(v) => {
+                self.move_to(f64::from(v), cx);
+                let Some(a) = &mut self.anim else { return };
+                a.scrubbing = false;
+                a.timeline.set_scrubbing(false);
+                if std::mem::take(&mut a.resume_after_scrub) {
+                    self.set_playing(true, cx);
+                }
+            }
+        }
+    }
+
+    /// Loop on or off, for the session.
+    pub fn set_loop(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().session.looping = on;
+        if let Some(a) = &self.anim {
+            a.clock.set_looping(on);
+        }
+        cx.notify();
+    }
+
+    /// The view is gone from every window: playback stops and the notetracks go quiet (AP-PREV-32).
+    pub fn detached(&mut self, cx: &mut Context<Self>) {
+        self.set_playing(false, cx);
+    }
+}
+
+/// `APEX_PREVIEW_ANIM_PARITY=1`: APE's own evaluation (a verification switch).
+pub fn parity() -> bool {
+    std::env::var("APEX_PREVIEW_ANIM_PARITY").is_ok_and(|v| v == "1")
+}
+
+/// `APEX_PREVIEW_ANIM_T=<0..1>`: open paused at that normalised time.
+fn scripted_start() -> Option<f32> {
+    std::env::var("APEX_PREVIEW_ANIM_T").ok()?.trim().parse::<f32>().ok().map(|t| t.clamp(0.0, 1.0))
+}
+
+impl Drop for Pane {
+    fn drop(&mut self) {
+        if let Some(c) = &self.cancel {
+            c.store(true, Ordering::Relaxed);
+        }
+        if let Some(a) = &self.anim {
+            a.clock.set_playing(false);
+            a.timeline.silence();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_prev_05_dependency_keys() {
+        assert!(depends(Kind::Model, None, "filename"));
+        assert!(depends(Kind::Model, None, "mediumLod"));
+        assert!(depends(Kind::Model, None, "autogenLod1"));
+        assert!(depends(Kind::Model, None, "lod4File"));
+        assert!(!depends(Kind::Model, None, "physicsPreset"));
+        assert!(depends(Kind::Material, None, "anything"));
+        for k in ["filename", "previewModel", "model", "type", "looping", "useBones", "node", "previewAttachModel", "previewAlignParentTag"] {
+            assert!(depends(Kind::Anim, None, k), "{k}");
+        }
+        assert!(!depends(Kind::Anim, None, "customnote0action"));
+    }
+}

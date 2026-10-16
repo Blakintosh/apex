@@ -1,0 +1,614 @@
+//! The 3D preview (AP-PREV): the docked pane in the right column above the Inspector, the compact one in an xanim's
+//! editor, its own window, and the Preview layout. One [`Hub`] per main window holds what every preview shares — the
+//! install's render data, the lighting state, the session's first-person and playback choices, the one sound output —
+//! and what the dock shows: the active tab's subjects, the lock, the cached previews of referenced assets.
+//!
+//! Splits: `data` (the install's render data and the GDT overlay), `subjects` (what can be shown), `pane` and
+//! `pane_view` (one preview: load, camera, transport, overlays), `anim` (the transport), `input` (camera controls),
+//! `dock` (the dock's header and placement), `window` (the pop-out), `text` (every string).
+//!
+//! The heavy lifting (preparing models, the composed viewmodel, the playback clock) is `ap_render::preview`; the UI
+//! thread only ever starts work and takes results.
+
+mod anim;
+mod data;
+mod dock;
+mod input;
+mod pane;
+mod pane_view;
+pub mod subjects;
+mod text;
+mod window;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ap_audio::{SoundAliasIndex, SoundHandle, SoundOutput};
+use ap_model::record::RecordId;
+use ap_render_data::lighting::PreviewLightState;
+use titanium::actions::gpui::{AnyWindowHandle, Global};
+use titanium::prelude::*;
+use viewport::ViewportHost;
+
+use crate::commands::Command;
+use crate::document::Document;
+use crate::guard::GuardedSpawn as _;
+use crate::workbench::Workbench;
+
+pub use dock::DockView;
+pub use pane::Pane;
+use data::Loaded;
+use subjects::{Kind, Subject};
+
+/// Referenced-asset previews kept, oldest dropped (AP-PREV-52).
+const SUBJECT_CACHE: usize = 6;
+
+/// What the session remembers across previews (AP-PREV-34, -27): first person, its FOV, the joints, loop, the hands
+/// last chosen. Scripted-verification hooks set the first values (AP-PREV-71).
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub first_person: bool,
+    /// `cg_fov`, 65–120.
+    pub fov: f64,
+    pub joints: bool,
+    pub looping: bool,
+    pub hands: Option<String>,
+    pub scripted_hands: Option<String>,
+    pub scripted_gun: Option<String>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        let fov = var("APEX_PREVIEW_ANIM_FOV").and_then(|v| v.trim().parse::<f64>().ok()).map_or(65.0, |v| v.clamp(65.0, 120.0));
+        let hands = var("APEX_PREVIEW_ANIM_HANDS");
+        Session {
+            first_person: var("APEX_PREVIEW_ANIM_FP").is_some_and(|v| v == "1"),
+            fov,
+            joints: var("APEX_PREVIEW_ANIM_JOINTS").is_some_and(|v| v == "1"),
+            looping: true,
+            hands: hands.clone(),
+            scripted_hands: hands,
+            scripted_gun: var("APEX_PREVIEW_ANIM_GUN"),
+        }
+    }
+}
+
+/// What every preview reads while the hub may be busy (a pane never reaches into the hub's entity for it): the
+/// lighting state and the session's choices. UI thread only.
+pub struct Shared {
+    pub light: PreviewLightState,
+    pub session: Session,
+}
+
+pub type SharedState = Rc<RefCell<Shared>>;
+
+/// A sound output that plays nothing (no output could be made).
+pub(crate) struct Silent;
+
+impl ap_audio::NotetrackAudio for Silent {
+    fn play(&self, _: &Path, _: f32) {}
+    fn stop_all(&self) {}
+}
+
+type Waiter = Box<dyn FnOnce(&Loaded, &mut App)>;
+
+/// The render data: not asked for yet, loading (with who waits), or loaded.
+enum DataState {
+    Idle,
+    Loading(Vec<Waiter>, #[allow(dead_code, reason = "held: dropping it would cancel the load")] Task<()>),
+    Done(Loaded),
+}
+
+/// What the lock holds (AP-PREV-54).
+struct Locked {
+    pane: Entity<Pane>,
+    name: String,
+}
+
+pub struct Hub {
+    bench: WeakEntity<Workbench>,
+    document: Option<Entity<Document>>,
+    data: DataState,
+    synced_revision: u64,
+    pub(crate) shared: SharedState,
+    sound: Option<SoundOutput>,
+    aliases: Option<(std::path::PathBuf, Arc<SoundAliasIndex>)>,
+    // ── The dock ──
+    active: Option<RecordId>,
+    pub(crate) subjects: Vec<Subject>,
+    subject: Option<usize>,
+    chosen: HashMap<RecordId, RecordId>,
+    own: HashMap<RecordId, Entity<Pane>>,
+    cache: VecDeque<(RecordId, Entity<Pane>)>,
+    pub(crate) current: Option<Entity<Pane>>,
+    locked: Option<Locked>,
+    dock: Entity<DockView>,
+    // ── Layout ──
+    pub floating: bool,
+    pub maximized: bool,
+    popout: Option<AnyWindowHandle>,
+    /// The app is closing: the pop-out closing with it doesn't dock the preview.
+    exiting: bool,
+    _subs: Vec<Subscription>,
+}
+
+struct HubGlobal(Entity<Hub>);
+
+impl Global for HubGlobal {}
+
+/// The main window's hub, once made.
+pub fn hub(cx: &App) -> Option<Entity<Hub>> {
+    cx.try_global::<HubGlobal>().map(|g| g.0.clone())
+}
+
+fn light_from(name: &str) -> Option<PreviewLightState> {
+    PreviewLightState::ALL.into_iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(name.trim()))
+}
+
+impl Hub {
+    /// Makes the window's hub (the workbench calls this once) and follows the workbench's active tab.
+    pub fn install(bench: &Entity<Workbench>, window: &mut Window, cx: &mut App) -> Entity<Hub> {
+        let saved = crate::persist::settings::snapshot(cx);
+        // APEX_PREVIEW_LIGHTSTATE wins over the saved state (AP-PREV-42).
+        let light = std::env::var("APEX_PREVIEW_LIGHTSTATE")
+            .ok()
+            .and_then(|v| light_from(&v))
+            .or_else(|| light_from(&saved.preview_light_state))
+            .unwrap_or(PreviewLightState::Morning);
+        let floating = saved.preview_floating;
+        let weak = bench.downgrade();
+        let hub = cx.new(|cx: &mut Context<Hub>| {
+            let me = cx.entity().downgrade();
+            let dock = cx.new(|_| DockView::new(me));
+            let follow = cx.observe_in(bench, window, |hub: &mut Hub, bench, window, cx| hub.follow(&bench, window, cx));
+            let quit = cx.on_app_quit(|hub: &mut Hub, _| {
+                hub.exiting = true;
+                async {}
+            });
+            Hub {
+                bench: weak,
+                document: None,
+                data: DataState::Idle,
+                synced_revision: u64::MAX,
+                shared: Rc::new(RefCell::new(Shared { light, session: Session::default() })),
+                sound: None,
+                aliases: None,
+                active: None,
+                subjects: Vec::new(),
+                subject: None,
+                chosen: HashMap::new(),
+                own: HashMap::new(),
+                cache: VecDeque::new(),
+                current: None,
+                locked: None,
+                dock,
+                floating: false,
+                maximized: false,
+                popout: None,
+                exiting: false,
+                _subs: vec![follow, quit],
+            }
+        });
+        cx.set_global(HubGlobal(hub.clone()));
+        if floating {
+            // Opened once the main window is shown (AP-PREV-55).
+            let hub = hub.clone();
+            window.defer(cx, move |window, cx| hub.update(cx, |h, cx| h.set_floating(true, window, cx)));
+        }
+        hub
+    }
+
+    fn has_install(&self, cx: &App) -> bool {
+        self.document.as_ref().is_some_and(|d| d.read(cx).root.is_some())
+    }
+
+    /// The workbench changed: a new document, another active tab, closed tabs.
+    fn follow(&mut self, bench: &Entity<Workbench>, window: &mut Window, cx: &mut Context<Self>) {
+        let (document, active, open) = {
+            let b = bench.read(cx);
+            (b.document.clone(), b.tabs.active_id(), b.tabs.open.iter().map(|t| t.id).collect::<Vec<_>>())
+        };
+        if document.as_ref().map(Entity::entity_id) != self.document.as_ref().map(Entity::entity_id) {
+            self.document = document.clone();
+            if let Some(d) = &document {
+                // A changed reference on the active asset re-picks the subjects.
+                self._subs.push(cx.observe_in(d, window, |hub: &mut Hub, _, window, cx| hub.document_changed(window, cx)));
+            }
+        }
+        // A closed tab's own preview goes with it, unless the lock holds it.
+        let locked = self.locked.as_ref().map(|l| l.pane.entity_id());
+        self.own.retain(|id, pane| open.contains(id) || Some(pane.entity_id()) == locked);
+        self.chosen.retain(|id, _| open.contains(id));
+        if active != self.active {
+            self.active = active;
+            self.refresh_subjects(window, cx);
+        }
+    }
+
+    fn document_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(d), Some(active)) = (&self.document, self.active) else { return };
+        let has = self.has_install(cx);
+        let store = &d.read(cx).store;
+        if !store.record(active).is_live() {
+            return;
+        }
+        let now = subjects::subjects(store, active, has);
+        if now != self.subjects {
+            self.refresh_subjects(window, cx);
+        }
+    }
+
+    /// Rebuilds the active tab's subjects and shows the chosen one (else the first).
+    pub(crate) fn refresh_subjects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(d), Some(active)) = (self.document.clone(), self.active) else {
+            self.subjects.clear();
+            self.subject = None;
+            let locked = self.locked.as_ref().map(|l| l.pane.clone());
+            self.set_current(locked, cx);
+            return;
+        };
+        let has = self.has_install(cx);
+        self.subjects = subjects::subjects(&d.read(cx).store, active, has);
+        let chosen = self.chosen.get(&active).and_then(|r| self.subjects.iter().position(|s| s.record == *r));
+        let pick = chosen.or((!self.subjects.is_empty()).then_some(0));
+        self.select(pick, window, cx);
+    }
+
+    /// The picker chose subject `i` (remembered per tab).
+    pub(crate) fn choose(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked.is_some() {
+            return;
+        }
+        if let (Some(active), Some(s)) = (self.active, self.subjects.get(i)) {
+            self.chosen.insert(active, s.record);
+        }
+        self.select(Some(i), window, cx);
+    }
+
+    fn select(&mut self, i: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        self.subject = i;
+        if let Some(l) = &self.locked {
+            let pane = l.pane.clone();
+            return self.set_current(Some(pane), cx);
+        }
+        let (Some(s), Some(d), Some(active)) = (i.and_then(|i| self.subjects.get(i)).cloned(), self.document.clone(), self.active) else {
+            return self.set_current(None, cx);
+        };
+        let has = self.has_install(cx);
+        let Some(kind) = subjects::kind_of(d.read(cx).store.record(s.record).type_name(), has) else { return self.set_current(None, cx) };
+        let me = cx.entity().downgrade();
+        let pane = if s.record == active {
+            match self.own.get(&active) {
+                Some(p) => p.clone(),
+                None => {
+                    let p = cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, window, cx));
+                    self.own.insert(active, p.clone());
+                    p
+                }
+            }
+        } else {
+            let found = self.cache.iter().position(|(r, _)| *r == s.record).and_then(|i| self.cache.remove(i));
+            let entry = match found {
+                Some(e) => e,
+                None => (s.record, cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, window, cx))),
+            };
+            let pane = entry.1.clone();
+            self.cache.push_front(entry);
+            self.cache.truncate(SUBJECT_CACHE);
+            pane
+        };
+        self.set_current(Some(pane), cx);
+    }
+
+    fn set_current(&mut self, pane: Option<Entity<Pane>>, cx: &mut Context<Self>) {
+        let same = pane.as_ref().map(Entity::entity_id) == self.current.as_ref().map(Entity::entity_id);
+        if !same && let Some(old) = &self.current {
+            old.update(cx, |p, cx| p.detached(cx));
+        }
+        self.current = pane;
+        self.place(cx);
+        self.dock.update(cx, |_, cx| cx.notify());
+        if let Some(w) = self.popout {
+            let title = self.window_title(cx);
+            w.update(cx, |_, window, _| window.set_window_title(&title)).ok();
+        }
+        cx.notify();
+    }
+
+    /// The xanim whose editor holds the current preview compactly (AP-PREV-58): an anim tab's own preview, docked.
+    fn compact_record(&self, cx: &App) -> Option<RecordId> {
+        let pane = self.current.as_ref()?;
+        let p = pane.read(cx);
+        let own = self.own.get(&p.record).is_some_and(|o| o.entity_id() == pane.entity_id());
+        (!self.floating && self.locked.is_none() && p.kind == Kind::Anim && Some(p.record) == self.active && own).then_some(p.record)
+    }
+
+    fn place(&mut self, cx: &mut Context<Self>) {
+        let compact = self.compact_record(cx).is_some();
+        if let Some(p) = &self.current {
+            p.update(cx, |p, cx| {
+                if p.compact != compact {
+                    p.compact = compact;
+                    cx.notify();
+                }
+            });
+        }
+    }
+
+    /// The pop-out's title: "<subject> — APEX Preview", else "APEX — Preview".
+    pub(crate) fn window_title(&self, cx: &App) -> String {
+        match (&self.locked, &self.current) {
+            (Some(l), _) => format!("{} — APEX Preview", l.name),
+            (None, Some(p)) => format!("{} — APEX Preview", p.read(cx).name),
+            _ => "APEX — Preview".into(),
+        }
+    }
+
+    // ── Lock (AP-PREV-54) ──
+
+    pub(crate) fn locked_name(&self) -> Option<&str> {
+        self.locked.as_ref().map(|l| l.name.as_str())
+    }
+
+    pub(crate) fn toggle_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked.take().is_some() {
+            self.refresh_subjects(window, cx);
+            return;
+        }
+        let Some(pane) = self.current.clone() else { return };
+        let name = pane.read(cx).name.to_string();
+        // A referenced asset's preview leaves the cache for the lock; a tab's own stays the tab's until it closes.
+        self.cache.retain(|(_, p)| p.entity_id() != pane.entity_id());
+        self.locked = Some(Locked { pane: pane.clone(), name });
+        self.set_current(Some(pane), cx);
+    }
+
+    // ── Shared state ──
+
+    /// Calls `then` with the render data, loading it the first time (off the UI thread).
+    pub(crate) fn with_data(&mut self, cx: &mut Context<Self>, then: impl FnOnce(&Loaded, &mut App) + 'static) {
+        match &mut self.data {
+            DataState::Done(d) => {
+                let d = d.clone();
+                cx.defer(move |cx| then(&d, cx));
+            }
+            DataState::Loading(waiters, _) => waiters.push(Box::new(then)),
+            DataState::Idle => {
+                let root = self.document.as_ref().and_then(|d| d.read(cx).root.clone());
+                let host_error = ViewportHost::global(cx).and_then(|h| h.status().error);
+                let light = self.shared.borrow().light;
+                let work = cx.guarded_spawn(move || data::load(root, host_error, light));
+                let task = cx.spawn(async move |hub, cx| {
+                    let loaded = work.await.unwrap_or_else(|| Err(text::FAILED.to_owned()));
+                    hub.update(cx, |h, cx| {
+                        let waiters = match std::mem::replace(&mut h.data, DataState::Done(loaded.clone())) {
+                            DataState::Loading(w, _) => w,
+                            _ => Vec::new(),
+                        };
+                        h.sync_overlay(cx);
+                        for w in waiters {
+                            w(&loaded, cx);
+                        }
+                    })
+                    .ok();
+                });
+                self.data = DataState::Loading(vec![Box::new(then)], task);
+            }
+        }
+    }
+
+    /// Before a load: the overlay of the session's edits, if the store moved since.
+    pub(crate) fn sync_overlay(&mut self, cx: &mut Context<Self>) {
+        let (Some(d), DataState::Done(Ok(ready))) = (&self.document, &self.data) else { return };
+        let store = &d.read(cx).store;
+        if store.revision() == self.synced_revision {
+            return;
+        }
+        self.synced_revision = store.revision();
+        ready.pd.lookup.set(data::overlay_entries(store));
+    }
+
+    /// A handle on the app's one sound output (opened on the first sound).
+    pub(crate) fn sound_handle(&mut self) -> SoundHandle {
+        self.sound.get_or_insert_with(SoundOutput::system).handle()
+    }
+
+    /// The install's sound alias index (made once).
+    pub(crate) fn aliases(&mut self, root: &Path) -> Arc<SoundAliasIndex> {
+        match &self.aliases {
+            Some((r, i)) if r == root => i.clone(),
+            _ => {
+                let i = Arc::new(SoundAliasIndex::for_install(root));
+                self.aliases = Some((root.to_path_buf(), i.clone()));
+                i
+            }
+        }
+    }
+
+    /// One lighting state for every preview, saved (AP-PREV-42).
+    pub(crate) fn set_light(&mut self, state: PreviewLightState, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().light = state;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_light_state = format!("{state:?}")));
+        }
+        for p in self.all_panes() {
+            p.update(cx, |p, cx| p.light_changed(cx));
+        }
+        cx.notify();
+    }
+
+    fn all_panes(&self) -> Vec<Entity<Pane>> {
+        let mut v: Vec<Entity<Pane>> = self.own.values().cloned().chain(self.cache.iter().map(|(_, p)| p.clone())).collect();
+        if let Some(l) = &self.locked {
+            v.push(l.pane.clone());
+        }
+        v
+    }
+
+    // ── Layout (AP-PREV-55, -56) ──
+
+    /// ⧉ / Ctrl+Shift+O.
+    pub(crate) fn toggle_floating(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.floating && self.maximized {
+            self.set_maximized(false, cx);
+        }
+        let on = !self.floating;
+        self.set_floating(on, window, cx);
+    }
+
+    fn set_floating(&mut self, on: bool, _window: &mut Window, cx: &mut Context<Self>) {
+        self.floating = on;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_floating = on));
+        }
+        if on {
+            if self.popout.is_none() {
+                // Opened outside this update: the new window's first frame reads the hub.
+                let title = self.window_title(cx);
+                cx.spawn(async move |hub, cx| {
+                    let Some(entity) = hub.upgrade() else { return };
+                    let opened = cx.update(|cx| window::open(entity, title, cx));
+                    hub.update(cx, |h, cx| {
+                        h.popout = opened;
+                        if opened.is_none() {
+                            h.floating = false;
+                            h.place(cx);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach(); // detach: one step, ends at once
+            }
+        } else if let Some(w) = self.popout.take() {
+            // Deferred: the key or click that docks it may be running in that window.
+            cx.defer(move |cx| {
+                w.update(cx, |_, window, _| window.remove_window()).ok();
+            });
+        }
+        self.place(cx);
+        self.dock.update(cx, |_, cx| cx.notify());
+        cx.notify();
+        self.notify_bench(cx);
+    }
+
+    /// The pop-out closed by itself (its close button): the preview docks again, unless the app is closing.
+    pub(crate) fn popout_closed(&mut self, cx: &mut Context<Self>) {
+        self.popout = None;
+        if self.exiting || !self.floating {
+            return;
+        }
+        self.floating = false;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_floating = false));
+        }
+        self.place(cx);
+        self.dock.update(cx, |_, cx| cx.notify());
+        cx.notify();
+        self.notify_bench(cx);
+    }
+
+    /// ⤢ / Ctrl+Shift+M: the Preview layout (Explorer and Inspector tucked away), docking a floating preview first.
+    pub(crate) fn toggle_maximized(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.floating {
+            self.set_floating(false, window, cx);
+        }
+        let on = !self.maximized;
+        self.set_maximized(on, cx);
+    }
+
+    fn set_maximized(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.maximized = on;
+        self.dock.update(cx, |_, cx| cx.notify());
+        cx.notify();
+        self.notify_bench(cx);
+    }
+
+    /// The workbench and its editors lay out again (after the command that may have come from them is done).
+    fn notify_bench(&self, cx: &mut Context<Self>) {
+        let bench = self.bench.clone();
+        cx.defer(move |cx| {
+            let Some(b) = bench.upgrade() else { return };
+            let editors: Vec<_> = b.read(cx).editors.values().cloned().collect();
+            b.update(cx, |_, cx| cx.notify());
+            for e in editors {
+                e.update(cx, |_, cx| cx.notify());
+            }
+        });
+    }
+
+    /// The current preview, when it's an anim.
+    fn current_anim(&self, cx: &App) -> Option<Entity<Pane>> {
+        self.current.clone().filter(|p| p.read(cx).kind == Kind::Anim)
+    }
+}
+
+// ── What the rest of the app calls ───────────────────────────────────────────────────────────────────────────────
+
+/// Runs a preview command (keys, menus, the palette); false when `command` isn't one.
+pub fn run(command: Command, window: &mut Window, cx: &mut App) -> bool {
+    let Some(hub) = hub(cx) else { return false };
+    match command {
+        Command::PreviewWindow => hub.update(cx, |h, cx| h.toggle_floating(window, cx)),
+        Command::MaximizePreview => hub.update(cx, |h, cx| h.toggle_maximized(window, cx)),
+        // Ctrl+B in the Preview layout returns to Edit (AP-PREV-56).
+        Command::ToggleExplorer if hub.read(cx).maximized => hub.update(cx, |h, cx| h.set_maximized(false, cx)),
+        Command::FramePreview => {
+            if let Some(p) = hub.read(cx).current.clone() {
+                p.update(cx, |p, cx| p.frame(cx));
+            }
+        }
+        Command::PlayPause | Command::PreviousFrame | Command::NextFrame | Command::FirstFrame | Command::LastFrame => {
+            let Some(p) = hub.read(cx).current_anim(cx) else { return true };
+            p.update(cx, |p, cx| match command {
+                Command::PlayPause => p.toggle_play(cx),
+                Command::PreviousFrame => p.step(-1, cx),
+                Command::NextFrame => p.step(1, cx),
+                Command::FirstFrame => p.go_to(false, cx),
+                _ => p.go_to(true, cx),
+            });
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The Preview layout is on: the Explorer and the Inspector are tucked away.
+pub fn maximized(cx: &App) -> bool {
+    hub(cx).is_some_and(|h| h.read(cx).maximized)
+}
+
+/// Menu check marks for the preview's toggles.
+pub fn checked(command: Command, cx: &App) -> Option<bool> {
+    let h = hub(cx)?;
+    match command {
+        Command::MaximizePreview => Some(h.read(cx).maximized),
+        Command::PreviewWindow => Some(h.read(cx).floating),
+        _ => None,
+    }
+}
+
+/// The docked preview for the editor of `record`'s right column, above its Inspector: `None` while the preview is in
+/// its own window or the xanim editor holds it.
+pub fn docked(record: RecordId, cx: &App) -> Option<AnyElement> {
+    let h = hub(cx)?;
+    let hub = h.read(cx);
+    if hub.floating || hub.active != Some(record) || hub.compact_record(cx).is_some() {
+        return None;
+    }
+    Some(hub.dock.clone().into_any_element())
+}
+
+/// The compact preview an xanim's editor shows (AP-PREV-58).
+pub fn compact(record: RecordId, cx: &App) -> Option<AnyElement> {
+    let h = hub(cx)?;
+    let hub = h.read(cx);
+    if hub.compact_record(cx) != Some(record) {
+        return None;
+    }
+    hub.current.clone().map(IntoElement::into_any_element)
+}

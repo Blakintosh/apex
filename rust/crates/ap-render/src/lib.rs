@@ -33,3 +33,4 @@ pub mod environment;
 pub mod renderer;
 pub mod timer;
 pub mod shooter;
+pub mod preview;
