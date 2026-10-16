@@ -4,8 +4,9 @@
 //! an anim, the transport under it.
 
 use ap_render_data::lighting::PreviewLightState;
+use titanium::note_strip::{NoteStrip, StripLane, StripNote};
 use titanium::prelude::*;
-use viewport::viewport;
+use viewport::{ViewportHost, viewport};
 
 use super::pane::Pane;
 use super::subjects::Kind;
@@ -26,7 +27,7 @@ impl Pane {
         self.view.is_some() && (self.stats.is_some() || self.anim.is_some() || self.kind == Kind::Material && self.error.is_none() && !self.loading)
     }
 
-    fn lighting_chip(&self) -> OverlayChip {
+    pub(super) fn lighting_chip(&self) -> OverlayChip {
         let current = self.shared.borrow().light;
         let entries = PreviewLightState::ALL
             .iter()
@@ -183,7 +184,14 @@ impl Pane {
             frame = frame.top_right(chip);
         }
         if self.loading_shown && showing {
-            frame = frame.bottom_left(OverlayText::new(text::LOADING));
+            frame = frame.bottom_left(OverlayText::new(self.loading_text.clone()));
+        }
+        // Drawn by WARP: the same frame, slower (AP-PREV-45).
+        if showing
+            && let Some(status) = ViewportHost::global(cx).map(|h| h.status())
+            && let Some((label, tip)) = super::data::software_note(status.warp, &status.adapter)
+        {
+            frame = frame.bottom_left(OverlayText::new(label).tooltip("preview-software", tip));
         }
         if showing && let Some(c) = &self.caption {
             frame = frame.bottom_left(OverlayText::new(c.clone()).mono().lines(2).tooltip("preview-caption", c.clone()));
@@ -198,7 +206,7 @@ impl Pane {
             frame = frame.bottom_right(OverlayText::new(text::warnings(self.warnings.len())).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
         }
         if self.loading_shown && !showing {
-            frame = frame.center(OverlayText::new(text::LOADING).fg(Fg::Muted));
+            frame = frame.center(OverlayText::new(self.loading_text.clone()).fg(Fg::Muted));
         } else if !self.loading_shown
             && let Some(e) = &self.error
         {
@@ -218,17 +226,36 @@ impl Pane {
         }
         let this = cx.entity();
         let looping = self.shared.borrow().session.looping;
-        let (back, play, fwd, slide, lp) = (this.clone(), this.clone(), this.clone(), this.clone(), this);
-        let marks = SliderMarks::new("preview-notetracks", "Notetracks", a.marks());
-        let marks = if a.last_frame > 0 { marks.playhead((a.frame / f64::from(a.last_frame)) as f32) } else { marks };
+        let (back, play, fwd, slide, lp) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone());
+        // The notetrack strip under the slider, on its frames (AP-NOTE-31).
+        let notes: Vec<StripNote> = a
+            .timeline
+            .markers()
+            .iter()
+            .map(|m| StripNote {
+                frame: m.frame,
+                lane: if m.source == ap_audio::NotetrackSource::Export { StripLane::FromAnim } else { StripLane::Gdt },
+                name: m.label.clone().into(),
+                silent: m.is_silent(),
+                describe: m.describe().into(),
+            })
+            .collect();
+        let (seek, scrub, start, end) = (this.clone(), this.clone(), this.clone(), this);
+        let marks = NoteStrip::new("preview-notetracks", a.last_frame, a.frame, notes)
+            .on_seek(move |f, _, cx| seek.update(cx, |p, cx| p.scrub_to(f, cx)))
+            .on_scrub(move |f, _, cx| scrub.update(cx, |p, cx| p.scrub_to(f, cx)))
+            .on_scrub_start(move |_, cx| start.update(cx, |p, cx| p.begin_scrub(cx)))
+            .on_scrub_end(move |_, cx| end.update(cx, |p, cx| p.end_scrub(cx)));
         Some(
             vstack()
                 .gap(Space::S1)
                 .pad_x(Space::S1)
                 .child(
+                    // Buttons and Loop beside the slider at the top; the strip under the slider, its lane names in the
+                    // room under the buttons.
                     hstack()
                         .gap(Space::S1)
-                        .align(Align::Center)
+                        .align(Align::Start)
                         .child(IconButton::new("preview-step-back", Icon::StepBack, text::tip(Command::PreviousFrame)).on_click(move |_, _, cx| back.update(cx, |p, cx| p.step(-1, cx))))
                         .child(
                             IconButton::new("preview-play", if a.playing { Icon::Pause } else { Icon::Play }, "Play or pause animation")
@@ -238,13 +265,13 @@ impl Pane {
                         .child(
                             vstack()
                                 .grow()
-                                .gap(Space::S0_5)
+                                .gap(Space::S2)
                                 .child(
                                     hstack().child(Slider::new("preview-frame-slider", "Animation frame", 0., a.last_frame.max(0) as f32, 1., a.frame as f32).on_change(
                                         move |c, _, cx| slide.update(cx, |p, cx| p.slider(c, cx)),
                                     )),
                                 )
-                                .child(marks),
+                                .child(hstack().pad_x(Space::S4).child(marks)),
                         )
                         .child(Checkbox::new("preview-loop", "Loop", looping).on_toggle(move |on, _, cx| lp.update(cx, |p, cx| p.set_loop(on, cx)))),
                 )
@@ -256,14 +283,31 @@ impl Pane {
 
 impl Render for Pane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.kind {
+            Kind::Image => {
+                let this = cx.entity();
+                let body = self.image_element(cx);
+                return key_scope("Viewport", &self.focus_root).on_action(move |_: &act::FramePreview, _, cx| this.update(cx, |p, cx| p.frame(cx))).child(body).into_any_element();
+            }
+            Kind::Weapon => return self.recoil_element(cx),
+            _ => {}
+        }
+        // A material without the install is one centred line: no viewport, no slots (AP-PREV-17).
+        if self.kind == Kind::Material && self.stock.is_none() && self.document.read(cx).root.is_none() {
+            let line = self.error.clone().unwrap_or_default();
+            return vstack().fill().align(Align::Center).justify(Justify::Center).pad(Space::S5).child(text(Text::Caption, line).fg(Fg::Subtle)).into_any_element();
+        }
         let frame = self.frame_element(cx);
-        let transport = if self.kind == Kind::Anim { self.transport(cx) } else { None };
+        // In the xanim editor the notetracks dock carries the transport (AP-PREV-58).
+        let transport = if self.kind == Kind::Anim && !self.compact { self.transport(cx) } else { None };
         let summary = (self.kind == Kind::Material && !self.compact).then(|| self.summary.clone()).flatten();
+        let slots = if self.kind == Kind::Material && !self.compact { self.slots_element(cx) } else { None };
         let body = vstack()
             .fill()
             .gap(Space::S1)
             .child(vstack().grow().child(frame))
             .children(summary.map(|s| hstack().pad_x(Space::S1).child(text(Text::MonoSmall, s).fg(Fg::Subtle).truncate())))
+            .children(slots)
             .children(transport);
         let this = cx.entity();
         if self.kind == Kind::Anim {
@@ -275,8 +319,9 @@ impl Render for Pane {
                 .on_action(move |_: &act::FirstFrame, _, cx| d.update(cx, |p, cx| p.go_to(false, cx)))
                 .on_action(move |_: &act::LastFrame, _, cx| e.update(cx, |p, cx| p.go_to(true, cx)))
                 .child(body)
+                .into_any_element()
         } else {
-            key_scope("Viewport", &self.focus_root).on_action(move |_: &act::FramePreview, _, cx| this.update(cx, |p, cx| p.frame(cx))).child(body)
+            key_scope("Viewport", &self.focus_root).on_action(move |_: &act::FramePreview, _, cx| this.update(cx, |p, cx| p.frame(cx))).child(body).into_any_element()
         }
     }
 }

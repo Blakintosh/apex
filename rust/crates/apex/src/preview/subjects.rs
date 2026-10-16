@@ -12,11 +12,16 @@ pub enum Kind {
     Model,
     Material,
     Anim,
+    /// An image asset, drawn flat with its channel modes (AP-PREV-09).
+    Image,
+    /// A weapon's recoil preview, while an extension with a preview module is on for it (AP-PREV-03).
+    Weapon,
 }
 
 /// The preview `type_name` gets, or `None`: xmodels and xanims only with the install (AP-PREV-01).
 pub fn kind_of(type_name: &str, has_install: bool) -> Option<Kind> {
     match type_name.to_ascii_lowercase().as_str() {
+        "image" => Some(Kind::Image),
         "material" => Some(Kind::Material),
         "xmodel" if has_install => Some(Kind::Model),
         "xanim" if has_install => Some(Kind::Anim),
@@ -41,11 +46,12 @@ fn rank(key: &str) -> usize {
     PREFERENCE.iter().position(|k| k.eq_ignore_ascii_case(key)).unwrap_or(PREFERENCE.len())
 }
 
-/// The subjects of `tab`.
-pub fn subjects(store: &AssetStore, tab: RecordId, has_install: bool) -> Vec<Subject> {
+/// The subjects of `tab`; `own` is what the tab's asset previews as itself (its type's preview, a weapon's recoil
+/// preview, a stock asset's), or `None`.
+pub fn subjects(store: &AssetStore, tab: RecordId, has_install: bool, own: Option<Kind>) -> Vec<Subject> {
     let rec = store.record(tab);
     let mut out = Vec::new();
-    if kind_of(rec.type_name(), has_install).is_some() {
+    if own.is_some() {
         out.push(Subject { label: "This asset".into(), record: tab, name: rec.name().to_owned() });
     }
     let Some(schema) = store.schema(rec.type_name()) else { return out };
@@ -84,6 +90,7 @@ mod tests {
     #[test]
     fn ap_prev_01_what_previews_by_type() {
         assert_eq!(kind_of("material", false), Some(Kind::Material));
+        assert_eq!(kind_of("image", false), Some(Kind::Image));
         assert_eq!(kind_of("XModel", true), Some(Kind::Model));
         assert_eq!(kind_of("xmodel", false), None);
         assert_eq!(kind_of("xanim", true), Some(Kind::Anim));

@@ -13,10 +13,17 @@
 mod anim;
 mod data;
 mod dock;
-mod input;
+mod image;
+pub mod input;
 pub mod notes;
 mod pane;
 mod pane_view;
+mod recoil;
+mod recoil_plan;
+mod views;
+mod sims;
+mod slots;
+mod spin;
 pub mod subjects;
 mod text;
 mod window;
@@ -39,6 +46,7 @@ use crate::document::Document;
 use crate::guard::GuardedSpawn as _;
 use crate::workbench::Workbench;
 
+pub use data::force_warp;
 pub use dock::DockView;
 pub use pane::Pane;
 use data::Loaded;
@@ -128,6 +136,10 @@ pub struct Hub {
     pub(crate) current: Option<Entity<Pane>>,
     locked: Option<Locked>,
     dock: Entity<DockView>,
+    /// The window's extension preview modules (made on the first recoil preview).
+    sims: Option<sims::Sims>,
+    /// The corner grip's drag: the column's width and the preview's height while the pointer moves (saved on release).
+    grip: Option<(f32, f32)>,
     // ── Layout ──
     pub floating: bool,
     pub maximized: bool,
@@ -168,6 +180,7 @@ impl Hub {
             let follow = cx.observe_in(bench, window, |hub: &mut Hub, bench, window, cx| hub.follow(&bench, window, cx));
             let quit = cx.on_app_quit(|hub: &mut Hub, _| {
                 hub.exiting = true;
+                hub.close_sims();
                 async {}
             });
             Hub {
@@ -187,6 +200,8 @@ impl Hub {
                 current: None,
                 locked: None,
                 dock,
+                sims: None,
+                grip: None,
                 floating: false,
                 maximized: false,
                 popout: None,
@@ -231,16 +246,113 @@ impl Hub {
     }
 
     fn document_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(d), Some(active)) = (&self.document, self.active) else { return };
-        let has = self.has_install(cx);
-        let store = &d.read(cx).store;
-        if !store.record(active).is_live() {
+        let (Some(d), Some(active)) = (self.document.clone(), self.active) else { return };
+        if !d.read(cx).store.record(active).is_live() {
             return;
         }
-        let now = subjects::subjects(store, active, has);
-        if now != self.subjects {
+        let has = self.has_install(cx);
+        let own = self.own_kind(active, cx);
+        let now = subjects::subjects(&d.read(cx).store, active, has, own.as_ref().map(|o| o.0));
+        // A weapon whose preview module's extension went on or off gains or loses its recoil preview (AP-PREV-03).
+        let own_changed = self.own.get(&active).is_some_and(|p| Some(p.read(cx).kind) != own.as_ref().map(|o| o.0));
+        if now != self.subjects || own_changed {
             self.refresh_subjects(window, cx);
         }
+    }
+
+    /// What `id` previews as itself: its type's preview, a weapon's recoil preview while an extension with a preview
+    /// module is on for it (with the install), or a stock asset's from the helper's caches.
+    fn own_kind(&self, id: RecordId, cx: &App) -> Option<(Kind, Option<Arc<ap_stock::StockPreviewSource>>)> {
+        let d = self.document.as_ref()?.read(cx);
+        let store = &d.store;
+        let has = d.root.is_some();
+        let type_name = store.record(id).type_name().to_owned();
+        if store.is_stock(id) {
+            let origin = d.stock_origins.get(&id)?;
+            let kind = origin.kind();
+            if origin.loading || !origin.problem.is_empty() || !ap_stock::StockLibrary::has_preview_cache(&kind) {
+                return None;
+            }
+            let library = self.stock_library(cx)?;
+            if !library.can_ask() && !library.is_cached(&origin.engine_type, &origin.name) {
+                return None;
+            }
+            let k = match kind.as_str() {
+                "image" => Kind::Image,
+                "material" => Kind::Material,
+                "xmodel" if has => Kind::Model,
+                _ => return None,
+            };
+            return Some((k, Some(Arc::new(ap_stock::StockPreviewSource::new(library, origin.clone())))));
+        }
+        if has && ap_model::store::is_weapon_type(&type_name) {
+            let ext = ap_ext::AssetExtensions::read(store, id, d.extension_schemas(&type_name));
+            if !ext.simulator_requests().is_empty() {
+                return Some((Kind::Weapon, None));
+            }
+        }
+        subjects::kind_of(&type_name, has).map(|k| (k, None))
+    }
+
+    /// The active tab's stock origin, when it is a shipped asset.
+    pub(crate) fn active_stock(&self, cx: &App) -> Option<ap_stock::StockOrigin> {
+        let d = self.document.as_ref()?.read(cx);
+        let id = self.active?;
+        if !d.store.is_stock(id) {
+            return None;
+        }
+        d.stock_origins.get(&id).cloned()
+    }
+
+    // ── The docked size (AP-PREV-57) ──
+
+    /// The right column's width: the grip's drag, else the saved width.
+    pub(crate) fn right_width(&self, cx: &App) -> f32 {
+        self.grip.map_or_else(|| crate::persist::settings::snapshot(cx).restored_right_column_width() as f32, |g| g.0)
+    }
+
+    /// The docked preview's height: the grip's drag, else the saved height, else 16:9 of the column.
+    pub(crate) fn preview_height(&self, cx: &App) -> f32 {
+        self.grip.map_or_else(|| crate::persist::settings::snapshot(cx).restored_preview_height(f64::from(self.right_width(cx))) as f32, |g| g.1)
+    }
+
+    fn drag_grip(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
+        self.grip = Some((width.round(), height.round()));
+        self.dock.update(cx, |_, cx| cx.notify());
+        self.notify_bench(cx);
+    }
+
+    /// The drag ended: both sizes are saved (heights only in the Edit layout while a preview shows, which is when the
+    /// grip is there).
+    fn end_grip(&mut self, cx: &mut Context<Self>) {
+        let Some((w, h)) = self.grip.take() else { return };
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| {
+                s.update(|u| {
+                    u.right_column_width = f64::from(w);
+                    u.preview_pane_height = Some(f64::from(h));
+                })
+            });
+        }
+        self.dock.update(cx, |_, cx| cx.notify());
+        self.notify_bench(cx);
+    }
+
+    /// Double-click on the grip: the height follows the width at 16:9 again.
+    fn reset_preview_height(&mut self, cx: &mut Context<Self>) {
+        self.grip = None;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_pane_height = None));
+        }
+        self.dock.update(cx, |_, cx| cx.notify());
+        self.notify_bench(cx);
+    }
+
+    /// The window's stock library, once the install has loaded.
+    fn stock_library(&self, cx: &App) -> Option<ap_stock::StockLibrary> {
+        let bench = self.bench.upgrade()?;
+        let stock = bench.read(cx).stock_ui.stock.clone()?;
+        Some(stock.read(cx).library.clone())
     }
 
     /// Rebuilds the active tab's subjects and shows the chosen one (else the first).
@@ -253,7 +365,8 @@ impl Hub {
             return;
         };
         let has = self.has_install(cx);
-        self.subjects = subjects::subjects(&d.read(cx).store, active, has);
+        let own = self.own_kind(active, cx).map(|o| o.0);
+        self.subjects = subjects::subjects(&d.read(cx).store, active, has, own);
         let chosen = self.chosen.get(&active).and_then(|r| self.subjects.iter().position(|s| s.record == *r));
         let pick = chosen.or((!self.subjects.is_empty()).then_some(0));
         self.select(pick, window, cx);
@@ -280,22 +393,28 @@ impl Hub {
             return self.set_current(None, cx);
         };
         let has = self.has_install(cx);
-        let Some(kind) = subjects::kind_of(d.read(cx).store.record(s.record).type_name(), has) else { return self.set_current(None, cx) };
         let me = cx.entity().downgrade();
         let pane = if s.record == active {
+            let Some((kind, stock)) = self.own_kind(active, cx) else { return self.set_current(None, cx) };
+            // A pane of another kind (a weapon whose extension went off) goes.
+            if self.own.get(&active).is_some_and(|p| p.read(cx).kind != kind) {
+                self.own.remove(&active);
+            }
             match self.own.get(&active) {
                 Some(p) => p.clone(),
                 None => {
-                    let p = cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, window, cx));
+                    let waiter = if kind == Kind::Weapon { self.new_waiter() } else { 0 };
+                    let p = cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, stock, waiter, window, cx));
                     self.own.insert(active, p.clone());
                     p
                 }
             }
         } else {
+            let Some(kind) = subjects::kind_of(d.read(cx).store.record(s.record).type_name(), has) else { return self.set_current(None, cx) };
             let found = self.cache.iter().position(|(r, _)| *r == s.record).and_then(|i| self.cache.remove(i));
             let entry = match found {
                 Some(e) => e,
-                None => (s.record, cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, window, cx))),
+                None => (s.record, cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, None, 0, window, cx))),
             };
             let pane = entry.1.clone();
             self.cache.push_front(entry);
@@ -361,6 +480,10 @@ impl Hub {
             return;
         }
         let Some(pane) = self.current.clone() else { return };
+        // A weapon's recoil preview belongs to its tab (AP-PREV-54).
+        if pane.read(cx).kind == Kind::Weapon {
+            return;
+        }
         let name = pane.read(cx).name.to_string();
         // A referenced asset's preview leaves the cache for the lock; a tab's own stays the tab's until it closes.
         self.cache.retain(|(_, p)| p.entity_id() != pane.entity_id());
@@ -382,7 +505,8 @@ impl Hub {
                 let root = self.document.as_ref().and_then(|d| d.read(cx).root.clone());
                 let host_error = ViewportHost::global(cx).and_then(|h| h.status().error);
                 let light = self.shared.borrow().light;
-                let work = cx.guarded_spawn(move || data::load(root, host_error, light));
+                let stock_root = self.stock_library(cx).and_then(|l| l.cache_root());
+                let work = cx.guarded_spawn(move || data::load(root, host_error, light, stock_root));
                 let task = cx.spawn(async move |hub, cx| {
                     let loaded = work.await.unwrap_or_else(|| Err(text::FAILED.to_owned()));
                     hub.update(cx, |h, cx| {
@@ -563,6 +687,15 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) -> bool {
                 p.update(cx, |p, cx| p.frame(cx));
             }
         }
+        // The recoil preview's commands, from the palette or a menu (AP-CMD-49): Fire is one round there.
+        Command::Fire | Command::AimDownSights | Command::ResetRecoil => {
+            let Some(p) = hub.read(cx).current.clone().filter(|p| p.read(cx).kind == Kind::Weapon) else { return true };
+            p.update(cx, |p, cx| match command {
+                Command::Fire => p.fire_once(cx),
+                Command::AimDownSights => p.toggle_ads(cx),
+                _ => p.reset_recoil(cx),
+            });
+        }
         Command::PlayPause | Command::PreviousFrame | Command::NextFrame | Command::FirstFrame | Command::LastFrame => {
             let Some(p) = hub.read(cx).current_anim(cx) else { return true };
             p.update(cx, |p, cx| match command {
@@ -589,6 +722,7 @@ pub fn checked(command: Command, cx: &App) -> Option<bool> {
     match command {
         Command::MaximizePreview => Some(h.read(cx).maximized),
         Command::PreviewWindow => Some(h.read(cx).floating),
+        Command::AimDownSights => h.read(cx).current.as_ref().and_then(|p| p.read(cx).recoil.as_ref().map(|r| r.driver.aim_down_sights())),
         _ => None,
     }
 }
@@ -602,6 +736,18 @@ pub fn docked(record: RecordId, cx: &App) -> Option<AnyElement> {
         return None;
     }
     Some(hub.dock.clone().into_any_element())
+}
+
+/// The docked preview is a weapon's recoil preview: it takes the right column, the Inspector gives way.
+pub fn docked_recoil(record: RecordId, cx: &App) -> bool {
+    let Some(h) = hub(cx) else { return false };
+    let hub = h.read(cx);
+    !hub.floating && hub.active == Some(record) && hub.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon)
+}
+
+/// The right column's width beside an asset's editor (the corner grip's, AP-PREV-57).
+pub fn right_width(cx: &App) -> f32 {
+    hub(cx).map_or(Width::Sidebar.px(), |h| h.read(cx).right_width(cx))
 }
 
 /// The compact preview an xanim's editor shows (AP-PREV-58).

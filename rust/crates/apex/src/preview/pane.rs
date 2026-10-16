@@ -55,10 +55,21 @@ pub struct Pane {
     pub(super) name: SharedString,
     pub(super) hub: WeakEntity<Hub>,
     pub(super) shared: super::SharedState,
-    document: Entity<Document>,
+    pub(super) document: Entity<Document>,
+    /// A stock asset's preview reads the helper's caches (AP-PREV-02).
+    pub(super) stock: Option<Arc<ap_stock::StockPreviewSource>>,
+    /// The words "Loading…" stands for: preparing a stock preview, generating LODs.
+    pub(super) loading_text: SharedString,
+    /// Dragon started on the model's auto LODs (the loading text follows).
+    generating: Arc<AtomicBool>,
+    pub(super) image: Option<super::image::ImageView>,
+    pub(super) slots: Vec<super::slots::Slot>,
+    pub(super) recoil: Option<super::recoil::Recoil>,
+    /// `APEX_PREVIEW_SPIN` ran (once per pane).
+    pub(super) spin_started: bool,
     /// Shown in the xanim editor: no transport rows, a pop-out chip (AP-PREV-58).
     pub(super) compact: bool,
-    load: Option<Task<()>>,
+    pub(super) load: Option<Task<()>>,
     cancel: Option<CancelFlag>,
     pub(super) loading: bool,
     pub(super) loading_shown: bool,
@@ -108,6 +119,10 @@ fn depends(kind: Kind, schema: Option<&ap_gdf::AssetSchema>, key: &str) -> bool 
                 || key.ends_with("File")
                 || matches!(file_kind, Some((PropertyFileKind::Model, _)))
         }
+        // The image's source, or any texture file (AP-PREV-05).
+        Kind::Image => k == "baseimage" || matches!(file_kind, Some((PropertyFileKind::Texture, _))),
+        // Every key; the plan and the module's values are then compared as text.
+        Kind::Weapon => true,
         Kind::Anim => {
             ["filename", "previewmodel", "model", "type", "looping", "usebones", "node", "previewattachmodel", "previewalignparenttag"].contains(&k.as_str())
                 || matches!(file_kind, Some((PropertyFileKind::Anim | PropertyFileKind::Model, _)))
@@ -143,14 +158,14 @@ fn filled_slots(store: &ap_model::store::AssetStore, id: RecordId) -> usize {
 }
 
 enum Request {
-    Model { name: String, file: String },
+    Model { name: String, file: String, stock: bool },
     Material { name: String },
     Anim { name: String, fields: HashMap<String, String>, file: String, choice: ViewmodelChoice, parity: bool },
 }
 
 /// What a background load hands back.
 enum Done {
-    Model(Outcome<ModelReady>),
+    Model(Outcome<ModelReady>, Option<String>),
     Anim(Box<Outcome<AnimReady>>),
 }
 
@@ -158,7 +173,18 @@ enum Done {
 type Snapshots = (Vec<(String, String)>, Vec<(String, String)>);
 
 impl Pane {
-    pub fn new(hub: WeakEntity<Hub>, shared: super::SharedState, document: Entity<Document>, record: RecordId, kind: Kind, window: &mut Window, cx: &mut Context<Self>) -> Pane {
+    #[allow(clippy::too_many_arguments, reason = "what a pane is of: the hub, the asset, its kind, a stock source, a module waiter")]
+    pub fn new(
+        hub: WeakEntity<Hub>,
+        shared: super::SharedState,
+        document: Entity<Document>,
+        record: RecordId,
+        kind: Kind,
+        stock: Option<Arc<ap_stock::StockPreviewSource>>,
+        waiter: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Pane {
         let name: SharedString = document.read(cx).store.record(record).name().to_owned().into();
         let hands = cx.new(|cx| text_input("Viewhands xmodel", window, cx));
         let gun = cx.new(|cx| text_input("Gun xmodel", window, cx));
@@ -170,11 +196,31 @@ impl Pane {
                 this.apply_viewmodel(cx);
             }
         };
-        let subs = vec![
+        let mut subs = vec![
             cx.observe(&document, |this: &mut Pane, _, cx| this.document_changed(cx)),
             cx.subscribe_in(&hands, window, commit),
             cx.subscribe_in(&gun, window, commit),
         ];
+        let focus_root = cx.focus_handle();
+        let recoil = (kind == Kind::Weapon).then(|| super::recoil::Recoil::new(waiter, cx));
+        if kind == Kind::Weapon {
+            // The trigger is let go when the window deactivates or the keyboard leaves the preview (AP-PREV-63).
+            subs.push(cx.observe_window_activation(window, |p: &mut Pane, window, _| {
+                if !window.is_window_active() {
+                    p.release_trigger();
+                }
+            }));
+            subs.push(cx.on_focus_out(&focus_root, window, |p: &mut Pane, _, _, _| p.release_trigger()));
+            subs.push(cx.on_release(|p: &mut Pane, cx| {
+                // A closed preview stops waiting for its module's question.
+                if let (Some(r), Some(hub)) = (&p.recoil, p.hub.upgrade())
+                    && let Some(ext) = r.request.as_ref().map(|q| q.extension.clone())
+                {
+                    let waiter = r.waiter;
+                    hub.update(cx, |h, cx| h.withdraw(&ext, waiter, cx));
+                }
+            }));
+        }
         let mut pane = Pane {
             record,
             kind,
@@ -182,6 +228,13 @@ impl Pane {
             hub,
             shared,
             document,
+            stock,
+            loading_text: text::LOADING.into(),
+            generating: Arc::new(AtomicBool::new(false)),
+            image: (kind == Kind::Image).then(super::image::ImageView::default),
+            slots: Vec::new(),
+            recoil,
+            spin_started: false,
             compact: false,
             load: None,
             cancel: None,
@@ -205,7 +258,7 @@ impl Pane {
             deps: Vec::new(),
             notes: Vec::new(),
             refresh: None,
-            focus_root: cx.focus_handle(),
+            focus_root,
             focus_view: cx.focus_handle(),
             hands,
             gun,
@@ -318,14 +371,20 @@ impl Pane {
         let name = self.name.to_string();
         match self.kind {
             Kind::Model => {
+                // A stock model has no export file: the helper's caches are all there is to draw.
+                if let Some(stock) = &self.stock {
+                    return Ok(Request::Model { name: stock.name().to_owned(), file: stock.name().to_owned(), stock: true });
+                }
                 let file = file_value(store, self.record, PropertyFileKind::Model);
                 if file.trim().is_empty() {
                     return Err("No model filename set.".into());
                 }
-                Ok(Request::Model { name, file })
+                Ok(Request::Model { name, file, stock: false })
             }
             Kind::Material => {
-                if filled_slots(store, self.record) == 0 {
+                let name = self.stock.as_ref().map_or(name, |s| s.name().to_owned());
+                let filled = if self.stock.is_some() { self.slots.len() } else { filled_slots(store, self.record) };
+                if filled == 0 {
                     return Err("No texture slots are set on this material.".into());
                 }
                 if doc.root.is_none() {
@@ -338,6 +397,7 @@ impl Pane {
                 let file = file_value(store, self.record, PropertyFileKind::Anim);
                 Ok(Request::Anim { name, fields, file, choice: self.choice(cx), parity: parity() })
             }
+            Kind::Image | Kind::Weapon => Err(String::new()),
         }
     }
 
@@ -348,6 +408,26 @@ impl Pane {
         }
         self.load = None;
         self.set_playing(false, cx);
+        if self.kind == Kind::Weapon {
+            return self.reload_recoil(cx);
+        }
+        let cancel: CancelFlag = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
+        if self.kind == Kind::Image {
+            return self.reload_image(cancel, cx);
+        }
+        if self.stock.is_some() {
+            // The stock caches first (the helper's first view), then the load (AP-PREV-02).
+            let then = cancel.clone();
+            return self.after_stock(cancel, cx, move |p, cx| p.load_after_stock(then, cx));
+        }
+        self.load_after_stock(cancel, cx);
+    }
+
+    fn load_after_stock(&mut self, cancel: CancelFlag, cx: &mut Context<Self>) {
+        if self.kind == Kind::Material && (self.stock.is_some() || self.document.read(cx).root.is_some()) {
+            self.sync_slots(cx);
+        }
         if self.kind == Kind::Material {
             let doc = self.document.read(cx);
             let store = &doc.store;
@@ -368,8 +448,6 @@ impl Pane {
         if let Request::Anim { choice, .. } = &request {
             self.applied = (choice.hands.clone(), choice.gun.clone());
         }
-        let cancel: CancelFlag = Arc::new(AtomicBool::new(false));
-        self.cancel = Some(cancel.clone());
         self.begin_loading(cx);
         let Some(hub) = self.hub.upgrade() else { return };
         hub.update(cx, |h, cx| h.sync_overlay(cx));
@@ -388,15 +466,30 @@ impl Pane {
         let ready = match data {
             Ok(r) => r.clone(),
             Err(reason) => {
-                self.fail(Failure { error: reason.clone(), reason: Some(reason.clone()) }, cx);
+                // A stock model has no approximation to fall back on (AP-PREV-19).
+                let error = if matches!(request, Request::Model { stock: true, .. }) {
+                    "This model needs the Direct3D preview, which isn't available here.".to_owned()
+                } else {
+                    reason.clone()
+                };
+                self.fail(Failure { error, reason: Some(reason.clone()) }, cx);
                 return;
             }
         };
         let pd = ready.pd.clone();
         let flag = cancel.clone();
+        let generating = self.generating.clone();
+        generating.store(false, Ordering::Relaxed);
+        let root = self.document.read(cx).root.clone();
         let work = cx.guarded_spawn(move || match request {
-            Request::Model { name, file } => Done::Model(load::load_model(&pd, &name, &file)),
-            Request::Material { name } => Done::Model(load::load_material(&pd, &name)),
+            Request::Model { name, file, stock } => {
+                // Dragon's auto LODs when the install's Dragon offers them (AP-PREV-20); never for a stock model.
+                let dragon = if stock { None } else { root.as_deref().and_then(dragon_for) };
+                let flag_gen = generating.clone();
+                let (outcome, note) = load::load_model_auto(&pd, &name, &file, dragon.as_ref(), &move || flag_gen.store(true, Ordering::Relaxed), &flag);
+                Done::Model(outcome, note)
+            }
+            Request::Material { name } => Done::Model(load::load_material(&pd, &name), None),
             Request::Anim { name, fields, file, choice, parity } => {
                 Done::Anim(Box::new(load::load_anim(&pd, &AnimRequest { name: &name, fields: &fields, anim_file: &file, choice: &choice, parity }, &flag)))
             }
@@ -409,7 +502,7 @@ impl Pane {
                 }
                 match result {
                     None => p.fail(Failure { error: text::FAILED.into(), reason: None }, cx),
-                    Some(Done::Model(o)) => p.apply_model(o, &ready.env, cx),
+                    Some(Done::Model(o, note)) => p.apply_model(o, note, &ready.env, cx),
                     Some(Done::Anim(o)) => p.apply_anim(*o, &ready.env, cx),
                 }
             })
@@ -417,21 +510,39 @@ impl Pane {
         }));
     }
 
-    fn begin_loading(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn begin_loading(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
         self.loading_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(LOADING_DELAY_MS)).await;
-            this.update(cx, |p, cx| {
-                if p.loading {
-                    p.loading_shown = true;
-                    cx.notify();
-                }
-            })
-            .ok();
+            let mut going = this
+                .update(cx, |p, cx| {
+                    if p.loading {
+                        p.loading_shown = true;
+                        cx.notify();
+                    }
+                    p.loading
+                })
+                .unwrap_or(false);
+            // While it loads, the words follow what it is doing ("Generating LODs…").
+            while going {
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+                going = this
+                    .update(cx, |p, cx| {
+                        if p.generating.load(Ordering::Relaxed) && p.loading_text.as_ref() != ap_render::preview::auto_lod::GENERATING_TEXT {
+                            p.loading_text = ap_render::preview::auto_lod::GENERATING_TEXT.into();
+                            cx.notify();
+                        }
+                        p.loading
+                    })
+                    .unwrap_or(false);
+            }
         }));
     }
 
-    fn end_loading(&mut self) {
+    pub(super) fn end_loading(&mut self) {
+        if self.loading_text.as_ref() == ap_render::preview::auto_lod::GENERATING_TEXT {
+            self.loading_text = text::LOADING.into();
+        }
         self.loading = false;
         self.loading_shown = false;
         self.loading_timer = None;
@@ -466,7 +577,7 @@ impl Pane {
     }
 
     /// The viewport, made the first time something is drawn.
-    fn ensure_view(&mut self, env: &Arc<Environment>, cx: &mut Context<Self>) -> Option<ViewportHandle<PreviewRenderer>> {
+    pub(super) fn ensure_view(&mut self, env: &Arc<Environment>, cx: &mut Context<Self>) -> Option<ViewportHandle<PreviewRenderer>> {
         if let Some(v) = &self.view
             && Arc::ptr_eq(&v.env, env)
         {
@@ -511,7 +622,7 @@ impl Pane {
         }
     }
 
-    fn frame_on(&mut self, bounds: (Vec3, Vec3)) {
+    pub(super) fn frame_on(&mut self, bounds: (Vec3, Vec3)) {
         let (min, max) = bounds;
         self.frame_bounds = Some(bounds);
         self.camera = OrbitCamera::framed([min.x, min.y, min.z], [max.x, max.y, max.z]);
@@ -525,7 +636,7 @@ impl Pane {
         }
     }
 
-    fn apply_model(&mut self, outcome: Outcome<ModelReady>, env: &Arc<Environment>, cx: &mut Context<Self>) {
+    fn apply_model(&mut self, outcome: Outcome<ModelReady>, auto_lod_note: Option<String>, env: &Arc<Environment>, cx: &mut Context<Self>) {
         let ready = match outcome {
             Outcome::Cancelled => return,
             Outcome::Failed(f) => return self.fail(f, cx),
@@ -543,7 +654,7 @@ impl Pane {
         self.warnings = m.warnings.clone();
         if self.kind == Kind::Model {
             let lods: Vec<usize> = (0..m.lods.len()).map(|i| m.triangle_count(i)).collect();
-            let notes: Vec<String> = ready.prepared.conversion_note.clone().into_iter().collect();
+            let notes: Vec<String> = auto_lod_note.into_iter().chain(ready.prepared.conversion_note.clone()).collect();
             let bones = m.lods.first().map_or(0, |l| l.bones.len());
             let stats = text::model_stats(&text::ModelStats {
                 lod_triangles: &lods,
@@ -565,6 +676,7 @@ impl Pane {
             self.framed = Framed::Bounds;
         }
         self.push_camera(cx);
+        self.start_spin(cx);
         cx.notify();
     }
 
@@ -679,7 +791,8 @@ impl Pane {
 
     /// Looking through the rig's camera: first person on and the rig has a tag.
     pub(super) fn looks_through(&self, cx: &App) -> bool {
-        self.kind == Kind::Anim && self.hub_session(cx).first_person && self.anim.as_ref().is_some_and(|a| a.has_view_tag)
+        // A recoil preview is always first person (AP-PREV-61).
+        self.kind == Kind::Weapon || self.kind == Kind::Anim && self.hub_session(cx).first_person && self.anim.as_ref().is_some_and(|a| a.has_view_tag)
     }
 
     /// Sends the camera, the lighting and the first-person FOV to the render thread.
@@ -717,6 +830,8 @@ impl Pane {
         let Some(action) = super::input::action(e, self.looks_through(cx), session.fov) else { return };
         match action {
             super::input::CameraAction::Frame => self.frame(cx),
+            // The recoil preview's FOV is the anim previews' (AP-PREV-36); the wheel leaves it.
+            super::input::CameraAction::Fov(_) if self.kind == Kind::Weapon => {}
             super::input::CameraAction::Fov(fov) => {
                 self.shared.borrow_mut().session.fov = fov;
                 self.push_camera(cx);
@@ -885,6 +1000,13 @@ impl Pane {
     pub fn detached(&mut self, cx: &mut Context<Self>) {
         self.set_playing(false, cx);
     }
+}
+
+/// The install's Dragon, when it offers auto LODs (a registry read: off the UI thread).
+fn dragon_for(root: &std::path::Path) -> Option<ap_render::preview::auto_lod::Dragon> {
+    let registry = ap_files::components::ComponentRegistry::from_system()?;
+    let d = registry.dragon_auto_lod(Some(&root.to_string_lossy()))?;
+    ap_render::preview::auto_lod::Dragon::new(d.exe, &d.algo, d.gate_faces)
 }
 
 /// `APEX_PREVIEW_ANIM_PARITY=1`: APE's own evaluation (a verification switch).

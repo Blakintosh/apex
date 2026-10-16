@@ -26,20 +26,26 @@ pub struct Ready {
 /// The data, or why the renderer can't be used.
 pub type Loaded = Result<Ready, String>;
 
-/// Why the ToolsGfx renderer isn't tried at all (before any IO), or `None`.
-pub fn forced_off() -> Option<String> {
-    std::env::var("APEX_PREVIEW_RENDERER")
-        .ok()
-        .filter(|v| v.eq_ignore_ascii_case("gl"))
-        .map(|_| "OpenGL forced (APEX_PREVIEW_RENDERER=gl)".to_owned())
+/// `APEX_PREVIEW_RENDERER=warp` (or 0.4.4's `gl`): the port has no OpenGL approximation (AP-PREV-45); the switch draws
+/// with WARP, the software rasterizer, as a machine without a Direct3D 11 adapter does.
+pub fn force_warp() -> bool {
+    std::env::var("APEX_PREVIEW_RENDERER").is_ok_and(|v| v.eq_ignore_ascii_case("warp") || v.eq_ignore_ascii_case("gl"))
+}
+
+/// The pill a preview drawn by WARP shows, and its tooltip (AP-PREV-45): the renderer is the same, only slower.
+pub fn software_note(warp: bool, adapter: &str) -> Option<(&'static str, String)> {
+    warp.then(|| {
+        (
+            "Software rendering",
+            format!("No Direct3D 11 graphics adapter could draw the preview, so Windows' software rasterizer ({adapter}) draws it: the same frame, slower."),
+        )
+    })
 }
 
 /// Loads the data for the install at `root` (blocking: a background task). `host_error` is the viewport host's own
-/// failure (no device, no composition), which makes the renderer unavailable for the whole process.
-pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLightState) -> Loaded {
-    if let Some(reason) = forced_off() {
-        return Err(reason);
-    }
+/// failure (no device, no composition), which makes the renderer unavailable for the whole process. `stock_root` is the
+/// stock library's cache folder, so a stock asset's preview finds its helper-written caches (AP-PREV-02).
+pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLightState, stock_root: Option<PathBuf>) -> Loaded {
     if let Some(e) = host_error {
         return Err(format!("D3D11 interop unavailable: {e}"));
     }
@@ -48,7 +54,7 @@ pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLig
         return Err("ToolsGfx shader cache / techsetdefs not found under share\\".into());
     }
     let lookup = OverlayLookup::for_install(&root);
-    let data = RenderData::open(&root, DataOptions { lookup: Some(Box::new(lookup.clone())), ..DataOptions::default() }).map_err(|e| format!("{e:#}"))?;
+    let data = RenderData::open(&root, DataOptions { lookup: Some(Box::new(lookup.clone())), stock_root, ..DataOptions::default() }).map_err(|e| format!("{e:#}"))?;
     let data = Arc::new(data);
     let env = Environment::load(data.clone()).map_err(|e| format!("preview lighting unavailable: {e:#}"))?;
     // The default state's skybox, so the first frame has it.
@@ -97,4 +103,17 @@ pub fn snapshot(store: &AssetStore, id: ap_model::record::RecordId, keep: impl F
         store.effective_values(id).iter().filter(|(k, _)| keep(k)).map(|(k, v)| (fold_key(k).into_owned(), v.clone())).collect();
     out.sort();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_prev_45_a_warp_preview_says_it_draws_in_software() {
+        assert_eq!(software_note(false, "GPU"), None);
+        let (label, tip) = software_note(true, "Microsoft Basic Render Driver").expect("note");
+        assert_eq!(label, "Software rendering");
+        assert!(tip.contains("Microsoft Basic Render Driver"));
+    }
 }

@@ -3,10 +3,17 @@
 //! right column at 16:9 of the column (or the height the user gave it); in the Preview layout or its own window it
 //! takes the room.
 
+use titanium::preview_parts::CornerGrip;
 use titanium::prelude::*;
 
+use super::subjects::Kind;
 use super::{Hub, text};
 use crate::commands::Command;
+
+/// The rows an anim's transport takes under its render.
+const ANIM_TRANSPORT: f32 = 120.0;
+/// The room a material's summary and a row of its slot cards take under its sphere.
+const MATERIAL_SLOTS: f32 = 134.0;
 
 pub struct DockView {
     hub: WeakEntity<Hub>,
@@ -29,10 +36,12 @@ impl DockView {
         let h = hub.read(cx);
         let has_tab = h.active.is_some();
         let has_install = h.has_install(cx);
+        let stock = h.active_stock(cx);
         let label: SharedString = match (h.locked_name(), h.subject.and_then(|i| h.subjects.get(i))) {
             (Some(name), _) => name.to_owned().into(),
             (None, Some(s)) => s.label.clone().into(),
             (None, None) if !has_tab => "".into(),
+            (None, None) if stock.is_some() => text::stock_label(stock.as_ref().is_some_and(|o| o.loading)).into(),
             (None, None) if has_install => text::LABEL_NOTHING.into(),
             (None, None) => text::LABEL_NO_INSTALL.into(),
         };
@@ -69,6 +78,9 @@ impl DockView {
                 });
             if !locked && h.current.is_none() {
                 lock = lock.disabled("Nothing to lock");
+            } else if !locked && h.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon) {
+                // A weapon's recoil preview belongs to its tab (AP-PREV-54).
+                lock = lock.disabled("A weapon's recoil preview stays with its tab");
             }
             row = row.child(lock);
         }
@@ -96,24 +108,52 @@ impl Render for DockView {
         let body = match &h.current {
             Some(pane) => vstack().grow().pad(Space::S2).child(pane.clone()).into_any_element(),
             None => {
-                let empty = if h.active.is_none() {
-                    text::EMPTY_NO_TAB
+                let empty: SharedString = if h.active.is_none() {
+                    text::EMPTY_NO_TAB.into()
+                } else if let Some(origin) = h.active_stock(cx) {
+                    text::stock_empty(origin.loading, !origin.problem.is_empty(), &origin.kind()).into()
                 } else if h.has_install(cx) {
-                    text::EMPTY_NOTHING
+                    text::EMPTY_NOTHING.into()
                 } else {
-                    text::EMPTY_NO_INSTALL
+                    text::EMPTY_NO_INSTALL.into()
                 };
                 vstack().pad(Space::S4).align(Align::Center).child(text(Text::Caption, empty).fg(Fg::Subtle)).into_any_element()
             }
         };
-        let fill = h.floating || h.maximized;
+        // A weapon's recoil preview takes the column (AP-PREV-03).
+        let recoil = h.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon);
+        let fill = h.floating || h.maximized || recoil;
         let mut card = Card::new().holed().child(header).child(body);
         if fill {
-            card = card.grow();
-        } else if h.current.is_some() {
-            let saved = crate::persist::settings::snapshot(cx);
-            card = card.height(saved.restored_preview_height(f64::from(Width::Sidebar.px())) as f32);
+            return card.grow().into_any_element();
         }
-        card.into_any_element()
+        if h.current.is_none() {
+            return card.into_any_element();
+        }
+        // The corner grip sizes the column's width and the preview's height together; a double-click goes back to
+        // 16:9 (AP-PREV-57).
+        let (width, height) = (h.right_width(cx), h.preview_height(cx));
+        // An anim's transport (the slider, the notetrack strip and the readout) goes under the render, not into it.
+        // A material's summary and slots likewise (one row of cards; more scroll).
+        let transport = match h.current.as_ref().map(|p| p.read(cx)) {
+            Some(p) if p.kind == Kind::Anim => ANIM_TRANSPORT,
+            Some(p) if p.kind == Kind::Material && !p.slots.is_empty() => MATERIAL_SLOTS,
+            _ => 0.0,
+        };
+        card = card.height(height + transport);
+        let (resize, release, reset) = (self.hub.clone(), self.hub.clone(), self.hub.clone());
+        CornerGrip::new("preview-corner", width, height, card)
+            .on_resize(move |w, ht, window, cx| {
+                let max_w = (f32::from(window.bounds().size.width) - 420.0 - 260.0).max(280.0);
+                let max_h = (f32::from(window.bounds().size.height) - 260.0).max(120.0);
+                resize.update(cx, |h, cx| h.drag_grip(w.clamp(280.0, max_w.min(900.0)), ht.clamp(120.0, max_h), cx)).ok();
+            })
+            .on_release(move |_, cx| {
+                release.update(cx, |h, cx| h.end_grip(cx)).ok();
+            })
+            .on_reset(move |_, cx| {
+                reset.update(cx, |h, cx| h.reset_preview_height(cx)).ok();
+            })
+            .into_any_element()
     }
 }

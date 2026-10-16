@@ -631,16 +631,17 @@ impl Render for AssetEditor {
         let docked = crate::preview::docked(self.id, cx);
         let compact = crate::preview::compact(self.id, cx);
         // An xanim's editor holds its preview; its form takes the right column instead of the Inspector (AP-PREV-58).
-        let inspector = (self.inspector && !maximized && compact.is_none()).then(|| cached_view(&self.inspector_view, Width::Sidebar));
+        // A docked recoil preview takes the column; the Inspector gives way (AP-PREV-03). The column's width is the
+        // preview's corner grip's (AP-PREV-57).
+        let right_width = crate::preview::right_width(cx);
+        let inspector = (self.inspector && !maximized && compact.is_none() && !crate::preview::docked_recoil(self.id, cx))
+            .then(|| titanium::preview_parts::cached_view_px(&self.inspector_view, right_width));
         let right = match (docked, inspector) {
             (None, None) => None,
             (Some(dock), _) if maximized => Some(vstack().grow().child(dock).into_any_element()),
             (dock, inspector) => Some(
-                vstack()
-                    .width(Width::Sidebar)
-                    .gap(Space::S2)
-                    .children(dock)
-                    .children(inspector.map(|i| hstack().grow().child(i)))
+                SizedPane::new(right_width)
+                    .child(vstack().fill().gap(Space::S2).children(dock).children(inspector.map(|i| hstack().grow().child(i))))
                     .into_any_element(),
             ),
         };

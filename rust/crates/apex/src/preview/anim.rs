@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ap_audio::{NotetrackMarker, NotetrackTimeline, SeededChooser, SoundState};
+use ap_audio::{NotetrackTimeline, SeededChooser};
 use ap_render::preview::playback::PlaybackClock;
 use titanium::prelude::*;
 
@@ -84,23 +84,6 @@ impl Anim {
     /// The slider frame of the clock's time: (N − 1)·t.
     pub fn frame_of_clock(&self) -> f64 {
         f64::from(self.clock.normalized()) * f64::from(self.last_frame)
-    }
-
-    /// The marks under the slider: each marker's place, sounds that play in the accent, silent sounds in caution.
-    pub fn marks(&self) -> Vec<SliderMark> {
-        let last = self.last_frame.max(1) as f32;
-        self.timeline
-            .markers()
-            .iter()
-            .map(|m: &NotetrackMarker| SliderMark {
-                at: m.frame as f32 / last,
-                intent: match m.sound_state {
-                    SoundState::Playable => Some(Intent::Accent),
-                    SoundState::UnknownAlias | SoundState::NoRawFile | SoundState::Undecodable => Some(Intent::Caution),
-                    SoundState::None | SoundState::Pending => None,
-                },
-            })
-            .collect()
     }
 }
 

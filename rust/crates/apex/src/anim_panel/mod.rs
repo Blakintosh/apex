@@ -11,12 +11,16 @@ use std::collections::HashSet;
 
 use titanium::actions::{Focusable as _, InputEscape};
 use titanium::notes::RowSplitter;
+use titanium::preview_parts::KeepRoom;
 use titanium::prelude::*;
 
 use super::AssetEditor;
 use super::form::{Line, View};
 use super::notetracks::{DOCK_DEFAULT, DOCK_FOLDED, DOCK_KEY, DOCK_MIN, Dock};
 use super::widgets::Widget;
+
+/// The least the preview keeps above the notetracks dock (AP-ANIM-11).
+const PREVIEW_MIN: f32 = 140.;
 
 /// What the xanim editor keeps besides the editor's own state.
 pub(super) struct AnimUi {
@@ -136,11 +140,11 @@ impl AssetEditor {
                     })
                     .on_double_click(move |_, cx| double.update(cx, |e, cx| e.toggle_dock_folded(cx)));
                 let dock_height = if folded && ui.dragging.is_none() { DOCK_FOLDED } else { height };
-                vstack()
-                    .grow()
-                    .child(Card::new().holed().grow().child(preview))
-                    .child(splitter)
-                    .child(Card::new().height(dock_height).child(dock))
+                // The preview keeps at least 140 px: a tall dock gives way (AP-ANIM-11).
+                KeepRoom::new(Card::new().holed().grow().child(preview), Card::new().grow().child(dock), dock_height)
+                    .middle(splitter)
+                    .top_min(PREVIEW_MIN)
+                    .bottom_min(DOCK_FOLDED)
                     .into_any_element()
             }
             None if folded => vstack().grow().child(Card::new().height(DOCK_FOLDED).child(dock)).into_any_element(),

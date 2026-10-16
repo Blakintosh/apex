@@ -179,7 +179,8 @@ impl Dock {
             // The rows follow the timeline; the editor's state is read when the window is at hand.
             let this = cx.entity();
             cx.defer(move |cx| {
-                let Some(window) = cx.active_window() else { return };
+                // The window it is in, even while another app has the focus.
+                let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
                 window.update(cx, |_, window, cx| this.update(cx, |d, cx| d.sync(window, cx))).ok();
             });
         }

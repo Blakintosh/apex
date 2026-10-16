@@ -370,14 +370,19 @@ impl Dock {
                 .child(text(Text::MonoSmall, self.label.clone()).fg(Fg::Muted))
                 .child(divider());
         }
-        row = row.child(
-            hstack()
-                .grow()
-                .gap(Space::S1_5)
-                .align(Align::Center)
-                .child(text(Text::BodyStrong, "Notetracks").tooltip(tip.clone()))
-                .child(text(Text::Body, count).fg(Fg::Subtle).truncate().tooltip(tip)),
-        );
+        // The row's blank stretch folds the dock on a double-click, as the handle does (AP-ANIM-11).
+        let editor = self.editor.clone();
+        row = row
+            .child(
+                hstack()
+                    .gap(Space::S1_5)
+                    .align(Align::Center)
+                    .child(text(Text::BodyStrong, "Notetracks").tooltip(tip.clone()))
+                    .child(text(Text::Body, count).fg(Fg::Subtle).truncate().tooltip(tip)),
+            )
+            .child(titanium::preview_parts::ActiveSpacer::new("dock-transport-space").on_double_click(move |_, cx| {
+                editor.update(cx, |e, cx| e.toggle_dock_folded(cx)).ok();
+            }));
         if self.has_clip {
             let lp = this.clone();
             row = row.child(

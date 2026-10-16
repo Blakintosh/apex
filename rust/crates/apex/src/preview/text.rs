@@ -22,6 +22,24 @@ pub const EMPTY_NO_TAB: &str = "Open an asset to preview it.";
 pub const EMPTY_NOTHING: &str = "Nothing to preview: this asset doesn't reference a model, material, image or anim.";
 pub const EMPTY_NO_INSTALL: &str = "Model and anim previews need the BO3 install.";
 pub const LABEL_NOTHING: &str = "Nothing to preview";
+
+/// A stock tab's header label: "Reading…" while its fields are read, else "No preview" (AP-PREV-53).
+pub fn stock_label(loading: bool) -> &'static str {
+    if loading { "Reading…" } else { "No preview" }
+}
+
+/// Why a stock tab has no preview, in one line (AP-PREV-53).
+pub fn stock_empty(loading: bool, unreadable: bool, kind: &str) -> String {
+    if loading {
+        "Reading the asset from the game's files…".into()
+    } else if unreadable {
+        "Nothing to preview: the asset couldn't be read.".into()
+    } else if ap_stock::StockLibrary::has_preview_cache(kind) {
+        "This asset can't be previewed: the stock helper isn't installed.".into()
+    } else {
+        format!("Stock {}s can't be previewed yet. Create a local copy to preview it.", ap_stock::types::noun(kind))
+    }
+}
 pub const LABEL_NO_INSTALL: &str = "Needs the BO3 install";
 
 /// "Locked to <name>. Click to follow the active asset again".
@@ -149,6 +167,17 @@ mod tests {
         assert_eq!(transport(4.0, 120, 0.13, 4.0, 30.0), "  4 / 120  ·  0.13s / 4.00s  ·  30 fps");
         assert_eq!(transport(119.0, 120, 3.97, 4.0, 29.97), "119 / 120  ·  3.97s / 4.00s  ·  30 fps");
         assert_eq!(transport(2.0, 12, 0.5, 12.5, 24.5), " 2 / 12  ·   0.50s / 12.50s  ·  24.5 fps");
+    }
+
+    #[test]
+    fn ap_prev_53_stock_tabs_say_why_there_is_no_preview() {
+        assert_eq!(stock_label(true), "Reading…");
+        assert_eq!(stock_label(false), "No preview");
+        assert_eq!(stock_empty(true, false, "xmodel"), "Reading the asset from the game's files…");
+        assert_eq!(stock_empty(false, true, "xmodel"), "Nothing to preview: the asset couldn't be read.");
+        assert_eq!(stock_empty(false, false, "material"), "This asset can't be previewed: the stock helper isn't installed.");
+        assert!(stock_empty(false, false, "weapon").starts_with("Stock "));
+        assert!(stock_empty(false, false, "weapon").ends_with("s can't be previewed yet. Create a local copy to preview it."));
     }
 
     #[test]
