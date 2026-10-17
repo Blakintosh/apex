@@ -5,7 +5,11 @@
 #   $env:APEX_TEST_BO3   the Black Ops III folder to copy from (required)
 #   $env:APEX_TEST_GDTS  optional: GDT file names in source_data to copy, separated by ';' (default: the 8 smallest
 #                        over 2 KB)
-param([Parameter(Mandatory = $true)][string]$Data)
+#   $env:APEX_TEST_CASES     "off" leaves out the case GDTs (default: on). Each case is one GDT with the files its asset
+#                            names, and the kick-table sidecar. assets.md lists them.
+#   -Bulk                    also copies the 50 GDTs in $bulkGdts (about 19,500 assets, 14.6 MB) for perf runs. Their
+#                            files aren't copied, so their file rows show as missing.
+param([Parameter(Mandatory = $true)][string]$Data, [switch]$Bulk)
 $ErrorActionPreference = 'Stop'
 
 $bo3 = $env:APEX_TEST_BO3
@@ -54,6 +58,21 @@ function Copy-Rel([string]$rel) {
     Copy-Item -Recurse -Force -LiteralPath $from $to
     return $true
 }
+# Image caches are named after their source file (as APE converted it, often .tiff): <name>.<ext>_<n>_<hash>.lz4, under
+# a folder per class. $images holds the lower-case base names of the images whose caches to copy.
+function Copy-ImageCaches([hashtable]$images) {
+    $cacheRoot = Join-Path $bo3 'share\assetconvert\ToolsGfx\images\v20'
+    if ($images.Count -gt 0 -and (Test-Path $cacheRoot)) {
+        foreach ($c in [IO.Directory]::EnumerateFiles($cacheRoot, '*.lz4', [IO.SearchOption]::AllDirectories)) {
+            $name = [IO.Path]::GetFileName($c)
+            $m = [regex]::Match($name, '^(.+?)\.(tif|tiff|png|tga|exr)_', 'IgnoreCase')
+            if ($m.Success -and $images.ContainsKey($m.Groups[1].Value.ToLowerInvariant())) {
+                Copy-Rel $c.Substring($bo3.TrimEnd('\').Length + 1) | Out-Null
+            }
+        }
+    }
+}
+
 # Copies a GDT (path relative to the install) and the files it names. Image sources are copied unless $noExr and they're
 # .exr (the skies' are hundreds of MB; their APE caches are enough). Every image named goes in $images, a cube's six faces
 # included, so its caches are copied below.
@@ -109,17 +128,103 @@ if ($previewGdt -ne 'none' -and (Test-Path -LiteralPath $previewPath)) {
             if (Select-String -LiteralPath $g.FullName -Pattern $pattern -Quiet) { Copy-GdtWithFiles "model_export\$($g.Name)" $images -noExr }
         }
     }
-    # Image caches are named after their source file (as APE converted it, often .tiff): <name>.<ext>_<n>_<hash>.lz4,
-    # under a folder per class.
-    $cacheRoot = Join-Path $bo3 'share\assetconvert\ToolsGfx\images\v20'
-    if ($images.Count -gt 0 -and (Test-Path $cacheRoot)) {
-        foreach ($c in [IO.Directory]::EnumerateFiles($cacheRoot, '*.lz4', [IO.SearchOption]::AllDirectories)) {
-            $name = [IO.Path]::GetFileName($c)
-            $m = [regex]::Match($name, '^(.+?)\.(tif|tiff|png|tga|exr)_', 'IgnoreCase')
-            if ($m.Success -and $images.ContainsKey($m.Groups[1].Value.ToLowerInvariant())) {
-                Copy-Rel $c.Substring($bo3.TrimEnd('\').Length + 1) | Out-Null
+    Copy-ImageCaches $images
+}
+
+# The cases (assets.md says which asset each one opens). Each is one GDT, copied with the files its asset names: directly,
+# or through the assets it names (a material's image rows, a model's skinOverride materials and their images), and the
+# image caches of those images. Kick: the GDT gets a .gdtx sidecar with the weapon-tech block (24 wtKick rows).
+if ($env:APEX_TEST_CASES -eq 'off') { $cases = @() } else { $cases = @(
+    @{ Gdt = 'ak47_stats.gdt'; Asset = 'h1_ak47_mp'; Kick = $true }      # kick table: 24 wtKick rows
+    @{ Gdt = 'entitysoundimpacts.gdt'; Asset = 'entity_rifle_player' }   # key matrix: 8 rows by 4 columns
+    @{ Gdt = 'entityfximpacts.gdt'; Asset = 'entity_enter' }             # key matrix: 10 rows by 6 columns
+    @{ Gdt = 'ww2_foliage_model_files.gdt'; Asset = 'mtl_fan_palm_tree_bark_01' }   # material with image file rows
+    @{ Gdt = 'ww2_foliage_model_files.gdt'; Asset = 'i_fan_palm_tree_bark_01_c' }   # image: a file row (baseImage)
+    @{ Gdt = 'melee_bowie.gdt'; Asset = 't7_loot_melee_bowie_view_ub' }             # model: skinOverride, 4 surfaces
+) }
+$caseImages = @{}
+$fileRx = '\.(xmodel_bin|xmodel_export|xanim_bin|xanim_export|tif|tiff|png|tga|exr)$'
+
+function Get-GdtText([string]$path) {
+    [IO.File]::ReadAllText($path, [Text.Encoding]::GetEncoding(1252))
+}
+
+function Test-AssetName([string]$text, [string]$name) {
+    [regex]::IsMatch($text, '(?m)^\s*"' + [regex]::Escape($name) + '"\s*[\(\[]')
+}
+
+# Copies the files asset $asset of $text names, following the asset names it holds (depth-limited).
+function Copy-CaseFiles([string]$text, [string]$asset, [int]$depth) {
+    if ($depth -gt 4) { return }
+    $block = [regex]::Match($text, '(?ms)^\s*"' + [regex]::Escape($asset) + '"\s*[\(\[][^\r\n]*\r?\n\s*\{(.*?)^\s*\}')
+    if (-not $block.Success) { return }
+    foreach ($pair in [regex]::Matches($block.Groups[1].Value, '"([^"\r\n]*)"\s+"([^"\r\n]*)"')) {
+        foreach ($token in [regex]::Split($pair.Groups[2].Value, '\\r\\n|\s+')) {
+            if (-not $token) { continue }
+            $path = $token.Replace('\\', '\').Replace('/', '\').TrimStart('\')
+            if ($path -match $fileRx) {
+                foreach ($root in '', 'model_export', 'xanim_export', 'texture_assets') {
+                    $rel = if ($root) { Join-Path $root $path } else { $path }
+                    if (Copy-Rel $rel) {
+                        # An xmodel_bin is the compiled form of its export (xmodel_export): the preview reads both.
+                        if ($rel -match '\.xmodel_bin$') { Copy-Rel ([IO.Path]::ChangeExtension($rel, '.xmodel_export')) | Out-Null }
+                        if ($rel -match '\.(tif|tiff|png|tga|exr)$') { $caseImages[[IO.Path]::GetFileNameWithoutExtension($rel).ToLowerInvariant()] = $true }
+                        break
+                    }
+                }
+            } elseif (Test-AssetName $text $token) {
+                Copy-CaseFiles $text $token ($depth + 1)
             }
         }
+    }
+}
+
+foreach ($case in $cases) {
+    $gdtFile = Join-Path $source $case.Gdt
+    if (-not (Test-Path -LiteralPath $gdtFile)) { continue }
+    Copy-Item -Force -LiteralPath $gdtFile (Join-Path $install 'source_data')
+    $sidecar = "${gdtFile}x"
+    if (Test-Path -LiteralPath $sidecar) { Copy-Item -Force -LiteralPath $sidecar (Join-Path $install 'source_data') }
+    Copy-CaseFiles (Get-GdtText $gdtFile) $case.Asset 0
+    if ($case.Kick) {
+        # weapon-tech's record list (wtKick1..wtKick24, the fixture manifest's max): ads,gun,bullet,dir,dev,sMin,sMax,pitchScale.
+        $rows = foreach ($i in 1..24) {
+            $n = $i - 1
+            $ads = $n % 2
+            $gun = [math]::Floor($n / 2) % 2
+            $bullet = $n % 6
+            $dir = ($n * 15) % 360
+            "`t`t`"wtKick$i`" `"$ads,$gun,$bullet,$dir,1.5,0.35,1.3,1`"`r`n"
+        }
+        $block = "`t`"$($case.Asset)`" ( `"weapon-tech`" )`r`n`t{`r`n`t`t`"wtEnabled`" `"1`"`r`n" + ($rows -join '') + "`t}`r`n"
+        [IO.File]::WriteAllText((Join-Path $install "source_data\$($case.Gdt)x"), "{`r`n$block}`r`n")
+    }
+}
+Copy-ImageCaches $caseImages
+
+# -Bulk: 50 GDTs chosen for perf runs (the smallest bytes per asset, at least 50 files and 3,000 assets). Their files
+# aren't copied.
+if ($Bulk) {
+    $bulkGdts = @(
+        'impactsfxtables.gdt', 'impactsoundstables.gdt', 'physicsettings.gdt', 'wpn_t7_camo.gdt', 's2_prussia_models.gdt',
+        'weaponattachments.gdt', 'special_flammenwerfer_s2.gdt', 'mwr_lsr2_model_files.gdt', 'ww2_lsr_model_files.gdt',
+        'ww2_foliage_2_model_files.gdt', 'mwr_brn_model_files.gdt', 'ww2_concrete_model_files.gdt', 'ww2_brick_model_files.gdt',
+        'ww2_window_model_files.gdt', 'mwr_concrete_model_files.gdt', 'mwr_rubble_model_files.gdt', 's2_stalingrad_models.gdt',
+        'mwr_ctk_model_files.gdt', 'rumble.gdt', 'mwr_mp2_model_files.gdt', 'mwr_bla_model_files.gdt', 'ww2_foliage_model_files.gdt',
+        't7_rumble_assets.gdt', 'veh_t7_dlc3_raps_hydra.gdt', 'tracersettings.gdt', 'ww2_cor_material_output.gdt',
+        'ww2_gib_model_files.gdt', 'wpn_t7_special_discgun_anims.gdt', 's2_stl_all_models.gdt', 's2_windows_bulk.gdt',
+        's2_par_fences.gdt', 'bean_variants_s2.gdt', 'lasersettings.gdt', 'mwr_backlot_models.gdt', 's2_zombie_models.gdt',
+        's2_berlin_models.gdt', 'ssi.gdt', 's2_wpn_xcam.gdt', 's2_london_all_models.gdt', 'playerfxtables.gdt',
+        't7_images_zm_stalingrad_auto.gdt', 'ww2_cor2_material_output.gdt', 't7_generic_filter_sta_sentinel.gdt',
+        'c_t8_wz_characters.gdt', 'hero_flamethrower.gdt', 'character_customization.gdt', 'mwr_backlot_model_files.gdt',
+        'h1_karelia_models.gdt', 'shellshock_assets.gdt'
+    )
+    foreach ($name in $bulkGdts) {
+        $gdtFile = Join-Path $source $name
+        if (-not (Test-Path -LiteralPath $gdtFile)) { continue }
+        Copy-Item -Force -LiteralPath $gdtFile (Join-Path $install 'source_data')
+        $sidecar = "${gdtFile}x"
+        if (Test-Path -LiteralPath $sidecar) { Copy-Item -Force -LiteralPath $sidecar (Join-Path $install 'source_data') }
     }
 }
 
