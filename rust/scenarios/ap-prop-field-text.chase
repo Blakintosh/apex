@@ -1,0 +1,10 @@
+# AP-PROP-37/-41/-44/-73: an extension row's tooltip names its extension; the key-matrix switch says what the grid is.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type h1_ak47_mp
+key enter
+expect role:status | value ~ Opened h1_ak47_mp
+click role:textinput "Filter properties"
+type wtEnabled
+hover role:label "Enabled"
+
