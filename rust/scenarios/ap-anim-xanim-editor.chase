@@ -1,0 +1,128 @@
+# AP-ANIM-01, -05, -06, -10, -11, -12; AP-NOTE-08, -10, -13, -14, -21, -22, -25..28: the xanim editor (preview over the
+# notetracks dock, a short properties panel on the right) and the dock's transport, lanes, table and keys, on the AN-94
+# reload anim. The lanes' value is their announcement ("12 notes. Frame 36 of 79. Selected: ..."), which is how a scenario
+# reads the playhead and the selection. Chase has no double-click, no held Shift and no Esc in the middle of a drag, so the
+# FX double-click add, Shift's quarter speed and the drag cancel are unit tests (ap_note_27_*, ap_note_08_*, layout.rs).
+
+timeout 40000
+expect role:status | value ~ Loaded
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+
+# The layout: the preview over the dock in the centre, the panel on the right (AP-ANIM-01, AP-NOTE-21).
+expect role:button "Previous frame (← or ,)"
+expect role:button "Play or pause animation"
+expect role:button "Next frame (→ or .)"
+expect role:checkbox "Loop" | checked
+expect role:button "+ Add note"
+expect role:list "Properties"
+expect role:button "Problems  0"
+expect #dock-split | value = 340 px
+expect #note-lanes | value ~ 12 notes.
+expect role:row "Sound · fly_an94_mag_out"
+
+# Ruler and lane scrub: a press on an empty part of a lane puts the playhead on the frame under it (AP-NOTE-26).
+click #note-lanes
+expect #note-lanes | value ~ Frame 36 of 79
+
+# The transport keys run the preview's own commands wherever the focus is in the dock (AP-NOTE-22).
+key right
+expect #note-lanes | value ~ Frame 37 of 79
+key left
+expect #note-lanes | value ~ Frame 36 of 79
+key .
+expect #note-lanes | value ~ Frame 37 of 79
+key ,
+expect #note-lanes | value ~ Frame 36 of 79
+key end
+expect #note-lanes | value ~ Frame 79 of 79
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+click role:button "Next frame (→ or .)"
+expect #note-lanes | value ~ Frame 1 of 79
+click role:button "Previous frame (← or ,)"
+expect #note-lanes | value ~ Frame 0 of 79
+# Space plays; the playhead leaves frame 0 and Space again stops it.
+key space
+expect #note-lanes | not value ~ Frame 0 of 79
+key space
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+
+# Marker select: a click selects the note and seeks there, paused; its table row is selected too (AP-NOTE-14). Selecting
+# from the table never seeks.
+drag 0 0 640,795
+expect #note-lanes | value ~ Selected: Sound · fly_an94_mag_out
+expect #note-lanes | value ~ Frame 23 of 79
+expect role:row "Sound · fly_an94_mag_out" | selected
+key home
+click role:row "Sound · clip_out"
+expect role:row "Sound · clip_out" | selected
+expect #note-lanes | value ~ Selected: Sound · clip_out
+expect #note-lanes | value ~ Frame 0 of 79
+
+# Retime by drag: the marker's frame is one undo step, the playhead is not re-seeked on release (AP-NOTE-27).
+drag 55 0 640,795
+expect #note-lanes | value ~ frame 28
+expect #note-lanes | value ~ Frame 28 of 79
+key ctrl-z
+expect role:status | value ~ Undid Frame
+expect #note-lanes | value ~ frame 23
+
+# Lane keys: Ctrl+arrows go to the next note, ↑ ↓ change lane and pick the note nearest the playhead (AP-NOTE-28).
+key home
+click #note-lanes
+key up
+expect #note-lanes | value ~ Selected: Sound
+key down
+expect #note-lanes | value ~ exported in the xanim
+key up
+key ctrl-right
+expect #note-lanes | value ~ Selected: Sound
+
+# Insert adds a note on the lane at the playhead, Delete removes the selected entry note (AP-NOTE-28, AP-NOTE-13).
+key up
+key home
+key insert
+expect #note-lanes | value ~ 13 notes.
+# Insert moved the focus to the new note's first field; a click on its pill (frame 1, at the left) selects it and puts the
+# keys back on the lanes.
+drag 0 0 380,795
+expect #note-lanes | value ~ Selected: Sound  ·  frame 1
+key delete
+expect #note-lanes | value ~ 12 notes.
+click role:button "+ Add note"
+expect #note-lanes | value ~ 13 notes.
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.
+
+# The card panel: ⌕ opens the filter, Ctrl+F focuses it, Esc clears then closes it, View all restores (AP-ANIM-06, -10).
+click role:button "Filter properties (Ctrl+F)"
+expect role:textinput "Filter properties" | focused
+type zzzz
+expect role:button "View all"
+click role:button "View all"
+expect no role:button "View all"
+expect no role:textinput "Filter properties"
+click role:list "Properties"
+key ctrl-f
+expect role:textinput "Filter properties" | focused
+type loop
+expect role:checkbox "Looping"
+expect no role:checkbox "Use Bones (Not viewmodel)"
+key escape
+expect role:textinput "Filter properties" | value =
+key escape
+expect no role:textinput "Filter properties"
+expect role:checkbox "Use Bones (Not viewmodel)"
+
+# The dock's splitter: a drag below 160 px folds it to the transport row, another unfolds it (AP-ANIM-11).
+drag 0 -80 #dock-split
+expect #dock-split | value = 420 px
+drag 0 80 #dock-split
+expect #dock-split | value = 340 px
+drag 0 400 #dock-split
+expect no #note-lanes
+expect role:button "Play or pause animation"

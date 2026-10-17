@@ -232,3 +232,19 @@ fn ap_note_05_a_shown_marker_is_kept_only_while_it_matches_the_entry() {
     let fresh = current_markers(&moved, Some(clip));
     assert_eq!((fresh[0].frame, fresh[0].label.as_str()), (9, "Note 1"));
 }
+
+#[test]
+fn ap_note_10_params_show_where_the_rules_show_them_and_both_when_no_rules_ran() {
+    assert!(uses_param(Some(false), true));
+    assert!(!uses_param(Some(true), true));
+    assert!(uses_param(Some(true), false), "no deffile ran: both show");
+    assert!(!uses_param(None, false), "a note without the parameter shows none");
+}
+
+#[test]
+fn ap_note_13_a_note_whose_action_was_empty_or_none_is_added() {
+    assert!(is_added(Some("")));
+    assert!(is_added(Some(" None ")));
+    assert!(!is_added(Some("Play Fx")));
+    assert!(!is_added(None));
+}

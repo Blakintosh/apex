@@ -22,6 +22,7 @@ use titanium::note_picker::{NoteGroups, NotePicker, NotePickerEvent};
 use titanium::prelude::*;
 
 use super::{AssetEditor, EditorEvent};
+use crate::editor::widgets::Widget;
 use crate::preview::Pane;
 use layout::{LaneMarker, Layout};
 use model::{Lane, NoteRow, Rows, Writes};
@@ -108,6 +109,8 @@ pub struct Dock {
     // ── The table ──
     list: FlowListState,
     can_add: bool,
+    /// The dock body's height as last drawn: the lanes and the table split it (AP-NOTE-08).
+    body_height: f32,
 }
 
 impl Dock {
@@ -146,6 +149,7 @@ impl Dock {
             scrubbing: false,
             list: FlowListState::new(0),
             can_add: true,
+            body_height: 0.,
         }
     }
 
@@ -275,9 +279,21 @@ impl Dock {
     /// Makes the fields' editors (the editor's own widgets) and each note's action picker, and brings them up to date.
     fn sync_editors(&mut self, editor: &Entity<AssetEditor>, window: &mut Window, cx: &mut Context<Self>) {
         let props: Vec<usize> = self.fields.values().flat_map(|f| [f.frame, f.param1, f.param2]).flatten().collect();
+        // The deffile's titles for the action's parameters are the fields' placeholders (AP-NOTE-10).
+        let names: Vec<(usize, String)> = self
+            .fields
+            .values()
+            .flat_map(|f| [f.param1.map(|p| (p, f.param1_name.clone())), f.param2.map(|p| (p, f.param2_name.clone()))])
+            .flatten()
+            .collect();
         editor.update(cx, |e, cx| {
             for p in props {
                 e.ensure_widget(p, window, cx);
+            }
+            for (p, name) in names {
+                if let Some(Widget::Text(input)) = e.widgets.get(&p) {
+                    input.update(cx, |input, cx| input.set_placeholder(name, window, cx));
+                }
             }
         });
         for (key, f) in self.fields.clone() {
@@ -570,7 +586,7 @@ impl AssetEditor {
         let param2 = find("actionparam2");
         let linked = link.map(|i| self.states[i].value.trim().to_owned()).filter(|v| !v.is_empty());
         let rules = self.overlay.is_some();
-        let uses = |p: Option<usize>| p.is_some_and(|i| !rules || !self.states[i].hidden);
+        let uses = |p: Option<usize>| model::uses_param(p.map(|i| self.states[i].hidden), rules);
         let title = |suffix: &str, fallback: &str| {
             self.overlay
                 .as_ref()
@@ -582,7 +598,7 @@ impl AssetEditor {
                 .unwrap_or_else(|| fallback.to_owned())
         };
         let action_state = action.map(|i| &self.states[i]);
-        let added = action_state.is_some_and(|s| s.was.as_deref().is_some_and(|w| matches!(w.trim(), "" | "None")));
+        let added = action_state.is_some_and(|s| model::is_added(s.was.as_deref()));
         RowFields {
             frame,
             action,

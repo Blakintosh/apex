@@ -396,6 +396,17 @@ pub fn nudged(frame: i32, delta: i32, last_frame: i32) -> i32 {
     (frame + delta).clamp(1, top.max(1))
 }
 
+/// Whether the deffile's rules show a parameter field: no rules ran (both show), or the field is not hidden. A note
+/// without that parameter shows none (AP-NOTE-10).
+pub(super) fn uses_param(hidden: Option<bool>, rules_ran: bool) -> bool {
+    hidden.is_some_and(|h| !rules_ran || !h)
+}
+
+/// A note added this session: its action was empty or None when the entry opened (AP-NOTE-13).
+pub(super) fn is_added(was: Option<&str>) -> bool {
+    was.is_some_and(|w| matches!(w.trim(), "" | "None"))
+}
+
 #[cfg(test)]
 #[path = "model_tests.rs"]
 mod tests;

@@ -14,6 +14,12 @@ pub const BOTTOM: f32 = 8.;
 pub const PILL_HEIGHT: f32 = 22.;
 const ROW_GAP: f32 = 2.;
 const LANE_PAD: f32 = 3.;
+/// The table's row, its header, and the transport row and two dividers above the lanes (AP-NOTE-08).
+pub const ROW_HEIGHT: f32 = 32.;
+pub const TABLE_HEADER: f32 = 28.;
+pub const TRANSPORT_HEIGHT: f32 = 40.;
+pub const MIN_TABLE_ROWS: usize = 3;
+pub const MIN_LANES_HEIGHT: f32 = 64.;
 pub const DRAG_SLOP: f32 = 3.;
 const SNAP_PIXELS: f32 = 6.;
 pub const FINE_FACTOR: f32 = 0.25;
@@ -57,6 +63,68 @@ pub struct Layout {
     pub rows: Vec<usize>,
     pub lane_tops: Vec<f32>,
     pub height: f32,
+}
+
+/// Splits the dock body's height into the lanes' band and the table (AP-NOTE-08): the table snaps to whole rows and
+/// keeps at least three; the lanes get the rest, at least 64 px, and scroll when their layout is taller.
+/// Returns `(lanes, table)`. An unknown body height gives the lanes their natural height.
+pub fn split(body: f32, natural: f32) -> (f32, f32) {
+    let avail = body - TRANSPORT_HEIGHT - 2.;
+    if avail <= 0. {
+        return (natural.max(MIN_LANES_HEIGHT), 0.);
+    }
+    let rows = ((avail - natural - TABLE_HEADER) / ROW_HEIGHT).floor().max(MIN_TABLE_ROWS as f32);
+    let table = TABLE_HEADER + rows * ROW_HEIGHT;
+    ((avail - table).max(MIN_LANES_HEIGHT), table)
+}
+
+/// One step of a marker drag (AP-NOTE-27): where the dragged x is now, the frame it drops on and what it snapped to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DragStep {
+    pub drag_x: f32,
+    pub frame: i32,
+    pub snapped: Option<String>,
+}
+
+/// Whether a press has moved far enough to be a drag (3 px).
+pub fn past_slop(press_x: f32, x: f32) -> bool {
+    (x - press_x).abs() >= DRAG_SLOP
+}
+
+/// A drag tick: `press_x` and `press_frame` are where and on what the marker was grabbed, `drag_x`/`last_x` the
+/// running drag position and the last pointer x. Shift moves the marker at a quarter of the pointer's speed; the marker
+/// keeps the spot it was grabbed by; the frame is clamped to 1..last; without Alt it snaps (see [`snap`]).
+#[allow(clippy::too_many_arguments, reason = "the state of one drag tick, kept flat for the test")]
+pub fn drag_step(
+    press_x: f32,
+    press_frame: i32,
+    drag_x: f32,
+    last_x: f32,
+    x: f32,
+    shift: bool,
+    alt: bool,
+    parked: f64,
+    markers: &[LaneMarker],
+    last: i32,
+    width: f32,
+) -> DragStep {
+    let dx = x - last_x;
+    let drag_x = drag_x + if shift { dx * FINE_FACTOR } else { dx };
+    let grab = press_x - x_of(f64::from(press_frame.min(last)), last, width);
+    let at = drag_x - grab;
+    let mut frame = (frame_at(at, last, width).round() as i32).clamp(1, last.max(1));
+    let mut snapped = None;
+    if !alt {
+        (frame, snapped) = snap(frame, at, parked, markers, last, width);
+    }
+    DragStep { drag_x, frame, snapped }
+}
+
+/// The marker of `lane` nearest `playhead` (a frame past the end counts as the last), for ↑ ↓ (AP-NOTE-28).
+pub fn nearest_in_lane(markers: &[LaneMarker], lane: Lane, playhead: f64, last: i32) -> Option<usize> {
+    let top = f64::from(last.max(0));
+    let d = |f: i32| (f64::from(f).min(top) - playhead).abs();
+    markers.iter().enumerate().filter(|(_, m)| m.lane == lane).min_by(|(_, a), (_, b)| d(a.frame).total_cmp(&d(b.frame))).map(|(i, _)| i)
 }
 
 pub fn track_width(width: f32) -> f32 {
@@ -344,6 +412,54 @@ mod tests {
         assert_eq!(snap(51, x_of(51., 100, 498.), 0., &markers, 100, 498.), (50, Some("fire".into())));
         assert_eq!(snap(52, x_of(52., 100, 498.), 0., &markers, 100, 498.), (52, None));
         assert_eq!(snap(20, x_of(21., 100, 498.), 21.4, &markers, 100, 498.), (21, Some("playhead".into())));
+    }
+
+    #[test]
+    fn ap_note_08_the_table_snaps_to_whole_rows_and_the_lanes_scroll_when_squeezed() {
+        // Roomy: the lanes keep their height, the table takes whole rows of what is left.
+        let (lanes, table) = split(600., 100.);
+        assert!(lanes >= 100.);
+        assert!(((table - TABLE_HEADER) / ROW_HEIGHT).fract().abs() < 1e-4);
+        assert!((lanes + table - (600. - TRANSPORT_HEIGHT - 2.)).abs() < 1e-3);
+        // Tight: the table keeps three rows, the lanes shrink (to scroll), never below 64.
+        let (lanes, table) = split(300., 180.);
+        assert_eq!(table, TABLE_HEADER + 3. * ROW_HEIGHT);
+        assert!((MIN_LANES_HEIGHT..180.).contains(&lanes));
+        let (lanes, _) = split(200., 180.);
+        assert_eq!(lanes, MIN_LANES_HEIGHT);
+        // Unknown height.
+        assert_eq!(split(0., 90.), (90., 0.));
+    }
+
+    #[test]
+    fn ap_note_27_a_drag_starts_after_three_px_keeps_its_grab_clamps_and_goes_quarter_speed_with_shift() {
+        assert!(!past_slop(100., 102.9) && past_slop(100., 103.) && past_slop(100., 97.));
+        let markers = [m("a", 40, Lane::Notes, "a")];
+        let (last, width) = (100, 1000.);
+        let x40 = x_of(40., last, width);
+        // Grabbed 5 px right of the pill's frame; moving by one frame's width moves the frame by one.
+        let per_frame = track_width(width) / 100.;
+        let s = drag_step(x40 + 5., 40, x40 + 5., x40 + 5., x40 + 5. + per_frame * 10., false, true, 0., &markers, last, width);
+        assert_eq!(s.frame, 50);
+        assert!(s.snapped.is_none());
+        // Shift: a quarter of the way.
+        let s = drag_step(x40 + 5., 40, x40 + 5., x40 + 5., x40 + 5. + per_frame * 40., true, true, 0., &markers, last, width);
+        assert_eq!(s.frame, 50);
+        // Clamped to 1..last.
+        let s = drag_step(x40, 40, x40, x40, x40 - 5000., false, true, 0., &markers, last, width);
+        assert_eq!(s.frame, 1);
+        let s = drag_step(x40, 40, x40, x40, x40 + 5000., false, true, 0., &markers, last, width);
+        assert_eq!(s.frame, last);
+    }
+
+    #[test]
+    fn ap_note_28_up_down_pick_the_note_nearest_the_playhead_in_the_lane() {
+        let markers = [m("a", 10, Lane::Notes, "a"), m("b", 60, Lane::Notes, "b"), m("c", 30, Lane::FromAnim, "c")];
+        assert_eq!(nearest_in_lane(&markers, Lane::Notes, 50., 100), Some(1));
+        assert_eq!(nearest_in_lane(&markers, Lane::Notes, 20., 100), Some(0));
+        assert_eq!(nearest_in_lane(&markers, Lane::FromAnim, 0., 100), Some(2));
+        assert_eq!(nearest_in_lane(&markers, Lane::Notes, 0., 100).map(|i| markers[i].key.as_str()), Some("a"));
+        assert_eq!(nearest_in_lane(&[], Lane::Notes, 0., 100), None);
     }
 
     #[test]

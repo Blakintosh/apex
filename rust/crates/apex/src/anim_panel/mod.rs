@@ -200,8 +200,8 @@ impl AssetEditor {
             ui.shown = shown;
         }
         let panel_focus = ui.panel_focus.clone();
-        let tab = |id: &'static str, label: String, intent: Intent, view: View, current: View, this: Entity<AssetEditor>| {
-            FilterChip::new(id, label, intent).active(view == current).on_toggle(move |_, cx| this.update(cx, |e, cx| e.set_view(view, cx)))
+        let tab = |id: &'static str, label: String, intent: Intent, faint: bool, view: View, current: View, this: Entity<AssetEditor>| {
+            FilterChip::new(id, label, intent).faint(faint).active(view == current).on_toggle(move |_, cx| this.update(cx, |e, cx| e.set_view(view, cx)))
         };
         let this = cx.entity();
         let problems_intent = if counts.problems > 0 { Intent::Danger } else { Intent::Accent };
@@ -211,9 +211,9 @@ impl AssetEditor {
             .pad_x(Space::S3)
             .pad_y(Space::S1)
             .align(Align::Center)
-            .child(tab("panel-all", format!("All  {}", counts.shown), Intent::Accent, View::All, self.view, this.clone()))
-            .child(tab("panel-changed", format!("Changed  {}", counts.changed), Intent::Caution, View::Changed, self.view, this.clone()))
-            .child(tab("panel-problems", format!("Problems  {}", counts.problems), problems_intent, View::Problems, self.view, this.clone()));
+            .child(tab("panel-all", format!("All  {}", counts.shown), Intent::Accent, false, View::All, self.view, this.clone()))
+            .child(tab("panel-changed", format!("Changed  {}", counts.changed), Intent::Caution, false, View::Changed, self.view, this.clone()))
+            .child(tab("panel-problems", format!("Problems  {}", counts.problems), problems_intent, counts.problems == 0, View::Problems, self.view, this.clone()));
         let search = IconButton::new("panel-filter", Icon::Search, if empty_filter { "Filter properties (Ctrl+F)" } else { "Filter properties (Ctrl+F): filtering" })
             .on_click(move |_, window, cx| {
                 filter_this.update(cx, |e, cx| {

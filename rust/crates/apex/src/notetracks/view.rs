@@ -2,10 +2,10 @@
 //! row, the lanes as a scene of pills, and the table's rows.
 
 use titanium::actions::Focusable as _;
-use titanium::notes::{LaneBand, LaneKey, LanePill, LanesPointer, LanesScene, NoteLanes, NoteRowFrame, lane_text_width};
+use titanium::notes::{DockBody, LaneBand, ScrollBand, LaneKey, LanePill, LanesPointer, LanesScene, NoteLanes, NoteRowFrame, lane_text_width};
 use titanium::prelude::*;
 
-use super::layout::{self, BOTTOM, DRAG_SLOP, FINE_FACTOR, LABEL_WIDTH, PILL_HEIGHT, RULER_HEIGHT, TOP};
+use super::layout::{self, BOTTOM, LABEL_WIDTH, PILL_HEIGHT, RULER_HEIGHT, TOP};
 use super::model::{self, Lane};
 use super::{Dock, Press};
 use crate::commands::act;
@@ -215,7 +215,7 @@ impl Dock {
                     return;
                 }
                 if let Some(mut press) = self.press.clone() {
-                    if !pressed || !press.can_retime || last <= 0 || (press.drag.is_none() && (x - press.x).abs() < DRAG_SLOP) {
+                    if !pressed || !press.can_retime || last <= 0 || (press.drag.is_none() && !layout::past_slop(press.x, x)) {
                         return;
                     }
                     if press.drag.is_none() {
@@ -223,16 +223,10 @@ impl Dock {
                         self.with_pane(cx, |p, cx| p.begin_scrub(cx));
                     }
                     // Shift moves the marker a quarter as fast as the pointer; it keeps the spot it was grabbed by.
-                    let dx = x - press.last_x;
+                    let step = layout::drag_step(press.x, press.frame, press.drag_x, press.last_x, x, shift, alt, press.parked, &self.lane_markers, last, width);
                     press.last_x = x;
-                    press.drag_x += if shift { dx * FINE_FACTOR } else { dx };
-                    let grab = press.x - layout::x_of(f64::from(press.frame.min(last)), last, width);
-                    let at = press.drag_x - grab;
-                    let mut frame = (layout::frame_at(at, last, width).round() as i32).clamp(1, last.max(1));
-                    let mut snapped = None;
-                    if !alt {
-                        (frame, snapped) = layout::snap(frame, at, press.parked, &self.lane_markers, last, width);
-                    }
+                    press.drag_x = step.drag_x;
+                    let (frame, snapped) = (step.frame, step.snapped);
                     let moved = press.drag != Some(frame) || press.snapped != snapped;
                     press.drag = Some(frame);
                     press.snapped = snapped;
@@ -320,16 +314,7 @@ impl Dock {
                 let down = k.key.as_ref() == "down";
                 self.key_lane = if down { (self.key_lane + 1).min(self.lanes.len() - 1) } else { self.key_lane.saturating_sub(1) };
                 let lane = self.lanes[self.key_lane];
-                let top = f64::from(self.last_frame.max(0));
-                let nearest = self
-                    .rows
-                    .iter()
-                    .filter(|r| r.lane == lane)
-                    .min_by(|a, b| {
-                        let d = |f: i32| (f64::from(f).min(top) - self.frame).abs();
-                        d(a.marker.frame).total_cmp(&d(b.marker.frame))
-                    })
-                    .map(|r| r.key.clone());
+                let nearest = layout::nearest_in_lane(&self.lane_markers, lane, self.frame, self.last_frame).map(|i| self.lane_markers[i].key.clone());
                 self.select(nearest, false, true, cx);
                 true
             }
@@ -407,7 +392,9 @@ impl Dock {
         let selected_tip = self.selected.as_ref().and_then(|k| self.rows.get(k)).map(super::model::NoteRow::tip);
         let help = layout::announce(self.rows.len(), self.frame, self.last_frame, selected_tip.as_deref());
         let (p, k, w, m) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
-        NoteLanes::new("note-lanes", "Notetracks timeline", help, scene, &self.focus)
+        let natural = self.layout.as_ref().map_or(0., |l| l.height);
+        let (band, _) = layout::split(self.body_height, natural);
+        let lanes = NoteLanes::new("note-lanes", "Notetracks timeline", help, scene, &self.focus)
             .on_pointer(move |e, window, cx| p.update(cx, |d, cx| d.pointer(e, window, cx)))
             .on_key(move |key, window, cx| k.update(cx, |d, cx| d.key(key, window, cx)))
             .on_width(move |width, _, cx| {
@@ -424,8 +411,9 @@ impl Dock {
                     let key = d.layout.as_ref().and_then(|l| l.hit(x, y)).map(|p| d.lane_markers[p.marker].key.clone());
                     key.map(|k| d.menu_for(&k, cx)).unwrap_or_default()
                 })
-            })
-            .into_any_element()
+            });
+        // The lanes scroll in their own band when the table's whole rows leave them less than their height.
+        ScrollBand::new("note-lanes-band", band).child(lanes).into_any_element()
     }
 
     /// Table row `i` (AP-NOTE-08..13).
@@ -469,7 +457,7 @@ impl Dock {
                 action = action.child(hstack().grow().child(p.clone()));
             }
             let mut undo = hstack().width(Width::IconSlot);
-            if let (Some(was), Some(a)) = (f.action_was.clone(), f.action) {
+            if let (false, Some(was), Some(a)) = (f.added, f.action_was.clone(), f.action) {
                 let ed = editor.downgrade();
                 undo = undo.child(IconButton::new(("note-undo", i), Icon::Undo, format!("Undo this change (was {was})")).on_click(move |_, window, cx| {
                     ed.update(cx, |e, cx| e.undo_row(a, window, cx)).ok();
@@ -490,7 +478,7 @@ impl Dock {
             (action.into_any_element(), params.into_any_element())
         };
         let problem = row.problem.clone();
-        let warn = hstack().width(Width::IconSlot).children(problem.clone().map(|p| Glyph::new(Icon::Warning, Some(Intent::Danger), p)));
+        let warn = hstack().width(Width::Column24).children(problem.clone().map(|p| Glyph::new(Icon::Warning, Some(Intent::Danger), p)));
         let (press, menu_open) = (cx.entity(), cx.entity());
         let key = row.key.clone();
         let key2 = row.key.clone();
@@ -516,8 +504,8 @@ impl Dock {
                 });
             })
             .child(hstack().width(Width::Column96).child(frame_cell))
-            .child(hstack().width(Width::Column72).child(text(Text::Body, row.track_text()).fg(Fg::Muted)))
-            .child(hstack().width(Width::FieldShort).child(action_cell))
+            .child(hstack().width(Width::Column64).child(text(Text::Body, row.track_text()).fg(Fg::Muted)))
+            .child(hstack().width(Width::Column180).child(action_cell))
             .child(params_cell)
             .child(warn)
             .into_any_element()
@@ -531,10 +519,10 @@ impl Dock {
             .pad_y(Space::S1_5)
             .align(Align::Center)
             .child(hstack().width(Width::Column96).child(head("Frame")))
-            .child(hstack().width(Width::Column72).child(head("Track")))
-            .child(hstack().width(Width::FieldShort).child(head("Action")))
+            .child(hstack().width(Width::Column64).child(head("Track")))
+            .child(hstack().width(Width::Column180).child(head("Action")))
             .child(hstack().grow().child(head("Parameters")))
-            .child(hstack().width(Width::IconSlot));
+            .child(hstack().width(Width::Column24));
         let this = cx.entity();
         let list = FlowList::new("note-table", "Notes", &self.list, move |i, _, cx| this.update(cx, |d, cx| d.row_element(i, cx))).empty(EMPTY);
         vstack().grow().child(header).child(vstack().grow().child(list)).into_any_element()
@@ -577,7 +565,17 @@ impl Render for Dock {
         let transport = self.transport(cx);
         let this = cx.entity();
         let (a, b, c, d, e, k) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this);
-        let mut body = vstack().fill().child(transport);
+        let me = cx.entity();
+        let mut body = DockBody::new("note-dock-body")
+            .on_height(move |h, _, cx| {
+                me.update(cx, |d, cx| {
+                    if (d.body_height - h).abs() > 0.5 {
+                        d.body_height = h;
+                        cx.notify();
+                    }
+                })
+            })
+            .child(transport);
         if !folded {
             body = body.child(divider()).child(self.lanes_element(window, cx)).child(divider()).child(self.table(cx));
         }
