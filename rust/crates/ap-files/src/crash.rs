@@ -22,7 +22,7 @@ pub fn log_dir(env: &DataEnv, override_dir: Option<PathBuf>, temp: &Path) -> Pat
     if let Some(dir) = override_dir {
         return dir;
     }
-    env.folders().map_or_else(|| temp.join("Apex").join("logs"), |f| f.local.join("logs"))
+    env.folders().map_or_else(|| temp.join(crate::settings::APP_FOLDER).join("logs"), |f| f.local.join("logs"))
 }
 
 /// `crash-<stamp>-<pid>.log`.
@@ -114,6 +114,6 @@ mod tests {
         let env = DataEnv { data_dir: Some(PathBuf::from("D")), ..DataEnv::default() };
         assert_eq!(log_dir(&env, Some(PathBuf::from("L")), temp), PathBuf::from("L"));
         assert_eq!(log_dir(&env, None, temp), Path::new("D").join("local").join("logs"));
-        assert_eq!(log_dir(&DataEnv::default(), None, temp), Path::new("T").join("Apex").join("logs"));
+        assert_eq!(log_dir(&DataEnv::default(), None, temp), Path::new("T").join(crate::settings::APP_FOLDER).join("logs"));
     }
 }

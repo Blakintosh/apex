@@ -31,6 +31,7 @@ pub use model::{
     SCHEMA_VERSION, Timestamp, UiSettings, WindowPlacement,
 };
 pub use paths::{
+    APP_FOLDER, DEV_FOLDER, RELEASE_FOLDER, folder_name, is_release_build,
     DATA_DIR_VARIABLE, DataEnv, DataFolders, FILE_NAME, FORCE_MOCK_VARIABLE, NO_PERSIST_VARIABLE, SETTINGS_DIR_VARIABLE,
     args_ask_for_mock, mock_forced, request_mock,
 };

@@ -178,7 +178,11 @@ fn ap_lib_02_an_index_with_another_schema_is_not_used_and_says_why() {
 #[test]
 fn ap_lib_02_the_default_database_is_under_the_install_hash() {
     let env = StockEnv { local_app_data: Some(PathBuf::from("C:\\Users\\x\\AppData\\Local")), ..StockEnv::default() };
-    let path = env.default_db_path("C:\\Games\\BO3").unwrap();
+    // A test build is a dev build: its default stock folder is Apex-dev's, never the shared BO3ModTools one.
+    assert_eq!(env.default_stock_root(true), Some(PathBuf::from("C:\\Users\\x\\AppData\\Local\\Apex-dev\\stock")));
+    let dev = env.default_db_path("C:\\Games\\BO3").unwrap();
+    assert_eq!(dev.parent().unwrap().parent().unwrap(), env.default_stock_root(true).unwrap());
+    let path = env.default_stock_root(false).unwrap().join(ap_stock::hash_canonical("C:\\Games\\BO3")).join("stock.db");
     assert_eq!(
         path,
         PathBuf::from(format!("C:\\Users\\x\\AppData\\Local\\BO3ModTools\\stock\\{}\\stock.db", ap_stock::hash_canonical("C:\\Games\\BO3")))

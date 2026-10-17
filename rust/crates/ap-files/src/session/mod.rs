@@ -72,13 +72,18 @@ impl SessionEnv {
     /// session (and when there is no local app data folder to put one in, which C# would have resolved against the
     /// working directory).
     pub fn root(&self) -> Option<PathBuf> {
+        self.root_named(crate::settings::APP_FOLDER)
+    }
+
+    /// [`SessionEnv::root`] with the default folder named `app_folder` (`Apex` or `Apex-dev`).
+    pub fn root_named(&self, app_folder: &str) -> Option<PathBuf> {
         if let Some(dir) = &self.session_dir {
             return Some(dir.clone());
         }
         if self.force_mock {
             return None;
         }
-        self.local_app_data.as_ref().map(|base| base.join("Apex").join("session"))
+        self.local_app_data.as_ref().map(|base| base.join(app_folder).join("session"))
     }
 }
 

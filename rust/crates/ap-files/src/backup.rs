@@ -75,9 +75,15 @@ impl BackupStore {
     /// `<local_app_data>\Apex\backups`. The caller reads both from the environment; `None` without either.
     #[must_use]
     pub fn default_root(backup_dir: Option<&str>, local_app_data: Option<&Path>) -> Option<PathBuf> {
+        Self::default_root_named(backup_dir, local_app_data, crate::settings::APP_FOLDER)
+    }
+
+    /// [`BackupStore::default_root`] with the default folder named `app_folder` (`Apex` or `Apex-dev`).
+    #[must_use]
+    pub fn default_root_named(backup_dir: Option<&str>, local_app_data: Option<&Path>, app_folder: &str) -> Option<PathBuf> {
         match backup_dir.filter(|d| !d.is_empty()) {
             Some(dir) => Some(PathBuf::from(dir)),
-            None => local_app_data.map(|base| base.join("Apex").join("backups")),
+            None => local_app_data.map(|base| base.join(app_folder).join("backups")),
         }
     }
 
@@ -305,10 +311,15 @@ mod tests {
     fn default_root_prefers_the_override() {
         assert_eq!(BackupStore::default_root(Some(r"E:\bk"), Some(Path::new(r"C:\L"))), Some(PathBuf::from(r"E:\bk")));
         assert_eq!(
-            BackupStore::default_root(Some(""), Some(Path::new(r"C:\L"))),
+            BackupStore::default_root_named(Some(""), Some(Path::new(r"C:\L")), "Apex"),
             Some(PathBuf::from(r"C:\L\Apex\backups"))
         );
         assert_eq!(BackupStore::default_root(None, None), None);
+        let local = Some(Path::new(r"C:\L"));
+        assert_eq!(BackupStore::default_root_named(None, local, "Apex"), Some(PathBuf::from(r"C:\L\Apex\backups")));
+        assert_eq!(BackupStore::default_root_named(None, local, "Apex-dev"), Some(PathBuf::from(r"C:\L\Apex-dev\backups")));
+        assert_eq!(BackupStore::default_root(None, local), BackupStore::default_root_named(None, local, "Apex-dev"));
+        assert_eq!(BackupStore::default_root_named(Some(r"E:\bk"), local, "Apex"), Some(PathBuf::from(r"E:\bk")));
     }
 
     #[test]

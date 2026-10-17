@@ -71,7 +71,11 @@ fn ap_ext_03_startup_notices_one_per_extension() {
     );
     assert_eq!(orphan.detail.as_deref(), Some("ar_ak47_h1.gdtx: ghost_gun (weapon-tech)"));
     assert_eq!(registry::directory(Some(r"D:\ext"), Path::new(r"C:\AppData")), Path::new(r"D:\ext"));
-    assert_eq!(registry::directory(None, Path::new(r"C:\AppData")), Path::new(r"C:\AppData\Apex\extensions"));
+    let data = Path::new(r"C:\AppData");
+    assert_eq!(registry::directory_named(None, data, "Apex"), Path::new(r"C:\AppData\Apex\extensions"));
+    assert_eq!(registry::directory_named(None, data, "Apex-dev"), Path::new(r"C:\AppData\Apex-dev\extensions"));
+    assert_eq!(registry::directory(None, data), Path::new(r"C:\AppData\Apex-dev\extensions"), "a test build is a dev build");
+    assert_eq!(registry::directory_named(Some(r"D:\x"), data, "Apex"), Path::new(r"D:\x"));
 }
 
 #[test]

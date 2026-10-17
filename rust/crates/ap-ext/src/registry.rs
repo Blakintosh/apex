@@ -17,9 +17,14 @@ pub const DIR_VARIABLE: &str = "APEX_EXTENSIONS_DIR";
 /// Where extensions are installed: `APEX_EXTENSIONS_DIR` when set (passed in by the composition root), else
 /// `%AppData%\Apex\extensions`.
 pub fn directory(dir_variable: Option<&str>, app_data: &Path) -> PathBuf {
+    directory_named(dir_variable, app_data, if cfg!(debug_assertions) { "Apex-dev" } else { "Apex" })
+}
+
+/// [`directory`] with the default folder named `app_folder`: `Apex` in a release build, `Apex-dev` in any other.
+pub fn directory_named(dir_variable: Option<&str>, app_data: &Path, app_folder: &str) -> PathBuf {
     match dir_variable.filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d),
-        None => app_data.join("Apex").join("extensions"),
+        None => app_data.join(app_folder).join("extensions"),
     }
 }
 

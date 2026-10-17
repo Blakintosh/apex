@@ -35,6 +35,8 @@ behaviour is inventoried here; the interop isn't.
 
 ### Fixed from 0.4.4
 
+- **Data locations: a development build wrote the user's real folders (AP-SET-03, AP-BOOT-23).** 0.4.4 had only the `APEX_*` overrides, so a debug exe started without them wrote the real `%APPDATA%\Apex\ui.json` and the session journal. In the port every build with debug assertions defaults to `%APPDATA%\Apex-dev` and `%LOCALAPPDATA%\Apex-dev` (settings, session, backups, logs, ToolsGfx cache, extensions, stock indexes), shows "Dev build: settings in …" in the status bar, and only the release profile keeps `Apex`. Overrides still win; `%LOCALAPPDATA%\BO3ModTools` is still read (component registry) but never written. See `docs/rust/dev-data-folders.md`. Test: `ap_set_fix_a_dev_build_never_defaults_to_the_real_folders` in ap-files.
+
 - **Notetracks: the menu key on the lanes found no note (AP-NOTE-18).** 0.4.4 opened a marker's menu where the request
   came from; a request from the keyboard (Shift+F10, the Menu key) has no point, so no marker was found and nothing
   opened. The port opens the selected note's menu, where a right press on its pill would. Test:

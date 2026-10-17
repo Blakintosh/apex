@@ -171,6 +171,9 @@ pub fn first_frame_posts(test_run: bool, version: &str, seen: Option<&str>, inst
     posts
 }
 
+/// What the dev-build note means, on hover.
+const DEV_BUILD_TIP: &str = "This is a development build. It keeps its settings, session and backups apart from the installed Apex.";
+
 /// What "Mock data" means, on hover (AP-SHELL-09).
 pub const MOCK_DATA_TIP: &str = "Generated sample assets, not a Black Ops III install";
 
@@ -638,7 +641,14 @@ impl Workbench {
     pub(crate) fn chrome_status_bar(&self, message: String) -> StatusBar {
         // 12 px, faint, two lines then an ellipsis; "Mock data" says what it is on hover (AP-SHELL-09).
         let bar = StatusBar::new().message(message).wrap_message(2);
-        if self.chrome.sample { bar.right("Mock data").right_tooltip(MOCK_DATA_TIP) } else { bar }
+        if self.chrome.sample {
+            bar.right("Mock data").right_tooltip(MOCK_DATA_TIP)
+        } else if let Some(note) = ap_files::settings::DataEnv::from_system().dev_build_note() {
+            // A build that is not the release one keeps its files apart from the real app's, and says so.
+            bar.right(note).right_tooltip(DEV_BUILD_TIP)
+        } else {
+            bar
+        }
     }
 
     // ── Locate… (AP-SHELL-21, AP-SHELL-22) ───────────────────────────────────────────────────────────────────────

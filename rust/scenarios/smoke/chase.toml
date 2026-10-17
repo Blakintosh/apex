@@ -14,6 +14,10 @@ env = "APEX_FIXTURE_DIR"
 fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "../../xtask/fake-install/make.ps1", "-Data", "{dir}"]
 
 [env]
+# A release build has no dev-folder fallback, so the env below is all that keeps it off the real %APPDATA%\Apex, %LOCALAPPDATA%\Apex
+# and %LOCALAPPDATA%\BO3ModTools (docs/rust/dev-data-folders.md). Same stock copies as ../../chase.toml.
+STOCKLIB_PATH = '{data}\stocklib'
+BO3MODTOOLS_STOCK_DIR = '{data}\stock'
 APEX_BO3_ROOT = '{data}\install'
 APEX_WRITE_ROOT = '{data}'
 APEX_DATA_DIR = '{data}\data'

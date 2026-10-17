@@ -298,8 +298,65 @@ fn env() -> DataEnv {
 }
 
 #[test]
+fn ap_set_03_a_non_release_build_defaults_to_the_apex_dev_folders() {
+    assert_eq!(folder_name(true), "Apex");
+    assert_eq!(folder_name(false), "Apex-dev");
+    let dev = env().folders_named(folder_name(false)).unwrap();
+    assert_eq!(dev.roaming, PathBuf::from(r"C:\Users\me\AppData\Roaming\Apex-dev"));
+    assert_eq!(dev.local, PathBuf::from(r"C:\Users\me\AppData\Local\Apex-dev"));
+    // This test build has debug assertions: it is a non-release build, so its own default is the dev folder.
+    assert!(!is_release_build());
+    assert_eq!(APP_FOLDER, "Apex-dev");
+    assert_eq!(env().folders(), env().folders_named("Apex-dev"));
+}
+
+#[test]
+fn ap_set_03_a_dev_build_says_where_its_settings_are() {
+    assert_eq!(env().dev_build_note_for(true), None);
+    assert_eq!(env().dev_build_note_for(false).as_deref(), Some(r"Dev build: settings in %LOCALAPPDATA%\Apex-dev"));
+    let data = DataEnv { data_dir: Some(PathBuf::from(r"D:\h")), ..env() };
+    assert_eq!(data.dev_build_note_for(false).as_deref(), Some(r"Dev build: settings in D:\h"));
+    let both = DataEnv { settings_dir: Some(PathBuf::from(r"D:\s")), ..data };
+    assert_eq!(both.dev_build_note_for(false).as_deref(), Some(r"Dev build: settings in D:\s"));
+    assert!(env().dev_build_note().is_some(), "a test build is not a release build");
+}
+
+#[test]
+fn ap_set_fix_a_dev_build_never_defaults_to_the_real_folders() {
+    // Every default root of this (debug) build is the Apex-dev one.
+    let e = env();
+    let f = e.folders().unwrap();
+    for dir in [&f.roaming, &f.local] {
+        assert!(dir.ends_with("Apex-dev"), "{dir:?}");
+    }
+    let local = e.local_app_data.as_deref();
+    for root in [
+        crate::session::SessionEnv { local_app_data: e.local_app_data.clone(), ..Default::default() }.root(),
+        crate::backup::BackupStore::default_root(None, local),
+        Some(crate::crash::log_dir(&DataEnv::default(), None, Path::new("T"))),
+    ] {
+        let root = root.unwrap();
+        assert!(root.components().any(|c| c.as_os_str() == "Apex-dev"), "{root:?}");
+        assert!(root.components().all(|c| c.as_os_str() != "Apex"), "{root:?}");
+    }
+}
+
+#[test]
+fn ap_set_03_overrides_win_over_either_build_kind() {
+    for release in [true, false] {
+        let name = folder_name(release);
+        let data = DataEnv { data_dir: Some(PathBuf::from(r"D:\h")), ..env() };
+        let f = data.folders_named(name).unwrap();
+        assert_eq!((f.roaming, f.local), (PathBuf::from(r"D:\h"), PathBuf::from(r"D:\h\local")));
+        let settings = DataEnv { settings_dir: Some(PathBuf::from(r"D:\s")), ..data };
+        let f = settings.folders_named(name).unwrap();
+        assert_eq!((f.roaming, f.local), (PathBuf::from(r"D:\s"), PathBuf::from(r"D:\s")));
+    }
+}
+
+#[test]
 fn ap_set_03_files_live_under_appdata_apex() {
-    let folders = env().folders().unwrap();
+    let folders = env().folders_named(folder_name(true)).unwrap();
     assert_eq!(folders.roaming, PathBuf::from(r"C:\Users\me\AppData\Roaming\Apex"));
     assert_eq!(folders.local, PathBuf::from(r"C:\Users\me\AppData\Local\Apex"));
     assert_eq!(folders.settings_file(), PathBuf::from(r"C:\Users\me\AppData\Roaming\Apex\ui.json"));

@@ -38,12 +38,23 @@ impl StockEnv {
         self.local_app_data.as_ref().map(|p| p.join("BO3ModTools"))
     }
 
+    /// The stock folder when `BO3MODTOOLS_STOCK_DIR` isn't set: `%LOCALAPPDATA%\BO3ModTools\stock` in a release build
+    /// (shared with Dragon, Blackbird and stocklib); `%LOCALAPPDATA%\Apex-dev\stock` in any other, so a development
+    /// run never writes the real indexes.
+    pub fn default_stock_root(&self, dev_build: bool) -> Option<PathBuf> {
+        if dev_build {
+            self.local_app_data.as_ref().map(|p| p.join("Apex-dev").join("stock"))
+        } else {
+            self.mod_tools_data().map(|p| p.join("stock"))
+        }
+    }
+
     /// The default database of an install: `%LOCALAPPDATA%\BO3ModTools\stock\<install hash>\stock.db` (the stock
     /// folder is `BO3MODTOOLS_STOCK_DIR` when set). `canonical` is [`canonical`] of the install.
     pub fn default_db_path(&self, canonical: &str) -> Option<PathBuf> {
         let root = match &self.stock_dir {
             Some(dir) => dir.clone(),
-            None => self.mod_tools_data()?.join("stock"),
+            None => self.default_stock_root(cfg!(debug_assertions))?,
         };
         Some(root.join(hash_canonical(canonical)).join("stock.db"))
     }

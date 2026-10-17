@@ -164,9 +164,15 @@ impl ApexToolsGfxCache {
 
     /// The default root: `APEX_TOOLSGFX_CACHE_DIR` when set, else `%LOCALAPPDATA%\Apex\ToolsGfxCache`.
     pub fn default_root(cache_dir_env: Option<&str>, local_app_data: Option<&Path>) -> Option<PathBuf> {
+        Self::default_root_named(cache_dir_env, local_app_data, if cfg!(debug_assertions) { "Apex-dev" } else { "Apex" })
+    }
+
+    /// [`ApexToolsGfxCache::default_root`] with the default folder named `app_folder` (`Apex`, or `Apex-dev` in any
+    /// build with debug assertions, so a development run never fills the real cache).
+    pub fn default_root_named(cache_dir_env: Option<&str>, local_app_data: Option<&Path>, app_folder: &str) -> Option<PathBuf> {
         match cache_dir_env.filter(|d| !d.is_empty()) {
             Some(dir) => Some(PathBuf::from(dir)),
-            None => local_app_data.map(|l| l.join("Apex").join("ToolsGfxCache")),
+            None => local_app_data.map(|l| l.join(app_folder).join("ToolsGfxCache")),
         }
     }
 
@@ -307,9 +313,15 @@ mod tests {
     fn ap_data_53_default_root() {
         let local = Path::new("C:\\Users\\u\\AppData\\Local");
         assert_eq!(
-            ApexToolsGfxCache::default_root(None, Some(local)),
+            ApexToolsGfxCache::default_root_named(None, Some(local), "Apex"),
             Some(local.join("Apex").join("ToolsGfxCache"))
         );
+        assert_eq!(
+            ApexToolsGfxCache::default_root_named(None, Some(local), "Apex-dev"),
+            Some(local.join("Apex-dev").join("ToolsGfxCache"))
+        );
+        assert_eq!(ApexToolsGfxCache::default_root(None, Some(local)), ApexToolsGfxCache::default_root_named(None, Some(local), "Apex-dev"));
+        assert_eq!(ApexToolsGfxCache::default_root_named(Some("D:\\c"), Some(local), "Apex"), Some(PathBuf::from("D:\\c")));
         assert_eq!(ApexToolsGfxCache::default_root(Some("D:\\c"), Some(local)), Some(PathBuf::from("D:\\c")));
         assert_eq!(ApexToolsGfxCache::default_root(Some(""), None), None);
     }

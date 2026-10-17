@@ -177,7 +177,12 @@ fn ap_sess_01_force_mock_without_a_folder_disables_the_journal() {
 #[test]
 fn ap_sess_01_default_root_is_under_local_app_data() {
     let env = SessionEnv { local_app_data: Some(PathBuf::from("local")), ..SessionEnv::default() };
-    assert_eq!(env.root(), Some(Path::new("local").join("Apex").join("session")));
+    assert_eq!(env.root_named("Apex"), Some(Path::new("local").join("Apex").join("session")));
+    assert_eq!(env.root_named("Apex-dev"), Some(Path::new("local").join("Apex-dev").join("session")));
+    assert_eq!(env.root(), env.root_named(crate::settings::APP_FOLDER), "a test build is a dev build");
+    let over = SessionEnv { session_dir: Some(PathBuf::from("over")), ..env.clone() };
+    assert_eq!(over.root_named("Apex"), Some(PathBuf::from("over")));
+    assert_eq!(over.root_named("Apex-dev"), Some(PathBuf::from("over")));
     assert_eq!(journal_dir(Path::new("r"), "mock"), Path::new("r").join("mock"));
     assert_eq!(SessionEnv::default().root(), None);
 }

@@ -36,6 +36,28 @@ pub fn mock_forced() -> bool {
     MOCK_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) || std::env::var(FORCE_MOCK_VARIABLE).is_ok_and(|v| v == "1")
 }
 
+/// The per-user folder name of a release build.
+pub const RELEASE_FOLDER: &str = "Apex";
+/// The per-user folder name of every other build (debug, tests, Chase): `%APPDATA%\Apex-dev`, `%LOCALAPPDATA%\Apex-dev`.
+/// A development build that runs without the `APEX_*` overrides must never write the user's real settings, session or
+/// backups.
+pub const DEV_FOLDER: &str = "Apex-dev";
+
+/// The folder name for a build kind.
+#[must_use]
+pub const fn folder_name(release: bool) -> &'static str {
+    if release { RELEASE_FOLDER } else { DEV_FOLDER }
+}
+
+/// The folder name of this build: `Apex` for a release build, `Apex-dev` for anything with debug assertions.
+pub const APP_FOLDER: &str = folder_name(!cfg!(debug_assertions));
+
+/// Whether this build keeps its files in the real `Apex` folders.
+#[must_use]
+pub const fn is_release_build() -> bool {
+    !cfg!(debug_assertions)
+}
+
 /// The settings file's name.
 pub const FILE_NAME: &str = "ui.json";
 
@@ -95,6 +117,12 @@ impl DataEnv {
     /// `APEX_DATA_DIR`, as 0.4.4's harness variable did.
     #[must_use]
     pub fn folders(&self) -> Option<DataFolders> {
+        self.folders_named(APP_FOLDER)
+    }
+
+    /// [`DataEnv::folders`] with the default folders named `app_folder` (`Apex` or `Apex-dev`, see [`folder_name`]).
+    #[must_use]
+    pub fn folders_named(&self, app_folder: &str) -> Option<DataFolders> {
         if let Some(dir) = &self.settings_dir {
             return Some(DataFolders { roaming: dir.clone(), local: dir.clone() });
         }
@@ -105,9 +133,29 @@ impl DataEnv {
             return None;
         }
         Some(DataFolders {
-            roaming: self.app_data.as_deref()?.join("Apex"),
-            local: self.local_app_data.as_deref()?.join("Apex"),
+            roaming: self.app_data.as_deref()?.join(app_folder),
+            local: self.local_app_data.as_deref()?.join(app_folder),
         })
+    }
+
+    /// The status-bar note of a non-release build (`None` for a release build): where its settings live, so a
+    /// development build is never mistaken for the real app. With no override that is `%LOCALAPPDATA%\Apex-dev`.
+    #[must_use]
+    pub fn dev_build_note(&self) -> Option<String> {
+        self.dev_build_note_for(is_release_build())
+    }
+
+    /// [`DataEnv::dev_build_note`] for a given build kind.
+    #[must_use]
+    pub fn dev_build_note_for(&self, release: bool) -> Option<String> {
+        if release {
+            return None;
+        }
+        let place = match self.settings_dir.as_ref().or(self.data_dir.as_ref()) {
+            Some(dir) => dir.display().to_string(),
+            None => format!("%LOCALAPPDATA%\\{DEV_FOLDER}"),
+        };
+        Some(format!("Dev build: settings in {place}"))
     }
 
     /// The folder the Mod Tools registry and stock index live in (`BO3ModTools`): `APEX_DATA_DIR` keeps it inside
