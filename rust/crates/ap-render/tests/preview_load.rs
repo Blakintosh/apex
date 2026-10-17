@@ -200,7 +200,7 @@ fn ap_prev_23_the_viewhands_and_gun_come_in_the_order_the_anim_the_user_and_the_
     let attach = ViewmodelChoice::default();
     let scene = compose::prepare_viewmodel(&fx.pd, ANIM, &an94(&[("previewAttachModel", GUN)]), &attach, raw.as_deref(), None, &cancel).expect("scene");
     assert!(scene.description.contains(&format!("gun {GUN} (previewAttachModel)")), "{}", scene.description);
-    assert!(scene.attached.len() >= 1);
+    assert!(!scene.attached.is_empty());
     // Hands: a previewModel is used as it is; a chosen name that is no xmodel counts as nothing.
     let hands = "c_zom_zod_boxer_viewhands";
     if fx.pd.data.gdt.find_typed(hands, "xmodel").is_some() {

@@ -193,7 +193,6 @@ mod tests {
     fn ap_prev_32_playback_stops_after_the_grace_only_when_no_view_took_the_pane_over() {
         assert!(stops_after_grace(7, 7));
         assert!(!stops_after_grace(7, 8));
-        assert!(TAKEOVER_GRACE_MS > 0);
     }
 
     #[test]

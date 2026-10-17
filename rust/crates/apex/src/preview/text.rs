@@ -14,8 +14,6 @@ pub const FOV_TIP: &str = "Field of view in first person, as cg_fov (BO3 default
 pub const LOOP_TIP: &str = "Play the anim on a loop; off, playback stops on the last frame";
 pub const CAMERA_HELP: &str =
     "Drag to orbit · right or middle drag to pan · wheel or Alt+right drag to zoom · Shift+drag to move the sun · double-click to frame";
-/// The no-install line of a material preview is this wide at most (AP-PREV-17): Titanium's `Width::FieldMedium`.
-pub const NO_INSTALL_MAX_WIDTH: f32 = 260.0;
 pub const NO_SKELETON: &str = "The preview model has no skeleton to animate.";
 pub const LOCK_TIP: &str = "Lock the preview to what it shows now, even when you change assets";
 
@@ -166,8 +164,7 @@ mod tests {
 
     #[test]
     fn ap_prev_17_the_no_install_line_is_260_wide_at_most_and_the_material_messages_read_as_0_4_4() {
-        assert_eq!(f32::from(titanium::tokens::Width::FieldMedium.px()), NO_INSTALL_MAX_WIDTH);
-        assert_eq!(NO_INSTALL_MAX_WIDTH, 260.0);
+        assert_eq!(titanium::tokens::Width::FieldMedium.px(), 260.0);
     }
 
     #[test]

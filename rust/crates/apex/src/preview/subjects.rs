@@ -48,6 +48,7 @@ fn rank(key: &str) -> usize {
 
 /// The subjects of `tab`; `own` is what the tab's asset previews as itself (its type's preview, a weapon's recoil
 /// preview, a stock asset's), or `None`.
+#[cfg(test)]
 pub fn subjects(store: &AssetStore, tab: RecordId, has_install: bool, own: Option<Kind>) -> Vec<Subject> {
     subjects_hiding(store, tab, has_install, own, &|_| false)
 }
