@@ -355,6 +355,8 @@ pub struct Look {
     pub can_follow: bool,
     /// A toggle is drawn as a small switch rather than a checkbox (a record table's cells).
     pub switch: bool,
+    /// The accessible name of a text editor (the table names its text cells by column).
+    pub name: Option<SharedString>,
 }
 
 /// Brings a cell's editor to `value`. Typing in progress in a text cell is left alone.
@@ -443,7 +445,10 @@ pub fn element(
         Cell::Number(f) => f.clone().into_any_element(),
         Cell::Choice(f, _) => f.clone().into_any_element(),
         Cell::Ref(f) => f.clone().into_any_element(),
-        Cell::Text(input) => TextField::new(input).mono().into_any_element(),
+        Cell::Text(input) => match &look.name {
+            Some(name) => TextField::new(input).mono().accessible_name(name.clone()).into_any_element(),
+            None => TextField::new(input).mono().into_any_element(),
+        },
         Cell::Lines(summary, _) => summary.clone().into_any_element(),
         Cell::Color(swatch, _) => hstack()
             .gap(Space::S2)

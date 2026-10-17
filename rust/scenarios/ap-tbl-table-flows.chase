@@ -68,7 +68,8 @@ wait 1000
 expect role:status | value ~ Undid: In-Game Name on melee_bowie_zm
 expect role:cell "In-Game Name: melee_bowie"
 # The field shows it again, the one still holding the keyboard (it would write the old text back on leaving).
-expect #input-4294967441 | value = melee_bowie
+expect role:textinput "In-Game Name on melee_bowie_zm" | value = melee_bowie
+expect role:textinput "In-Game Name on melee_bowie_zm" | focused
 
 # Tab walks on from a cell to the next and scrolls the far columns in (AP-TBL-26).
 click role:cell "Display Name: Carver"

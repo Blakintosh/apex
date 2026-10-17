@@ -253,7 +253,7 @@ impl AssetEditor {
         }
 
         let refused = self.parts.get(&p).and_then(|r| r.refused.clone());
-        let look = Look { inherited, disabled: disabled.clone(), can_follow: true, switch: false };
+        let look = Look { inherited, disabled: disabled.clone(), can_follow: true, switch: false, name: None };
         let mut rows = vstack().child(head);
         for (k, part) in defs.iter().enumerate() {
             let value = part_of(&st.value, k);

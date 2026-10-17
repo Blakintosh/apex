@@ -200,7 +200,7 @@ impl AssetEditor {
                 });
                 built.row.set(r);
                 let look =
-                    Look { inherited: !st.own && st.parent.is_some(), disabled: None, can_follow: !value.is_empty(), switch: true };
+                    Look { inherited: !st.own && st.parent.is_some(), disabled: None, can_follow: !value.is_empty(), switch: true, name: None };
                 if built.shown.as_deref() != Some(value.as_str()) {
                     cells::sync(&built.cell, &def, &value, &look, window, cx);
                     built.shown = Some(value.clone());

@@ -40,6 +40,7 @@ impl Workbench {
             .placeholder("Name, or type: gdt: prop: is:")
             .trailing(
                 IconButton::new("explorer-search-menu", Icon::Filter, "Search menu (Ctrl+Shift+F)")
+                    .tab_stop(false)
                     .size(ControlSize::Compact)
                     .on_click(move |_, window, cx| {
                         menu_bench.update(cx, |b, cx| b.run(Command::SearchAssets, window, cx));

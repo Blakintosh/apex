@@ -243,7 +243,7 @@ impl TableView {
                 .map(|h| cx.on_focus_in(&h, window, move |this: &mut Self, _, _| this.cell_focused(id, column)));
             self.built.insert((id, column), Built { cell, _sub: sub, _focus: focus, last: None, shown: None, model: None });
         }
-        let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), switch: true };
+        let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), switch: true, name: Some(model::cell_text(&def.label, &self.name(id)).into()) };
         let Some(built) = self.built.get_mut(&(id, column)) else { return text(Text::Body, "").into_any_element() };
         if built.shown.as_ref() != Some(&(value.clone(), inherited)) {
             // A text field with the keyboard in it keeps what is being typed; but a value that was only the old stored
