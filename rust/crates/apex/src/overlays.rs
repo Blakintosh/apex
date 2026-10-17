@@ -11,15 +11,75 @@ use crate::compare::{CompareEvent, CompareView};
 use crate::table::{TableEvent, TableView, model};
 use crate::workbench::Workbench;
 
-gpui::actions!(apex_overlay, [Dismiss]);
+gpui::actions!(apex_overlay, [Dismiss, DismissLayer]);
 
-/// Esc closes the overlay that has the keyboard.
+/// Esc closes the overlay that has the keyboard; with the keyboard anywhere else in the window it closes the top layer
+/// in 0.4.4's order (AP-DOCK-10).
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("escape", DismissLayer, Some("Workbench")),
         KeyBinding::new("escape", Dismiss, Some("TableView")),
         KeyBinding::new("escape", Dismiss, Some("CompareView")),
         KeyBinding::new("escape", Dismiss, Some("SoundsView")),
     ]);
+}
+
+/// The layers Esc unwinds, top first, as 0.4.4 orders them (`MainViewModel.DismissTopLayer`, AP-DOCK-10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Confirm,
+    Conflicts,
+    Rename,
+    New,
+    Class,
+    StockHelper,
+    Use,
+    Components,
+    Clone,
+    SoundCopy,
+    Palette,
+    StockSounds,
+    Compare,
+    Table,
+    Alert,
+}
+
+/// Esc's order: the first of these that is open is the one it closes.
+pub const ORDER: [Layer; 15] = [
+    Layer::Confirm,
+    Layer::Conflicts,
+    Layer::Rename,
+    Layer::New,
+    Layer::Class,
+    Layer::StockHelper,
+    Layer::Use,
+    Layer::Components,
+    Layer::Clone,
+    Layer::SoundCopy,
+    Layer::Palette,
+    Layer::StockSounds,
+    Layer::Compare,
+    Layer::Table,
+    Layer::Alert,
+];
+
+impl Layer {
+    /// A dialog or the palette: it holds the keyboard itself and closes on its own Esc (its guard and busy rules with
+    /// it), so the window leaves it be.
+    pub fn holds_keyboard(self) -> bool {
+        !matches!(self, Layer::StockSounds | Layer::Compare | Layer::Table | Layer::Alert)
+    }
+}
+
+/// The top open layer, by [`ORDER`].
+pub fn top_layer(is_open: impl Fn(Layer) -> bool) -> Option<Layer> {
+    ORDER.into_iter().find(|l| is_open(*l))
+}
+
+/// Whether window shortcuts (Ctrl+W, Ctrl+Tab, Ctrl+N...) may run: not while a dialog holds the keyboard
+/// (`IsModalOpen`, AP-SHELL-34).
+pub fn shortcuts_live(dialog_open: bool) -> bool {
+    !dialog_open
 }
 
 /// Which open overlay takes Ctrl+Z / Ctrl+Y.
@@ -50,6 +110,49 @@ pub fn history_live(overlay_open: bool, record_has: bool, placement_has: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_dock_10_esc_closes_the_top_layer_in_the_order_0_4_4_gives() {
+        // With every layer open, closing them one at a time walks the whole order.
+        let mut open: Vec<Layer> = ORDER.to_vec();
+        let mut closed = Vec::new();
+        while let Some(top) = top_layer(|l| open.contains(&l)) {
+            closed.push(top);
+            open.retain(|l| *l != top);
+        }
+        assert_eq!(closed, ORDER);
+        assert_eq!(
+            closed.iter().map(|l| format!("{l:?}")).collect::<Vec<_>>(),
+            "Confirm Conflicts Rename New Class StockHelper Use Components Clone SoundCopy Palette StockSounds Compare Table Alert"
+                .split(' ')
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn ap_dock_10_a_lower_layer_waits_for_the_ones_above_it() {
+        let only = |a: &'static [Layer]| move |l: Layer| a.contains(&l);
+        assert_eq!(top_layer(only(&[Layer::Table, Layer::Alert])), Some(Layer::Table));
+        assert_eq!(top_layer(only(&[Layer::Compare, Layer::Table])), Some(Layer::Compare));
+        assert_eq!(top_layer(only(&[Layer::StockSounds, Layer::Compare])), Some(Layer::StockSounds));
+        assert_eq!(top_layer(only(&[Layer::Palette, Layer::StockSounds])), Some(Layer::Palette));
+        assert_eq!(top_layer(only(&[Layer::Alert, Layer::Confirm])), Some(Layer::Confirm));
+        assert_eq!(top_layer(only(&[])), None);
+    }
+
+    #[test]
+    fn ap_dock_10_dialogs_and_the_palette_close_themselves_the_overlays_and_alert_the_window_does() {
+        for l in ORDER {
+            let own = matches!(l, Layer::StockSounds | Layer::Compare | Layer::Table | Layer::Alert);
+            assert_eq!(l.holds_keyboard(), !own, "{l:?}");
+        }
+    }
+
+    #[test]
+    fn ap_shell_34_window_shortcuts_are_inert_while_a_dialog_is_open() {
+        assert!(shortcuts_live(false));
+        assert!(!shortcuts_live(true));
+    }
 
     #[test]
     fn ap_undo_13_the_table_is_asked_before_compare_then_the_record() {
@@ -126,6 +229,39 @@ impl Workbench {
         history_live(self.overlays.table.is_some() || self.overlays.compare.is_some(), record, placement)
     }
 
+    /// Esc with the keyboard in the window itself: closes the top layer by [`ORDER`] and says whether it did. A dialog
+    /// or the palette holds the keyboard and closes on its own Esc, so the window leaves it alone; What's new and
+    /// About, popups, go first.
+    pub(crate) fn dismiss_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.close_popups(window, cx) {
+            return true;
+        }
+        let dialog_open = titanium::overlay::is_dialog_open(window, cx);
+        let alert = self.persist.read(cx).has_alerts();
+        // Every dialog and the palette are one stack in the kit: any open one stands for the first of them.
+        let top = top_layer(|l| match l {
+            Layer::Confirm => dialog_open,
+            Layer::StockSounds => self.overlays.sounds.is_some(),
+            Layer::Compare => self.overlays.compare.is_some(),
+            Layer::Table => self.overlays.table.is_some(),
+            Layer::Alert => alert,
+            _ => false,
+        });
+        match top {
+            Some(Layer::StockSounds) => self.close_sounds(window, cx),
+            Some(Layer::Compare) => self.close_compare(window, cx),
+            Some(Layer::Table) => self.close_table(window, cx),
+            Some(Layer::Alert) => {
+                self.persist.update(cx, |p, cx| p.dismiss_top_alert(cx));
+                cx.notify();
+            }
+            // A dialog or the palette: it holds the keyboard, and its own Esc closes it.
+            Some(layer) if layer.holds_keyboard() => return false,
+            _ => return false,
+        }
+        true
+    }
+
     // ── Table mode ──────────────────────────────────────────────────────────
 
     /// Open results as table (AP-TBL-01): the Explorer's matches, or every asset with no query. Open N as table
@@ -195,15 +331,18 @@ impl Workbench {
                 this.explorer.update(cx, |_, cx| cx.notify());
                 cx.notify();
             }
-            CompareEvent::Close => {
-                this.overlays.compare = None;
-                this.refocus(window, cx);
-                cx.notify();
-            }
+            CompareEvent::Close => this.close_compare(window, cx),
         });
         compare.update(cx, |c, cx| c.focus(window, cx));
         self.overlays.compare = Some((compare, sub));
         cx.notify();
+    }
+
+    fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlays.compare.take().is_some() {
+            self.refocus(window, cx);
+            cx.notify();
+        }
     }
 
     // ── Stock sounds ────────────────────────────────────────────────────────

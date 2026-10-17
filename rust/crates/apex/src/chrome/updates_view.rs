@@ -2,7 +2,6 @@
 //! What's new and About (AP-SHELL-08, AP-SHELL-37). Every word of the update states comes from the `updates` reducer,
 //! which holds the C# copy.
 
-use titanium::overlay::open_dialog;
 use titanium::prelude::*;
 use updates::{Block, BlockKind, UpdateEvent, UpdateState};
 
@@ -224,54 +223,64 @@ fn block(b: &Block) -> AnyElement {
     }
 }
 
-/// What the dialog's body shows for the notes in `state`.
+/// The popup's width and where its corner sits: under the mark at the window's top-left (AP-SHELL-37).
+pub const POPUP_WIDTH: f32 = 420.;
+pub const POPUP_AT: (f32, f32) = (8., 36.);
+
+/// The notes' scroll area is this high at most (`ListHeight::Tall`, 380).
+pub const NOTES_HEIGHT: f32 = 380.;
+
+/// The link to every release shows once real notes did, and only for an https address (0.4.4's `HasWhatsNewUrl`).
+pub fn shows_link(state: &Notes) -> bool {
+    matches!(state, Notes::Shown { https: true, .. })
+}
+
+/// The loading line, the reason, or the notes themselves.
 fn notes_body(state: &Notes) -> AnyElement {
     match state {
-        Notes::Idle | Notes::Loading => text(Text::Body, "Loading the release notes…").fg(Fg::Muted).into_any_element(),
-        Notes::Failed(sentence) => text(Text::Body, sentence.clone()).fg(Fg::Muted).into_any_element(),
+        Notes::Idle | Notes::Loading => text(Text::Caption, "Loading the release notes…").fg(Fg::Muted).into_any_element(),
+        Notes::Failed(sentence) => text(Text::Caption, sentence.clone()).fg(Fg::Muted).into_any_element(),
         Notes::Shown { blocks, .. } => vstack()
             .scroll("whats-new-notes")
-            .max_height(ListHeight::Medium)
+            .max_height(ListHeight::Tall)
             .gap(Space::S2)
             .children(blocks.iter().map(block))
             .into_any_element(),
     }
 }
 
-/// Opens What's new for this version: "What's new in <version>", the notes (or "Loading the release notes…" or the
-/// reason), and a link to every release (https only). `on_close` runs when the user closes it.
-pub fn open_whats_new(
-    updates: &Entity<Updates>,
-    window: &mut Window,
-    cx: &mut App,
-    on_close: impl Fn(&mut Window, &mut App) + 'static,
-) {
-    let on_close = std::rc::Rc::new(on_close);
-    let updates = updates.clone();
-    open_dialog(window, cx, move |_, cx| {
-        let state = updates.read(cx).notes.clone();
-        let page = updates.read(cx).releases_page();
-        let link = Button::new("whats-new-all", "All release notes on GitHub")
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Compact)
-            .on_click(move |_, _, cx| open_release_link(cx, &page));
-        let closed = on_close.clone();
-        DialogSpec::message(format!("What's new in {APP_VERSION}"), notes_body(&state), "Close")
-            .status(link)
-            .on_close(move |window, cx| closed(window, cx))
-    });
-}
-
-/// About Apex: "Apex <version>" and what it replaces.
-pub fn open_about(window: &mut Window, cx: &mut App) {
-    open_dialog(window, cx, |_, _| {
-        DialogSpec::message(
-            format!("Apex {APP_VERSION}"),
-            text(Text::Body, "Replaces the Asset Property Editor in the Black Ops III mod tools."),
-            "Close",
+/// What's new for this version as the card under the mark: "What's new in <version>", the notes (or "Loading the
+/// release notes…" or the reason), and a link to every release (https only).
+pub fn whats_new_card(updates: &Entity<Updates>, cx: &App) -> AnyElement {
+    let state = updates.read(cx).notes.clone();
+    let page = updates.read(cx).releases_page();
+    let link = shows_link(&state).then(|| {
+        hstack().child(
+            Button::new("whats-new-all", "All release notes on GitHub")
+                .kind(ButtonKind::Link)
+                .size(ControlSize::Compact)
+                .on_click(move |_, _, cx| open_release_link(cx, &page)),
         )
     });
+    vstack()
+        .gap(Space::S2)
+        .child(text(Text::Subhead, format!("What's new in {APP_VERSION}")))
+        .child(notes_body(&state))
+        .children(link)
+        .into_any_element()
 }
+
+/// About Apex under the mark: "Apex <version>" and what it replaces.
+pub fn about_card() -> AnyElement {
+    vstack()
+        .gap(Space::S1)
+        .child(text(Text::Subhead, format!("Apex {APP_VERSION}")))
+        .child(text(Text::Caption, ABOUT_LINE).fg(Fg::Muted))
+        .into_any_element()
+}
+
+/// About's second line.
+pub const ABOUT_LINE: &str = "Replaces the Asset Property Editor in the Black Ops III mod tools.";
 
 #[cfg(test)]
 mod tests {
@@ -296,5 +305,21 @@ mod tests {
     #[test]
     fn ap_upd_12_the_flyout_is_320_wide() {
         assert_eq!(FLYOUT_WIDTH, 320.);
+    }
+
+    #[test]
+    fn ap_shell_37_the_release_link_shows_for_https_notes_only() {
+        let shown = |https| Notes::Shown { blocks: Vec::new(), url: "x".into(), https };
+        assert!(shows_link(&shown(true)));
+        assert!(!shows_link(&shown(false)));
+        assert!(!shows_link(&Notes::Loading));
+        assert!(!shows_link(&Notes::Failed("no".into())));
+    }
+
+    #[test]
+    fn ap_shell_37_and_08_the_popups_are_420_wide_and_say_what_0_4_4_says() {
+        assert_eq!(POPUP_WIDTH, 420.);
+        assert_eq!(NOTES_HEIGHT, 380.);
+        assert_eq!(ABOUT_LINE, "Replaces the Asset Property Editor in the Black Ops III mod tools.");
     }
 }

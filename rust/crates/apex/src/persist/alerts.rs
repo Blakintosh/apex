@@ -1,8 +1,9 @@
-//! The banners at the foot of the editor column (AP-SHELL-11, AP-SHELL-12) for what saving, the session and the
+//! The banners floating over the foot of the editor column (AP-SHELL-11, AP-SHELL-12) for what saving, the session and the
 //! watcher have to say: newest on top, at most four (the oldest notice goes first, else the oldest error); an error
 //! stays until dismissed, a notice goes after 8 s; the same text and kind again moves the banner to the top.
 
 use titanium::prelude::*;
+use titanium::shell::HoldRegion;
 
 /// What a banner's button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,43 +67,61 @@ impl Alerts {
         self.items.retain(|a| a.id != id);
         before != self.items.len()
     }
+
+    /// The newest banner's id (Esc dismisses it, AP-DOCK-10).
+    pub fn top(&self) -> Option<u64> {
+        self.items.first().map(|a| a.id)
+    }
+
+    pub fn is_notice(&self, id: u64) -> bool {
+        self.items.iter().any(|a| a.id == id && !a.error)
+    }
 }
 
-/// The banners, each with its action and a dismiss button. `on_action` gets the banner's id and action.
+/// What the dismiss button says on hover; its accessible name stays "Dismiss message" (AP-SHELL-12).
+pub const DISMISS_TIP: &str = "Dismiss (Esc)";
+
+/// The banners, newest first, each with its action and a dismiss button. `on_action` gets the banner's id and action;
+/// `on_hold` gets the id and whether the pointer or keyboard is on the banner (a notice waits while it is read).
+/// Detail is the tooltip, never the text.
 pub fn render(
     alerts: &Alerts,
     on_action: impl Fn(u64, Option<AlertAction>, &mut Window, &mut App) + Clone + 'static,
-) -> Option<AnyElement> {
-    if alerts.items.is_empty() {
-        return None;
-    }
-    let banners = alerts.items.iter().map(|a| {
-        let (intent, icon) = if a.error { (Intent::Danger, Icon::Warning) } else { (Intent::Accent, Icon::Info) };
-        let id = a.id;
-        let mut row = hstack().gap(Space::S2).justify(Justify::End);
-        if let Some(action) = a.action {
-            let run = on_action.clone();
+    on_hold: impl Fn(u64, bool, &mut Window, &mut App) + Clone + 'static,
+) -> Vec<AnyElement> {
+    alerts
+        .items
+        .iter()
+        .map(|a| {
+            let (intent, icon) = if a.error { (Intent::Danger, Icon::Warning) } else { (Intent::Accent, Icon::Info) };
+            let id = a.id;
+            let mut row = hstack().gap(Space::S2).justify(Justify::End);
+            if let Some(action) = a.action {
+                let run = on_action.clone();
+                row = row.child(
+                    Button::new(("alert-action", id as usize), action.label())
+                        .kind(ButtonKind::Secondary)
+                        .size(ControlSize::Compact)
+                        .on_click(move |_, window, cx| run(id, Some(action), window, cx)),
+                );
+            }
+            let dismiss = on_action.clone();
             row = row.child(
-                Button::new(("alert-action", id as usize), action.label())
-                    .kind(ButtonKind::Secondary)
+                IconButton::new(("alert-dismiss", id as usize), Icon::Close, "Dismiss message")
+                    .tooltip(DISMISS_TIP)
+                    .kind(ButtonKind::Ghost)
                     .size(ControlSize::Compact)
-                    .on_click(move |_, window, cx| run(id, Some(action), window, cx)),
+                    .on_click(move |_, window, cx| dismiss(id, None, window, cx)),
             );
-        }
-        let dismiss = on_action.clone();
-        row = row.child(
-            IconButton::new(("alert-dismiss", id as usize), Icon::Close, "Dismiss message")
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Compact)
-                .on_click(move |_, window, cx| dismiss(id, None, window, cx)),
-        );
-        let mut banner = Banner::new(("alert", id as usize), intent, icon, a.text.clone()).rows(vec![row.into_any_element()], true);
-        if !a.detail.is_empty() {
-            banner = banner.message(a.detail.clone());
-        }
-        banner.into_any_element()
-    });
-    Some(vstack().gap(Space::S2).pad(Space::S2).children(banners).into_any_element())
+            let mut banner =
+                Banner::new(("alert", id as usize), intent, icon, a.text.clone()).rows(vec![row.into_any_element()], true);
+            if !a.detail.is_empty() {
+                banner = banner.tooltip(a.detail.clone());
+            }
+            let hold = on_hold.clone();
+            HoldRegion::new(("alert-hold", id as usize), banner).on_hold(move |held, window, cx| hold(id, held, window, cx)).into_any_element()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -123,5 +142,24 @@ mod tests {
         assert_eq!(a.items.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), ["e4", "e3", "e1", "e2"]);
         a.push("e5".into(), String::new(), true, None);
         assert_eq!(a.items.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), ["e5", "e4", "e3", "e1"]);
+    }
+
+    #[test]
+    fn ap_shell_11_a_notice_is_told_from_an_error_and_esc_takes_the_newest() {
+        let mut a = Alerts::default();
+        let error = a.push("e".into(), String::new(), true, None);
+        let notice = a.push("n".into(), "why".into(), false, None);
+        assert!(a.is_notice(notice));
+        assert!(!a.is_notice(error));
+        assert_eq!(a.top(), Some(notice));
+        assert!(a.dismiss(a.top().unwrap_or(0)));
+        assert_eq!(a.top(), Some(error));
+        assert!(a.dismiss(error));
+        assert_eq!(a.top(), None);
+    }
+
+    #[test]
+    fn ap_shell_12_the_dismiss_button_says_esc_on_hover() {
+        assert_eq!(DISMISS_TIP, "Dismiss (Esc)");
     }
 }

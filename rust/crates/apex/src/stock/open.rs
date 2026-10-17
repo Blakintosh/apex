@@ -83,10 +83,10 @@ impl Workbench {
         let Some(stock) = self.stock_ui.stock.clone() else { return };
         let progress = stock.read(cx).library.progress();
         if !progress.is_empty() {
-            self.note = Some(progress.into());
+            self.set_progress(progress.into(), cx);
+        } else if self.status_line.text().is_some_and(|n| n.starts_with("Indexing stock") || n.starts_with("Refreshing stock")) {
+            self.status_line.expire();
             self._note_clear = None;
-        } else if self.note.as_ref().is_some_and(|n| n.starts_with("Indexing stock") || n.starts_with("Refreshing stock")) {
-            self.note = None;
         }
         // A new index answers what the game ships from now on (AP-DATA-41).
         if let Some(document) = &self.document {

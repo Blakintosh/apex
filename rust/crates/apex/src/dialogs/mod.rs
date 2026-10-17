@@ -25,6 +25,12 @@ use crate::workbench::Workbench;
 pub use avail::{KeyAction, always_runs, key_action};
 pub use refs::ReferenceCheck;
 
+/// Apex's dialogs are 0.4.4's cards: 430 wide, and a confirm opens with Cancel focused (AP-SHELL-33). Called once at start.
+pub fn apply_dialog_defaults() {
+    titanium::dialog::set_default_width(Width::Dialog430);
+    titanium::dialog::set_confirm_focuses_cancel(true);
+}
+
 /// What the asset commands keep between steps: deletes waiting on their reference scan.
 #[derive(Default)]
 pub struct Ops {
@@ -415,5 +421,26 @@ impl Workbench {
         if let Some(text) = text {
             self.set_note(text.into(), cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_shell_33_dialogs_open_430_wide() {
+        apply_dialog_defaults();
+        let spec = DialogSpec::message("t", titanium::prelude::text(Text::Body, "b"), "Close");
+        assert_eq!(spec.width.px(), 430.);
+        // A dialog that says its width keeps it.
+        let wide = DialogSpec::message("t", titanium::prelude::text(Text::Body, "b"), "Close").width(Width::Dialog560);
+        assert_eq!(wide.width.px(), 560.);
+    }
+
+    #[test]
+    fn ap_shell_33_a_conflict_style_dialog_can_open_on_cancel() {
+        let spec = DialogSpec::message("t", titanium::prelude::text(Text::Body, "b"), "Close").focus_cancel();
+        assert!(spec.focus_cancel);
     }
 }

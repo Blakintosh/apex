@@ -7,17 +7,17 @@ expect role:dialog
 key escape
 expect no role:dialog
 
-# Enter runs About's one action (Close).
+# About is a popup under the mark (AP-SHELL-08): Esc closes it, and so does a click anywhere else.
 key alt-h
 click role:menuitem "About Apex"
-expect role:dialog
-key enter
-expect no role:dialog
+expect role:group "Apex 0.5.0"
+key escape
+expect no role:group "Apex 0.5.0"
 
 # A dialog opened from the palette: Escape closes the dialog, not something under it.
 key ctrl-shift-p
 expect role:dialog
-type About Apex
+type New asset
 key enter
 expect role:dialog
 key escape

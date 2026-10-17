@@ -9,6 +9,7 @@ pub mod crash;
 pub mod panes;
 pub mod regional;
 pub mod sample;
+pub mod status;
 pub mod theme;
 mod updates_view;
 
@@ -38,8 +39,10 @@ pub struct Chrome {
     pub(crate) locating: bool,
     /// The start page is showing sample data instead of an install (AP-BOOT-07).
     pub(crate) sample: bool,
-    /// What's new is open now.
-    whats_new_open: bool,
+    /// What's new is open now (a popup under the mark).
+    pub(crate) whats_new_open: bool,
+    /// About is open now (a popup under the mark).
+    pub(crate) about_open: bool,
     /// The window title last set.
     title: String,
     /// The pane F6 last moved to.
@@ -112,6 +115,7 @@ impl Chrome {
             locating: false,
             sample: false,
             whats_new_open: false,
+            about_open: false,
             title: String::new(),
             pane: None,
             focus_search: false,
@@ -122,6 +126,9 @@ impl Chrome {
         }
     }
 }
+
+/// What "Mock data" means, on hover (AP-SHELL-09).
+pub const MOCK_DATA_TIP: &str = "Generated sample assets, not a Black Ops III install";
 
 /// "Apex", "<asset> — Apex", or "● <asset> — Apex" while that asset has unsaved changes (AP-SHELL-02).
 pub fn window_title(asset: Option<&str>, changed: bool) -> String {
@@ -177,7 +184,10 @@ impl Workbench {
                 updates.update(cx, |u, cx| u.check_now(true, cx));
             }
             Command::WhatsNew => self.show_whats_new(window, cx),
-            Command::About => updates_view::open_about(window, cx),
+            Command::About => {
+                self.chrome.whats_new_open = false;
+                self.chrome.about_open = true;
+            }
             // Saved as System by the persistence code; applied here from the window's own appearance.
             Command::ThemeSystem => self.follow_system_theme(window, cx),
             // Alt+F4 and File > Exit close the way the caption's ✕ does: the journal flushed, the confirms asked (AP-WIN-16).
@@ -432,9 +442,9 @@ impl Workbench {
             let last = settings::snapshot(cx).last_update_check_utc.as_ref().map(|t| t.as_str().to_owned());
             let updates = this.chrome.updates.clone();
             updates.update(cx, |u, cx| u.boot_check(test_run(), last.as_deref(), cx));
-            if regional::decimal_symbol().is_some_and(|s| regional::is_comma(&s)) {
+            if let Some((text, detail)) = regional::warning(regional::decimal_symbol().as_deref()) {
                 this.persist.update(cx, |p, cx| {
-                    p.banner(regional::BANNER.into(), String::new(), true, Some(AlertAction::OpenRegionSettings), cx);
+                    p.banner(text.into(), detail.into(), true, Some(AlertAction::OpenRegionSettings), cx);
                 });
             }
         }
@@ -472,26 +482,19 @@ impl Workbench {
 
     // ── What's new (AP-SHELL-37, AP-UPD-20) ──────────────────────────────────────────────────────────────────────
 
-    fn show_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_whats_new(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.chrome.whats_new_open {
             return;
         }
+        self.chrome.about_open = false;
         self.chrome.whats_new_open = true;
         let updates = self.chrome.updates.clone();
         updates.update(cx, |u, cx| u.load_notes(cx));
-        self.open_whats_new_dialog(window, cx);
     }
 
-    fn open_whats_new_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (updates, me) = (self.chrome.updates.clone(), cx.entity());
-        updates_view::open_whats_new(&updates, window, cx, move |_, cx| {
-            me.update(cx, |b, _| b.chrome.whats_new_open = false);
-        });
-    }
-
-    /// The notes arrived: the dialog is redrawn with them, and the version is marked seen (only now that notes were
-    /// shown, so a failed read tries again next start).
-    fn whats_new_arrived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The notes arrived: the popup shows them, and the version is marked seen (only now that notes were shown, so a
+    /// failed read tries again next start).
+    fn whats_new_arrived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.chrome.whats_new_open {
             return;
         }
@@ -500,9 +503,41 @@ impl Workbench {
         {
             s.update(cx, |s, _| s.save_now(|u| u.last_seen_version = Some(APP_VERSION.to_owned())));
         }
-        titanium::overlay::close_dialog(window, cx);
-        self.chrome.whats_new_open = true;
-        self.open_whats_new_dialog(window, cx);
+        cx.notify();
+    }
+
+    /// Closes What's new or About (a click outside, Esc, a second Esc); true when one was open (AP-DOCK-10).
+    pub(crate) fn close_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let open = self.chrome.whats_new_open || self.chrome.about_open;
+        if open {
+            self.chrome.whats_new_open = false;
+            self.chrome.about_open = false;
+            self.refocus(window, cx);
+            cx.notify();
+        }
+        open
+    }
+
+    /// What's new or About, under the mark, closing on a click anywhere else (AP-SHELL-08, AP-SHELL-37).
+    pub(crate) fn chrome_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (card, label) = if self.chrome.whats_new_open {
+            (updates_view::whats_new_card(&self.chrome.updates, cx), format!("What's new in {APP_VERSION}"))
+        } else if self.chrome.about_open {
+            (updates_view::about_card(), format!("Apex {APP_VERSION}"))
+        } else {
+            return None;
+        };
+        let me = cx.entity();
+        Some(
+            titanium::shell::Popup::new("mark-popup", updates_view::POPUP_AT, updates_view::POPUP_WIDTH, card)
+                .label(label)
+                .on_dismiss(move |window, cx| {
+                    me.update(cx, |b, cx| {
+                        b.close_popups(window, cx);
+                    });
+                })
+                .into_any_element(),
+        )
     }
 
     /// "Look around with sample data" (AP-BOOT-07).
@@ -532,8 +567,9 @@ impl Workbench {
 
     /// The status bar: its message, and "Mock data" at the right in a sample-data run (AP-SHELL-09).
     pub(crate) fn chrome_status_bar(&self, message: String) -> StatusBar {
-        let bar = StatusBar::new().message(message);
-        if self.chrome.sample { bar.right("Mock data") } else { bar }
+        // 12 px, faint, two lines then an ellipsis; "Mock data" says what it is on hover (AP-SHELL-09).
+        let bar = StatusBar::new().message(message).wrap_message(2);
+        if self.chrome.sample { bar.right("Mock data").right_tooltip(MOCK_DATA_TIP) } else { bar }
     }
 
     // ── Locate… (AP-SHELL-21, AP-SHELL-22) ───────────────────────────────────────────────────────────────────────
@@ -599,5 +635,10 @@ mod tests {
         assert_eq!(window_title(None, true), "Apex");
         assert_eq!(window_title(Some("wpn_ar_havoc"), false), "wpn_ar_havoc — Apex");
         assert_eq!(window_title(Some("wpn_ar_havoc"), true), "● wpn_ar_havoc — Apex");
+    }
+
+    #[test]
+    fn ap_shell_09_mock_data_says_what_it_is() {
+        assert_eq!(MOCK_DATA_TIP, "Generated sample assets, not a Black Ops III install");
     }
 }

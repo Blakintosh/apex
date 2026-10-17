@@ -37,11 +37,8 @@ impl Workbench {
     fn on_persist(&mut self, event: &PersistEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             PersistEvent::Note(text) => self.set_note(text.clone(), cx),
-            PersistEvent::Progress(text) => {
-                self.note = Some(text.clone());
-                self._note_clear = None;
-                cx.notify();
-            }
+            PersistEvent::Progress(text) => self.set_progress(text.clone(), cx),
+            PersistEvent::ClearProgress => self.clear_progress(cx),
             PersistEvent::OpenTabs { tabs, active } => {
                 // One tab per dispatcher turn (AP-SESS-12): a long list never holds the window up, and each tab
                 // draws before the next opens. The active one is chosen after the last.

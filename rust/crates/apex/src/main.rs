@@ -53,6 +53,8 @@ fn main() {
         let theme = chrome::theme::choose(&saved.theme, titanium::theme::system_is_dark(cx), chrome::theme::high_contrast());
         titanium::init(theme, cx);
         commands::bind(cx);
+        // Dialogs are 430 wide and a confirm opens with Cancel focused, as 0.4.4's cards do (AP-SHELL-33).
+        dialogs::apply_dialog_defaults();
         // Table and compare: Esc closes them (overlays.rs).
         overlays::bind(cx);
         titanium::app::set_app_mark(

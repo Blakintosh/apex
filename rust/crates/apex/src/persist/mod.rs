@@ -8,6 +8,7 @@
 //! Inspector), and tells the workbench what to do through [`PersistEvent`].
 
 mod alerts;
+mod chip;
 mod conflicts;
 mod extensions;
 mod flow;
@@ -29,7 +30,7 @@ use ap_model::record::RecordId;
 use ap_model::store::StoreEvent;
 use titanium::prelude::*;
 
-pub use alerts::AlertAction;
+pub use alerts::{AlertAction, Alerts};
 
 use crate::commands::Command;
 use crate::document::Document;
@@ -41,6 +42,8 @@ pub enum PersistEvent {
     Note(SharedString),
     /// A progress line that stays until the next line ("Saving…").
     Progress(SharedString),
+    /// An error banner went up: a progress line it makes untrue goes (AP-SHELL-10).
+    ClearProgress,
     /// Reopen last session's tabs (AP-SESS-12).
     OpenTabs { tabs: Vec<(RecordId, bool)>, active: Option<RecordId> },
     /// These assets left the session: close their tabs.
@@ -286,20 +289,57 @@ impl Persist {
 
     fn alert(&mut self, text: String, detail: String, error: bool, action: Option<AlertAction>, cx: &mut Context<Self>) {
         let id = self.alerts.push(text, detail, error, action);
-        if !error {
-            self.alert_timers.insert(
-                id,
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_secs(alerts::NOTICE_SECONDS)).await;
-                    this.update(cx, |p, cx| {
-                        p.alerts.dismiss(id);
-                        cx.notify();
-                    })
-                    .ok();
-                }),
-            );
+        // Banners the stack dropped lose their timers.
+        let live: Vec<u64> = self.alerts.items.iter().map(|a| a.id).collect();
+        self.alert_timers.retain(|k, _| live.contains(k));
+        if error {
+            cx.emit(PersistEvent::ClearProgress);
+        } else {
+            self.start_expiry(id, cx);
         }
         cx.notify();
+    }
+
+    /// A notice's countdown (AP-SHELL-11): a fresh 8 s each time it starts.
+    fn start_expiry(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.alert_timers.insert(
+            id,
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(alerts::NOTICE_SECONDS)).await;
+                this.update(cx, |p, cx| {
+                    p.alerts.dismiss(id);
+                    p.alert_timers.remove(&id);
+                    cx.notify();
+                })
+                .ok();
+            }),
+        );
+    }
+
+    /// The pointer or keyboard is on a banner (or left it): a notice being read doesn't go from under the reader.
+    pub(crate) fn hold_alert(&mut self, id: u64, held: bool, cx: &mut Context<Self>) {
+        if !self.alerts.is_notice(id) {
+            return;
+        }
+        if held {
+            self.alert_timers.remove(&id);
+        } else {
+            self.start_expiry(id, cx);
+        }
+    }
+
+    /// Whether any banner is up.
+    pub(crate) fn has_alerts(&self) -> bool {
+        self.alerts.top().is_some()
+    }
+
+    /// Esc: the newest banner goes (AP-DOCK-10). True when there was one.
+    pub(crate) fn dismiss_top_alert(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.alerts.top() else { return false };
+        self.alerts.dismiss(id);
+        self.alert_timers.remove(&id);
+        cx.notify();
+        true
     }
 
     fn alert_action(&mut self, id: u64, action: Option<AlertAction>, window: &mut Window, cx: &mut Context<Self>) {
@@ -314,29 +354,32 @@ impl Persist {
         cx.notify();
     }
 
-    /// The banners for the foot of the editor column.
-    pub fn render_alerts(this: &Entity<Self>, cx: &App) -> Option<AnyElement> {
-        let target = this.clone();
-        alerts::render(&this.read(cx).alerts, move |id, action, window, cx| {
-            target.update(cx, |p, cx| p.alert_action(id, action, window, cx));
-        })
+    /// The banners to float over the foot of the editor column, newest first.
+    pub fn render_alerts(this: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
+        let (target, holder) = (this.clone(), this.clone());
+        alerts::render(
+            &this.read(cx).alerts,
+            move |id, action, window, cx| {
+                target.update(cx, |p, cx| p.alert_action(id, action, window, cx));
+            },
+            move |id, held, _, cx| holder.update(cx, |p, cx| p.hold_alert(id, held, cx)),
+        )
     }
 
     /// The title bar's session chip ("No changes" / "N unsaved") and, with changes, the Save button (AP-SHELL-18).
     pub fn render_title(this: &Entity<Self>, cx: &App) -> AnyElement {
         let p = this.read(cx);
         let count = p.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
-        let kept = p.is_session_kept();
-        let tip = flow::chip_tip(kept);
-        let label = if count == 0 { "No changes".to_owned() } else { format!("{} unsaved", ap_model::query::group_thousands(count)) };
-        let intent = (count > 0).then_some(Intent::Caution);
+        let view = chip::chip(count);
+        let tip = flow::chip_tip(p.is_session_kept());
+        let intent = view.amber.then_some(Intent::Caution);
         let show = this.clone();
-        let mut chip = UpdateChip::new("session-chip", label).glyph(Icon::CircleDashed, intent).tooltip(tip);
-        if count > 0 {
+        let mut chip = UpdateChip::new("session-chip", view.label.clone()).glyph(Icon::Dot, intent).tooltip(tip);
+        if view.clickable {
             chip = chip.on_click(move |_, cx| show.update(cx, |_, cx| cx.emit(PersistEvent::ShowChanged)));
         }
         let mut row = hstack().gap(Space::S2).align(Align::Center).child(chip);
-        if count > 0 {
+        if view.save {
             let save = this.clone();
             let mut button = Button::new("title-save", "Save")
                 .kind(ButtonKind::Primary)

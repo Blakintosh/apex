@@ -156,6 +156,8 @@ fn dialog(this: &Entity<Persist>, cx: &mut App) -> DialogSpec {
         save.update(cx, |p, cx| p.resolve_conflicts(window, cx));
     })
     .width(Width::Dialog560)
+    // Save writes over another program's change: Cancel is what a reflexive Enter lands on (AP-SHELL-33).
+    .focus_cancel()
     .blocked(blocked)
     .on_close(move |_, cx| cancel.update(cx, |p, cx| p.cancel_conflicts(cx)))
 }

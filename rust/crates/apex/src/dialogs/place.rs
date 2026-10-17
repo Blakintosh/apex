@@ -339,8 +339,7 @@ impl Workbench {
             on
         });
         self.explorer.update(cx, |e, cx| e.refresh(cx));
-        let text = if pinned { format!("Pinned {name} to Explorer") } else { format!("Unpinned {name} from Explorer") };
-        self.set_note(text.into(), cx);
+        self.set_note(pin_line(&name, pinned).into(), cx);
     }
 
     pub(crate) fn toggle_gdt_pin(&mut self, gdt: GdtId, cx: &mut Context<Self>) {
@@ -355,9 +354,7 @@ impl Workbench {
             on
         });
         self.explorer.update(cx, |e, cx| e.refresh(cx));
-        let text =
-            if pinned { format!("Pinned {short} to the top of the Explorer") } else { format!("Unpinned {short}") };
-        self.set_note(text.into(), cx);
+        self.set_note(gdt_pin_line(&short, pinned).into(), cx);
     }
 
     /// Copy name: the names of `ids`, one per line, on the clipboard.
@@ -379,8 +376,39 @@ impl Workbench {
             self.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
         }
         if cleared {
-            self.set_note(format!("Cleared the search to show {name}").into(), cx);
+            self.set_note(cleared_search_line(&name).into(), cx);
         }
         cx.notify();
+    }
+}
+
+// ── What pinning and Reveal say (AP-SHELL-39) ───────────────────────────────────────────────────────────────────
+
+/// "Pinned <name> to Explorer" / "Unpinned <name> from Explorer".
+pub(crate) fn pin_line(name: &str, pinned: bool) -> String {
+    if pinned { format!("Pinned {name} to Explorer") } else { format!("Unpinned {name} from Explorer") }
+}
+
+/// "Pinned <gdt> to the top of the Explorer" / "Unpinned <gdt>".
+pub(crate) fn gdt_pin_line(gdt: &str, pinned: bool) -> String {
+    if pinned { format!("Pinned {gdt} to the top of the Explorer") } else { format!("Unpinned {gdt}") }
+}
+
+/// Reveal cleared a search that hid the asset.
+pub(crate) fn cleared_search_line(name: &str) -> String {
+    format!("Cleared the search to show {name}")
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    #[test]
+    fn ap_shell_39_pin_and_reveal_lines_read_as_0_4_4_does() {
+        assert_eq!(pin_line("wpn_ar", true), "Pinned wpn_ar to Explorer");
+        assert_eq!(pin_line("wpn_ar", false), "Unpinned wpn_ar from Explorer");
+        assert_eq!(gdt_pin_line("ar.gdt", true), "Pinned ar.gdt to the top of the Explorer");
+        assert_eq!(gdt_pin_line("ar.gdt", false), "Unpinned ar.gdt");
+        assert_eq!(cleared_search_line("wpn_ar"), "Cleared the search to show wpn_ar");
     }
 }

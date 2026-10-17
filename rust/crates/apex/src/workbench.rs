@@ -41,8 +41,6 @@ struct Loaded {
     millis: u128,
 }
 
-/// How long a status line stays (AP-SHELL-10).
-const NOTE_SECONDS: u64 = 6;
 /// The editor tab strip's id, which Show all tabs opens the list of.
 const TAB_STRIP: &str = "editor-tabs";
 
@@ -59,9 +57,11 @@ pub struct Workbench {
     pub(crate) editors: HashMap<RecordId, Entity<AssetEditor>>,
     /// The Inspector column (Ctrl+Shift+B).
     pub(crate) inspector: bool,
-    /// The status line's news, cleared after a few seconds; the install summary shows otherwise.
-    pub(crate) note: Option<SharedString>,
+    /// The status line's news or progress; the install summary shows when there is none (chrome/status.rs).
+    pub(crate) status_line: crate::chrome::status::StatusLine,
     pub(crate) _note_clear: Option<Task<()>>,
+    /// Where the keyboard was before the first of a chain of overlays opened; it goes back there (AP-SHELL-35).
+    pub(crate) focus_return: Option<titanium::actions::FocusHandle>,
     _editor_events: HashMap<RecordId, Subscription>,
     _explorer_opens: Subscription,
     _explorer_acts: Subscription,
@@ -114,8 +114,9 @@ impl Workbench {
             tabs: Tabs::default(),
             editors: HashMap::new(),
             inspector: crate::persist::settings::snapshot(cx).inspector_visible,
-            note: None,
+            status_line: Default::default(),
             _note_clear: None,
+            focus_return: None,
             _editor_events: HashMap::new(),
             focus: cx.focus_handle(),
             _load: None,
@@ -246,9 +247,33 @@ impl Workbench {
     }
 
     /// Drops the editors of closed tabs.
-    /// Gives the keyboard back to the window's keys after a palette or dialog closed.
-    pub(crate) fn refocus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus.focus(window, cx);
+    /// Gives the keyboard back after a palette, dialog or overlay closed: to the element that had it before the chain of
+    /// overlays began if it is still there, else to the window's keys (AP-SHELL-35).
+    pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.focus_return.take();
+        let scope = self.focus.clone();
+        let Some(target) = target.filter(|t| *t != scope) else {
+            scope.focus(window, cx);
+            return;
+        };
+        target.focus(window, cx);
+        // A target that has gone from the window can't hold the keyboard: the keys of the window must not be left dead.
+        window.defer(cx, move |window, cx| {
+            window.defer(cx, move |window, cx| {
+                if !scope.contains_focused(window, cx) {
+                    scope.focus(window, cx);
+                }
+            });
+        });
+    }
+
+    /// A command is about to run: when no overlay is open, whatever has the keyboard is where it goes back to once the
+    /// overlays close. Overlays opened from overlays leave it be, so a chain restores to where it began.
+    fn remember_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if titanium::overlay::is_dialog_open(window, cx) || self.overlays.sounds.is_some() || self.overlays.compare.is_some() || self.overlays.table.is_some() {
+            return;
+        }
+        self.focus_return = window.focused(cx);
     }
 
     pub(crate) fn forget_closed(&mut self) {
@@ -296,17 +321,40 @@ impl Workbench {
         self.tabs.active_id().and_then(|id| self.editors.get(&id)).cloned()
     }
 
-    /// A line for the status bar that clears itself after a few seconds (AP-SHELL-10).
+    /// A line for the status bar that clears itself after 6 s (AP-SHELL-10).
     pub(crate) fn set_note(&mut self, text: SharedString, cx: &mut Context<Self>) {
-        self.note = Some(text);
-        self._note_clear = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_secs(NOTE_SECONDS)).await;
-            this.update(cx, |this, cx| {
-                this.note = None;
-                cx.notify();
-            })
-            .ok();
-        }));
+        let timer = self.status_line.news(text);
+        self.apply_status_timer(timer, cx);
+    }
+
+    /// A line for work still running ("Saving…"): it stays until the next line replaces it (AP-SHELL-10).
+    pub(crate) fn set_progress(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        let timer = self.status_line.progress(text);
+        self.apply_status_timer(timer, cx);
+    }
+
+    /// An error banner went up: a progress line it makes untrue goes (AP-SHELL-10).
+    pub(crate) fn clear_progress(&mut self, cx: &mut Context<Self>) {
+        let timer = self.status_line.clear_progress();
+        self.apply_status_timer(timer, cx);
+    }
+
+    fn apply_status_timer(&mut self, timer: crate::chrome::status::Timer, cx: &mut Context<Self>) {
+        use crate::chrome::status::{NEWS_SECONDS, Timer};
+        match timer {
+            Timer::Keep => {}
+            Timer::Stop => self._note_clear = None,
+            Timer::Start => {
+                self._note_clear = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(NEWS_SECONDS)).await;
+                    this.update(cx, |this, cx| {
+                        this.status_line.expire();
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }
+        }
         cx.notify();
     }
 
@@ -356,6 +404,7 @@ impl Workbench {
     /// (AP-BOOT-09, AP-BOOT-13).
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         crate::chrome::crash::note_command(command.info().name);
+        self.remember_focus(window, cx);
         if let Err(failure) = crate::chrome::crash::guarded(|| self.run_command(command, window, cx)) {
             self.command_failed(command, &failure, cx);
         }
@@ -365,6 +414,10 @@ impl Workbench {
     /// keyboard. Ctrl+Tab and Ctrl+Shift+Tab are swallowed either way: Ctrl+Tab never moves focus instead (AP-CMD-04).
     pub(crate) fn run_key(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use crate::dialogs::{KeyAction, always_runs, key_action};
+        // A dialog holds the keyboard: Ctrl+W must not close the tab being deleted (AP-SHELL-34).
+        if !crate::overlays::shortcuts_live(titanium::overlay::is_dialog_open(window, cx)) {
+            return false;
+        }
         let available = always_runs(command) || crate::dialogs::available(self, command, cx);
         match key_action(command, available) {
             KeyAction::Run => {
@@ -728,6 +781,13 @@ impl Workbench {
                 cx.propagate();
             }
         });
+        // Esc with the keyboard in the window unwinds one layer, in 0.4.4's order (AP-DOCK-10).
+        let layers = cx.entity();
+        let scope = scope.on_action(move |_: &crate::overlays::DismissLayer, window, cx| {
+            if !layers.update(cx, |b, cx| b.dismiss_top_layer(window, cx)) {
+                cx.propagate();
+            }
+        });
         // Letting go of Ctrl ends a Ctrl+Tab walk (AP-EDT; the C# MainWindow.OnKeyUp / OnKeyDown).
         let walker = cx.entity();
         let key_walker = walker.clone();
@@ -765,16 +825,15 @@ impl Workbench {
                         .pad_x(Space::S2)
                         // Show Explorer and the Preview layout tuck it away; its splitter sizes it (chrome/).
                         .children(explorer)
+                        // Banners float over the foot of this column, never over the tabs (AP-SHELL-12).
                         .child(
-                            vstack()
-                                .grow()
-                                .children(tabs)
-                                .child(self.render_editor(cx))
-                                .children(crate::persist::Persist::render_alerts(&self.persist, cx)),
+                            titanium::shell::BannerHost::new(vstack().grow().children(tabs).child(self.render_editor(cx)))
+                                .banners(crate::persist::Persist::render_alerts(&self.persist, cx)),
                         ),
                 )
+                .children(self.chrome_popup(cx))
                 .child({
-                    let bar = self.chrome_status_bar(self.note.clone().map_or_else(|| self.status(), |n| n.to_string()));
+                    let bar = self.chrome_status_bar(self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()));
                     match problems_link {
                         Some(link) => bar.left(link),
                         None => bar,
