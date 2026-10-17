@@ -70,6 +70,11 @@ enum StepKind {
         name: String,
         op: Option<OpId>,
     },
+    /// An extension turned on or off for many assets at once: each record's own step carries `batch`.
+    Switch {
+        records: Vec<RecordId>,
+        batch: crate::history::BatchId,
+    },
     /// Change weapon class: the root of a family, what it was and became, and the user's picks for a redo.
     Retype {
         root: RecordId,
@@ -148,6 +153,21 @@ impl AssetStore {
         &self.placement
     }
 
+    /// Puts an extension switch done on `records` (each carrying `batch` on its own history) on the placement stack, so
+    /// Ctrl+Z takes the whole of it back (AP-BRW-45).
+    pub fn record_switch(
+        &mut self,
+        records: Vec<RecordId>,
+        batch: crate::history::BatchId,
+        done: String,
+        undone: String,
+        now: Timestamp,
+    ) {
+        if !records.is_empty() {
+            self.placement.push(StepKind::Switch { records, batch }, done, undone, now);
+        }
+    }
+
     // ── Ctrl+Z / Ctrl+Y routing (AP-UNDO-13, AP-UNDO-15) ────────────────────
 
     /// Undo: the newest placement step when it is newer than `active`'s next value step (or there is no active
@@ -193,7 +213,7 @@ impl AssetStore {
             self.touch();
             return Stepped::Dropped(why);
         }
-        let records = if undo { self.undo_step(&mut step) } else { self.redo_step(&mut step) };
+        let records = if undo { self.undo_step(&mut step, now) } else { self.redo_step(&mut step) };
         step.at = now;
         let text = if undo { step.undone_text.clone() } else { step.done_text.clone() };
         if undo {
@@ -245,6 +265,8 @@ impl AssetStore {
                 }
             }
             StepKind::Retype { root, to, op, .. } => self.retype_gone(*root, to, *op),
+            StepKind::Switch { records, .. } => (!records.iter().any(|r| self.is_live(*r)))
+                .then(|| "Nothing to take back: those assets were deleted after the switch.".to_owned()),
             StepKind::Delete { gdt, name, op, .. } => {
                 if !self.gdts[gdt.index()].live {
                     Some(format!("Nothing to restore: {} is no longer loaded.", short(&self.gdts[gdt.index()].name)))
@@ -259,7 +281,7 @@ impl AssetStore {
         }
     }
 
-    fn undo_step(&mut self, step: &mut PlacementStep) -> Vec<RecordId> {
+    fn undo_step(&mut self, step: &mut PlacementStep, now: Timestamp) -> Vec<RecordId> {
         match &mut step.kind {
             StepKind::Copy { gdt, clones, ops } => {
                 // A copy deleted since stays deleted (its delete is still in the session).
@@ -309,6 +331,10 @@ impl AssetStore {
                 vec![*record]
             }
             StepKind::Retype { root, to, op, .. } => self.undo_retype_step(*root, to, op),
+            StepKind::Switch { records, batch } => {
+                let live: Vec<RecordId> = records.iter().copied().filter(|r| self.is_live(*r)).collect();
+                self.undo_batch(&live, *batch, now)
+            }
             StepKind::Delete { record, op, name, .. } => {
                 if self.find(name).is_none()
                     && let Some(o) = op.take()
@@ -373,6 +399,10 @@ impl AssetStore {
                 }
                 vec![*record]
             }
+            StepKind::Switch { records, batch } => {
+                let live: Vec<RecordId> = records.iter().copied().filter(|r| self.is_live(*r)).collect();
+                self.redo_batch(&live, *batch)
+            }
             StepKind::Retype { root, from, to, picks, keep, op } => {
                 self.redo_retype_step(*root, (from, to), (picks, *keep), op)
             }
@@ -407,6 +437,7 @@ impl AssetStore {
                 StepKind::Move { to, from, .. } => from.iter().copied().chain([*to]).collect(),
                 StepKind::Underive { record, .. } => vec![store.records[record.index()].gdt],
                 StepKind::Retype { root, .. } => vec![store.records[root.index()].gdt],
+                StepKind::Switch { records, .. } => records.iter().map(|r| store.records[r.index()].gdt).collect(),
             };
             gdts.iter().any(|g| written.contains(g))
         };
@@ -414,6 +445,7 @@ impl AssetStore {
             match &step.kind {
                 StepKind::Copy { ops, .. } => ops.iter().any(|o| !store.has_op(*o)),
                 StepKind::Move { backs, .. } => backs.iter().any(|b| b.op().is_some_and(|o| !store.has_op(o))),
+                StepKind::Switch { .. } => false,
                 StepKind::Derive { op, .. }
                 | StepKind::Underive { op, .. }
                 | StepKind::Delete { op, .. }

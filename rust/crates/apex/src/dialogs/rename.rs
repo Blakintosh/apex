@@ -25,6 +25,41 @@ pub fn reference_note(referrers: &[String]) -> String {
     }
 }
 
+/// What Enter does with the name typed (AP-BRW-38).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Nothing typed.
+    Empty,
+    /// The name it already has (ignoring case): nothing to do.
+    Same,
+    /// Another asset has it.
+    Exists,
+    /// Extension data in this file is named that and belongs to no asset: say so once.
+    Orphan(String),
+    /// Go ahead (to the reference scan, then the rename).
+    Go,
+}
+
+/// Checks `new` as the name for the asset now called `old`. `confirmed` is the orphan name Enter was already pressed on:
+/// a second Enter on it goes ahead and the asset's own data replaces the orphan's.
+pub fn check(store: &ap_model::store::AssetStore, old: &str, new: &str, confirmed: Option<&str>) -> Step {
+    if new.is_empty() {
+        return Step::Empty;
+    }
+    if eq_ignore_case(new, old) {
+        return Step::Same;
+    }
+    if store.find(new).is_some() {
+        return Step::Exists;
+    }
+    if let Some(file) = store.orphan_block_file(new)
+        && confirmed.is_none_or(|n| !eq_ignore_case(n, new))
+    {
+        return Step::Orphan(file);
+    }
+    Step::Go
+}
+
 struct RenameDialog {
     id: RecordId,
     old: String,
@@ -128,27 +163,23 @@ impl RenameDialog {
             window.refresh();
             cx.notify();
         };
-        if new.is_empty() {
-            return fail(self, "Type a name.".into(), window, cx);
-        }
-        if eq_ignore_case(&new, &self.old) {
-            titanium::overlay::close_dialog(window, cx);
-            return;
-        }
-        let store = &self.document.read(cx).store;
-        if store.find(&new).is_some() {
-            return fail(self, format!("{new} already exists."), window, cx);
-        }
-        // Extension data left under the name by an asset renamed or deleted outside Apex: the asset would read it as
-        // its own, so say so once; Enter again takes the name and replaces that data.
-        if let Some(file) = store.orphan_block_file(&new)
-            && self.replace_orphan_of.as_deref().is_none_or(|n| !eq_ignore_case(n, &new))
-        {
-            self.replace_orphan_of = Some(new.clone());
-            let text = format!(
-                "{file} has extension data named {new} that belongs to no asset. Press Enter again to rename; this asset's own data replaces it."
-            );
-            return fail(self, text, window, cx);
+        match check(&self.document.read(cx).store, &self.old, &new, self.replace_orphan_of.as_deref()) {
+            Step::Empty => return fail(self, "Type a name.".into(), window, cx),
+            Step::Same => {
+                titanium::overlay::close_dialog(window, cx);
+                return;
+            }
+            Step::Exists => return fail(self, format!("{new} already exists."), window, cx),
+            // Extension data left under the name by an asset renamed or deleted outside Apex: the asset would read it
+            // as its own, so say so once; Enter again takes the name and replaces that data.
+            Step::Orphan(file) => {
+                self.replace_orphan_of = Some(new.clone());
+                let text = format!(
+                    "{file} has extension data named {new} that belongs to no asset. Press Enter again to rename; this asset's own data replaces it."
+                );
+                return fail(self, text, window, cx);
+            }
+            Step::Go => {}
         }
         let Some(refs) = self.refs.clone() else {
             // Enter pressed while the scan is still reading: rename the moment it lands.
@@ -218,6 +249,20 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_assets::{ext_block, root, store};
+
+    #[test]
+    fn ap_brw_38_a_name_with_orphan_extension_data_warns_once_and_the_second_enter_goes_ahead() {
+        let s = store(&[root("gun", "bulletweapon", &[]), root("other", "bulletweapon", &[])], &[ext_block("ghost", "weapon-tech", &[])]);
+        assert_eq!(check(&s, "gun", "", None), Step::Empty);
+        assert_eq!(check(&s, "gun", "GUN", None), Step::Same, "only the case differs: nothing to rename");
+        assert_eq!(check(&s, "gun", "other", None), Step::Exists);
+        assert!(matches!(check(&s, "gun", "ghost", None), Step::Orphan(file) if file.ends_with("w.gdtx")), "the first Enter warns");
+        assert_eq!(check(&s, "gun", "ghost", Some("ghost")), Step::Go, "the second Enter proceeds");
+        assert_eq!(check(&s, "gun", "GHOST", Some("ghost")), Step::Go, "ignoring case");
+        assert!(matches!(check(&s, "gun", "ghost", Some("another")), Step::Orphan(_)), "a different name is warned about afresh");
+        assert_eq!(check(&s, "gun", "fresh", None), Step::Go);
+    }
 
     #[test]
     fn ap_brw_38_the_reference_note_says_what_renaming_will_touch() {

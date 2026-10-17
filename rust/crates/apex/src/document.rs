@@ -71,6 +71,15 @@ impl Document {
         }
     }
 
+    /// The extensions that add sections to the asset `id` shows. A shipped asset gets none: its sections would offer
+    /// edits it cannot take (AP-LIB-08).
+    pub fn extension_schemas_of(&self, id: RecordId) -> Arc<Vec<ap_ext::ExtensionSchema>> {
+        if self.store.is_stock(id) {
+            return Arc::default();
+        }
+        self.extension_schemas(self.store.record(id).type_name())
+    }
+
     /// `id` as the search sees it.
     pub fn view(&self, id: RecordId) -> RecordView<'_> {
         RecordView { store: &self.store, id, problems: self.problems.contains(&id) }
@@ -88,5 +97,24 @@ impl Document {
             self.problems.remove(&id);
         }
         before != count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_assets::{id, root, store};
+
+    #[test]
+    fn ap_lib_08_a_shipped_asset_has_no_extension_sections() {
+        let s = store(&[root("gun", "bulletweapon", &[])], &[]);
+        let mut doc = Document::new(s);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ap-ext/tests/fixtures/manifests/main");
+        doc.extensions = Arc::new(ap_ext::Registry::load(&dir));
+        let local = id(&doc.store, "gun");
+        assert!(!doc.extension_schemas_of(local).is_empty(), "a local weapon gets the weapon extension's sections");
+        let shipped = doc.stock_record("weapon", "ar_standard", &[]);
+        assert!(doc.store.is_stock(shipped));
+        assert!(doc.extension_schemas_of(shipped).is_empty(), "a shipped weapon is read-only and shows none");
     }
 }

@@ -377,6 +377,28 @@ fn ap_ext_07_bulk_on_off_parents_first_and_followers_dont_hold_a_copy() {
 }
 
 #[test]
+fn ap_brw_45_a_bulk_switch_is_one_placement_step_that_undoes_and_redoes_whole() {
+    use ap_model::placement::Stepped;
+    let mut s = session(PARENTX, None, &group("main"));
+    let schemas = s.schemas.clone();
+    let manifest = schemas[0].manifest.clone();
+    let selection = [s.id("base_gun"), s.id("base_gun_up")];
+    let of = |_| schemas.clone();
+    let done = asset::set_on(&mut s.store, &selection, &manifest, false, &of, BatchId(9), t(0));
+    assert_eq!(done.edited, [s.id("base_gun")]);
+    s.store.record_switch(done.edited.clone(), BatchId(9), "Turned off".into(), "Turned back on".into(), t(1));
+    assert!(!s.ext("base_gun_up").is_on(0));
+    let Stepped::Placement { text, records } = s.store.undo(None, false, t(2)) else { panic!("a placement step") };
+    assert_eq!(text, "Turned back on");
+    assert_eq!(records, [s.id("base_gun")]);
+    assert!(s.ext("base_gun_up").is_on(0), "the follower is on again with its parent");
+    let Stepped::Placement { text, .. } = s.store.redo(None, false, t(3)) else { panic!("redo") };
+    assert_eq!(text, "Turned off");
+    assert!(!s.ext("base_gun_up").is_on(0));
+    assert!(matches!(s.store.undo(None, true, t(4)), Stepped::Blocked), "a running save holds it");
+}
+
+#[test]
 fn ap_cmp_extension_values_compare_as_the_editor_shows_them() {
     let s = session(&gdt(&block("base_gun", "weapon-tech", PASS_PARENT)), None, &group("main"));
     let ext = s.ext("base_gun_up");

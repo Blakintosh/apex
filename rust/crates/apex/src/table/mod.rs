@@ -189,6 +189,11 @@ impl TableView {
     }
 
     /// The table takes the keyboard (it opened over the editor).
+    /// The rows ticked, in the order shown (AP-BRW-45 switches an extension over them).
+    pub fn ticked(&self) -> Vec<RecordId> {
+        self.rows.iter().copied().filter(|r| self.selected.contains(r)).collect()
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
     }

@@ -83,16 +83,68 @@ pub struct Links {
     finds: Vec<Task<()>>,
 }
 
+impl Links {
+    /// A link came in: it waits for the load.
+    fn push(&mut self, link: String) {
+        self.pending.push(link);
+    }
+
+    /// The GDTs are in.
+    fn mark_ready(&mut self) {
+        self.ready = true;
+    }
+
+    /// The links that may open now, in the order they came: none until the GDTs have loaded (AP-LIB-16).
+    fn take_ready(&mut self) -> Vec<String> {
+        if self.ready { std::mem::take(&mut self.pending) } else { Vec::new() }
+    }
+}
+
+/// What a link asks for, worked out against the loaded GDTs (AP-BOOT-18).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Not an `asset://<name>.<type>` link.
+    Malformed,
+    /// The copy dialog on the shipped asset (`?stock=clone`).
+    Clone(AssetLink),
+    /// A loaded asset of that name (and type, if the link has one).
+    Local(RecordId),
+    /// Nothing loaded: look in the stock library.
+    Stock(AssetLink),
+}
+
+/// Decides what `link` opens. A link with a type wants that type (or its weapon family); one without wants any asset
+/// of the name.
+pub fn classify(link: &str, store: &ap_model::store::AssetStore) -> Outcome {
+    let Ok(parsed) = AssetLink::parse(link) else { return Outcome::Malformed };
+    if parsed.stock_clone {
+        return Outcome::Clone(parsed);
+    }
+    let found = store.find_typed(&parsed.type_name, &parsed.name);
+    // find_typed falls back to any asset of the name.
+    let local = found.filter(|&id| {
+        parsed.type_name.is_empty() || {
+            let ty = store.record(id).type_name();
+            ty.eq_ignore_ascii_case(&parsed.type_name)
+                || (parsed.type_name.eq_ignore_ascii_case("weapon") && ap_model::store::is_weapon_type(ty))
+        }
+    });
+    match local {
+        Some(id) => Outcome::Local(id),
+        None => Outcome::Stock(parsed),
+    }
+}
+
 impl Workbench {
     /// A link arrived (a later start's, or this start's own): it opens now, or once the GDTs have loaded.
     pub(crate) fn receive_link(&mut self, link: String, cx: &mut Context<Self>) {
-        self.links.pending.push(link);
+        self.links.push(link);
         self.schedule_links(cx);
     }
 
     /// The GDTs are in (or there are none to wait for): open the links that came meanwhile.
     pub(crate) fn links_ready(&mut self, cx: &mut Context<Self>) {
-        self.links.ready = true;
+        self.links.mark_ready();
         self.schedule_links(cx);
     }
 
@@ -115,11 +167,7 @@ impl Workbench {
     }
 
     fn open_pending_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.links.ready {
-            return;
-        }
-        let pending = std::mem::take(&mut self.links.pending);
-        for link in pending {
+        for link in self.links.take_ready() {
             self.open_link(&link, window, cx);
         }
     }
@@ -127,33 +175,18 @@ impl Workbench {
     /// Opens the asset a link names: a loaded one, else the shipped one of that name; `?stock=clone` opens the copy
     /// dialog on the shipped asset (AP-LIB-14, AP-LIB-18).
     pub(crate) fn open_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok(parsed) = AssetLink::parse(link) else {
-            self.notice(malformed(link), cx);
-            return;
-        };
         let Some(document) = self.document.clone() else {
-            self.notice(not_found(&parsed, false), cx);
+            match AssetLink::parse(link) {
+                Ok(parsed) => self.notice(not_found(&parsed, false), cx),
+                Err(_) => self.notice(malformed(link), cx),
+            }
             return;
         };
-        if parsed.stock_clone {
-            self.find_stock_for(parsed, true, window, cx);
-            return;
-        }
-        let local = {
-            let store = &document.read(cx).store;
-            let found = store.find_typed(&parsed.type_name, &parsed.name);
-            // find_typed falls back to any asset of the name: a link with a type wants that type (or its weapon family).
-            found.filter(|&id| {
-                parsed.type_name.is_empty() || {
-                    let ty = store.record(id).type_name();
-                    ty.eq_ignore_ascii_case(&parsed.type_name)
-                        || (parsed.type_name.eq_ignore_ascii_case("weapon") && ap_model::store::is_weapon_type(ty))
-                }
-            })
-        };
-        match local {
-            Some(id) => self.opened_from_link(id, window, cx),
-            None => self.find_stock_for(parsed, false, window, cx),
+        match classify(link, &document.read(cx).store) {
+            Outcome::Malformed => self.notice(malformed(link), cx),
+            Outcome::Clone(parsed) => self.find_stock_for(parsed, true, window, cx),
+            Outcome::Local(id) => self.opened_from_link(id, window, cx),
+            Outcome::Stock(parsed) => self.find_stock_for(parsed, false, window, cx),
         }
     }
 
@@ -197,6 +230,44 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_assets::{id, root, store};
+
+    fn loaded() -> ap_model::store::AssetStore {
+        store(&[root("ar_standard", "bulletweapon", &[]), root("mule", "xmodel", &[])], &[])
+    }
+
+    #[test]
+    fn ap_lib_16_links_wait_for_the_load_and_open_in_the_order_they_came() {
+        let mut links = Links::default();
+        links.push("asset://a.xmodel".into());
+        links.push("asset://b.xmodel".into());
+        assert!(links.take_ready().is_empty(), "nothing opens while the GDTs load");
+        links.push("asset://c.xmodel".into());
+        links.mark_ready();
+        assert_eq!(links.take_ready(), ["asset://a.xmodel", "asset://b.xmodel", "asset://c.xmodel"]);
+        assert!(links.take_ready().is_empty(), "each link opens once");
+        links.push("asset://d.xmodel".into());
+        assert_eq!(links.take_ready(), ["asset://d.xmodel"], "after the load a link opens at once");
+    }
+
+    #[test]
+    fn ap_boot_18_a_link_opens_the_loaded_asset_or_asks_the_stock_library() {
+        let s = loaded();
+        assert_eq!(classify("asset://ar_standard.bulletweapon", &s), Outcome::Local(id(&s, "ar_standard")));
+        assert_eq!(classify("asset://AR_STANDARD.BulletWeapon", &s), Outcome::Local(id(&s, "ar_standard")), "case is ignored");
+        assert_eq!(classify("asset://ar_standard.weapon", &s), Outcome::Local(id(&s, "ar_standard")), "weapon is the family");
+        assert_eq!(classify("asset://mule", &s), Outcome::Local(id(&s, "mule")), "no type: any asset of the name");
+        assert!(matches!(classify("asset://ar_standard.xmodel", &s), Outcome::Stock(l) if l.name == "ar_standard"), "the wrong type is not it");
+        assert!(matches!(classify("asset://gone.material", &s), Outcome::Stock(_)));
+        assert_eq!(classify("asset://", &s), Outcome::Malformed);
+        assert_eq!(classify("asset://.", &s), Outcome::Malformed);
+    }
+
+    #[test]
+    fn ap_boot_18_a_copy_link_goes_to_the_copy_dialog_even_for_a_loaded_name() {
+        let s = loaded();
+        assert!(matches!(classify("asset://ar_standard.bulletweapon?stock=clone", &s), Outcome::Clone(l) if l.stock_clone));
+    }
 
     #[test]
     fn ap_lib_15_only_asset_links_among_the_arguments_are_links() {

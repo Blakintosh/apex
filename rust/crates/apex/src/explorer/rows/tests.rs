@@ -377,3 +377,39 @@ fn ap_brw_25_a_short_name_two_gdts_share_is_told_apart_by_its_path() {
 fn tree_of(s: &Setup) -> Tree<'_> {
     Tree { doc: &s.doc, hits: None, grouping: Grouping::Gdt, expanded: &s.expanded, folded: &s.folded, auto_limit: 2000 }
 }
+
+#[test]
+fn ap_brw_11_by_type_sorts_types_ordinally_and_assets_by_name_ignoring_case_with_the_gdt_as_suffix() {
+    let s = Setup::new(&[
+        (
+            "source_data/zm/guns.gdt",
+            vec![root("zeta", "bulletweapon", &[]), root("Alpha", "bulletweapon", &[]), root("mid", "bulletweapon", &[])],
+        ),
+        ("source_data/mp/camos.gdt", vec![root("spray", "weaponcamo", &[]), root("Zed", "Weird", &[])]),
+    ])
+    .open(&["T:bulletweapon", "T:weaponcamo", "T:Weird"]);
+    let shape = s.shape(&s.build(Grouping::Type, None));
+    assert_eq!(
+        shape,
+        [
+            // Ordinal: a capital sorts before every lower-case letter.
+            "v Weird (1)",
+            "  Zed [camos]",
+            "v bulletweapon (3)",
+            "  Alpha [guns]",
+            "  mid [guns]",
+            "  zeta [guns]",
+            "v weaponcamo (1)",
+            "  spray [camos]",
+        ]
+    );
+}
+
+#[test]
+fn ap_brw_08_the_loading_line_shows_only_once_the_delay_has_passed() {
+    use super::super::loading_line;
+    assert_eq!(loading_line(true, false), None, "a quick load never flashes it");
+    assert_eq!(loading_line(true, true), Some("Loading GDTs…"));
+    assert_eq!(loading_line(false, true), None, "loaded: the rows");
+    assert_eq!(super::super::LOADING_DELAY, std::time::Duration::from_millis(150));
+}

@@ -49,10 +49,18 @@ impl Workbench {
         let note = e.note.clone();
         let empty = e.empty.clone();
         let filtered = e.has_filter();
+        let no_rows = e.rows.is_empty();
+        let loading = e.loading_line().filter(|_| matches!(self.install, crate::workbench::Install::Loading));
         let facets = self.facet_row(cx);
         // ── Stock (stock/): the source filter and the cards under the search ──
         let stock_extras = crate::stock::explorer::extras(&self.explorer, cx);
         let tree: AnyElement = match empty {
+            _ if loading.is_some() && no_rows => vstack()
+                .grow()
+                .align(Align::Center)
+                .pad(Space::S6)
+                .child(text(Text::Caption, loading.unwrap_or_default()).fg(Fg::Subtle))
+                .into_any_element(),
             Some(line) => {
                 let clear = self.explorer.clone();
                 vstack()

@@ -320,7 +320,7 @@ impl AssetEditor {
         self.schema = store.schema(rec.type_name()).cloned();
         self.overlay = self.schema.as_ref().and_then(|s| evaluate(doc, self.id, s));
         let arranged = self.schema.as_ref().map(|s| doc.runtime.arrange(s, self.overlay.as_deref()));
-        self.ext_schemas = doc.extension_schemas(rec.type_name());
+        self.ext_schemas = doc.extension_schemas_of(self.id);
         self.form = Form::build_with(arranged.as_deref(), store.values(self.id), &self.ext_schemas);
         self.compute(cx);
     }

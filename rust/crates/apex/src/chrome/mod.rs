@@ -560,6 +560,7 @@ impl Workbench {
                 self.chrome.locate_error = None;
                 self.chrome.focus_search = true;
                 self.install = Install::Loading;
+                self.explorer.update(cx, |e, cx| e.set_loading(true, cx));
                 self.load(cx);
             }
             Some(Ok(None)) | None => {

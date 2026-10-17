@@ -89,6 +89,8 @@ pub struct Snapshot {
     /// The open asset's name and the deffile buttons it can run now: (group, button, title) (AP-CMD-50).
     pub asset_name: String,
     pub buttons: Vec<(usize, usize, String)>,
+    /// "Turn on <extension> for N assets" over the selection (AP-BRW-45).
+    pub bulk: Vec<crate::explorer::bulk::Offer>,
 }
 
 impl Snapshot {
@@ -114,6 +116,7 @@ impl Snapshot {
         let buttons = editor.as_ref().map(|e| e.read(cx).palette_buttons()).unwrap_or_default();
         let asset_name = active.zip(document).map(|(id, d)| d.store.record(id).name().to_owned()).unwrap_or_default();
         Snapshot {
+            bulk: bench.bulk_offers(cx),
             back: bench.history_target_name(Command::Back, cx),
             forward: bench.history_target_name(Command::Forward, cx),
             asset_name,
@@ -137,6 +140,8 @@ enum Pick {
     Button(usize, usize),
     Property(String),
     Gdt(GdtId),
+    /// An extension switched on or off for the selection: its place in the snapshot's offers.
+    Bulk(usize),
 }
 
 /// What a plain-name query last matched, so typing one more letter searches those and not every asset (AP-PAL-09).
@@ -333,6 +338,19 @@ impl Palette {
                 glyph: Some(BUTTON_GLYPH.into()),
                 ..Default::default()
             });
+        }
+        // Extensions switched on or off for the selected assets (AP-BRW-45).
+        for (i, offer) in self.snap.bulk.iter().enumerate() {
+            let label = offer.label();
+            if text_score(&label, q).is_some() {
+                self.rows.push(Pick::Bulk(i));
+                items.push(PaletteItem {
+                    title: label.into(),
+                    detail: "extension".into(),
+                    glyph: Some(BUTTON_GLYPH.into()),
+                    ..Default::default()
+                });
+            }
         }
         items
     }
@@ -547,6 +565,11 @@ impl PaletteSource for Palette {
                 let (group, button) = (*group, *button);
                 if let Some(editor) = self.snap.editor.as_ref().and_then(WeakEntity::upgrade) {
                     editor.update(cx, |e, cx| e.press_button(group, button, window, cx));
+                }
+            }
+            Pick::Bulk(i) => {
+                if let Some(offer) = self.snap.bulk.get(*i).cloned() {
+                    self.bench.update(cx, |b, cx| b.run_bulk_switch(&offer.manifest.id, offer.on, cx)).ok();
                 }
             }
             Pick::Property(key) => {

@@ -179,6 +179,7 @@ pub fn extras(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
     match stock.state() {
         StockState::HelperMissing if !stock.offer_dismissed => out.push(card(
             "stock-offer",
+            None,
             HELPER_OFFER.to_owned(),
             None,
             vec![
@@ -190,14 +191,11 @@ pub fn extras(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
             ],
         )),
         StockState::NeedsIndex if !stock.index_offer_dismissed => {
-            let problem = stock.library.problem();
-            let lead = if problem.is_empty() { String::new() } else { format!("{problem} ") };
             let entity = stock_entity.clone();
             out.push(card(
                 "stock-index-offer",
-                format!(
-                    "{lead}Searching the game's own assets needs a one-time index of them: about 1-3 minutes and a fair amount of memory while it runs. It can be cancelled and picks up where it stopped. Your own assets are searchable meanwhile."
-                ),
+                Some(INDEX_OFFER_TITLE),
+                index_offer(&stock.library.problem()),
                 None,
                 vec![
                     Button::new("stock-index-build", "Build index now")
@@ -215,6 +213,7 @@ pub fn extras(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
             let entity = stock_entity.clone();
             out.push(card(
                 "stock-index-progress",
+                None,
                 text,
                 Some((fraction > 0.0).then_some(fraction as f32)),
                 vec![
@@ -258,17 +257,35 @@ pub fn stock_note(stock: &Stock) -> String {
 }
 
 /// A calm card under the search: a sentence, an optional progress line, and its actions.
-fn card(id: &'static str, message: String, progress: Option<Option<f32>>, actions: Vec<Button>) -> AnyElement {
+fn card(
+    id: &'static str,
+    title: Option<&'static str>,
+    message: String,
+    progress: Option<Option<f32>>,
+    actions: Vec<Button>,
+) -> AnyElement {
     panel(Surface::Sunken)
         .border(Border::Default)
         .radius(Radius::Md)
         .pad(Space::S3)
         .gap(Space::S2)
         .id(id)
+        .children(title.map(|t| text(Text::Body, t)))
         .child(text(Text::Caption, message).fg(Fg::Muted))
         .children(progress.map(ProgressLine::new))
         .child(hstack().gap(Space::S2).children(actions))
         .into_any_element()
+}
+
+/// The needs-index card's title (AP-LIB-05).
+pub const INDEX_OFFER_TITLE: &str = "Stock library needs a one-time index";
+
+/// The needs-index card's words: what the library said was wrong (if anything), then what the index costs.
+pub fn index_offer(problem: &str) -> String {
+    let lead = if problem.is_empty() { String::new() } else { format!("{problem} ") };
+    format!(
+        "{lead}Searching the game's own assets needs a one-time index of them: about 1-3 minutes and a fair amount of memory while it runs. It can be cancelled and picks up where it stopped. Your own assets are searchable meanwhile."
+    )
 }
 
 /// The local rows' (kind, name) the stock index is asked about, from a hit list.
@@ -284,6 +301,16 @@ pub fn row_key(hit: &StockHit) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_lib_05_the_index_card_has_its_title_and_says_what_the_index_costs() {
+        assert_eq!(INDEX_OFFER_TITLE, "Stock library needs a one-time index");
+        let plain = index_offer("");
+        assert!(plain.starts_with("Searching the game's own assets needs a one-time index"), "{plain}");
+        assert!(plain.contains("1-3 minutes") && plain.contains("picks up where it stopped"));
+        assert!(index_offer("The index is out of date.").starts_with("The index is out of date. Searching"));
+        assert!(HELPER_OFFER.starts_with("Stock library needs the BO3 Mod Tools stock helper"));
+    }
 
     #[test]
     fn ap_lib_fix_a_new_search_starts_the_stock_pages_over() {

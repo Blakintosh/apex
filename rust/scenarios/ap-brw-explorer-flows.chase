@@ -1,0 +1,66 @@
+# AP-BRW-12, AP-BRW-25, AP-BRW-29, AP-BRW-31..33: the Explorer's derived assets fold with the arrow keys, the search
+# dropdown has its fields beside the results, Shift+arrows select several assets (a Ctrl or Shift click does too, which
+# a scenario can't send), and a row's menu lists what can be done to it.
+
+expect role:status | value ~ Loaded
+
+# ── Derived assets: Left folds a parent that holds some, Right unfolds it, Left on a child steps up to its parent ──
+click role:rowheader "ar_an94"
+click role:rowheader "bulletweapon"
+click role:treeitem "ar_an94_zm"
+expect role:treeitem "dualoptic_ar_an94_zm"
+key left
+expect no role:treeitem "dualoptic_ar_an94_zm"
+expect role:treeitem "ar_an94_zm" | selected
+key right
+expect role:treeitem "dualoptic_ar_an94_zm"
+key down
+expect role:treeitem "dualoptic_ar_an94_zm" | selected
+key left
+expect role:treeitem "ar_an94_zm" | selected
+expect role:treeitem "dualoptic_ar_an94_zm"
+
+# ── Several assets: Shift+↓ extends the selection, so the menu is for both (AP-BRW-31, AP-BRW-33) ──
+click role:treeitem "ar_an94_zm"
+key shift-down
+right role:treeitem "dualoptic_ar_an94_zm"
+expect role:menuitem "Copy 2 names"
+expect role:menuitem "Compare 2 assets"
+expect role:menuitem "Open 2 as table"
+expect no role:menuitem "Rename…"
+key escape
+
+# One asset: the whole menu (AP-BRW-33).
+click role:treeitem "ar_an94_zm"
+right role:treeitem "ar_an94_zm"
+expect role:menuitem "Open"
+expect role:menuitem "Copy name"
+expect role:menuitem "Cut"
+expect role:menuitem "Copy"
+expect role:menuitem "Rename…"
+expect role:menuitem "Duplicate"
+expect role:menuitem "Delete"
+key escape
+
+# Ctrl+← closes every group (AP-BRW-32).
+click role:treeitem "ar_an94_zm"
+key ctrl-left
+expect no role:treeitem "ar_an94_zm"
+expect role:rowheader "ar_an94"
+
+# ── The search dropdown's fields (AP-BRW-25, AP-BRW-29) ──
+key ctrl-shift-f
+expect role:button "bulletweapon"
+expect role:button "Changed"
+click role:button "bulletweapon"
+click role:textinput "GDT name"
+type ar_an94
+key enter
+expect role:textinput "GDT name" | value =
+expect role:button "ar_an94"
+expect role:button "Problems"
+# Ctrl+Enter gives the Explorer the query as chips.
+key ctrl-enter
+expect no role:button "Changed"
+expect role:button "Remove type:bulletweapon"
+expect role:button "Remove gdt:ar_an94"

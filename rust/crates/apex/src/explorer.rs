@@ -20,6 +20,7 @@ use titanium::prelude::*;
 use crate::commands::Command;
 use crate::document::Document;
 
+pub(crate) mod bulk;
 pub(crate) mod filters;
 mod rows;
 pub(crate) mod search_menu;
@@ -43,6 +44,14 @@ fn gdt_counts(doc: &Document) -> std::collections::HashMap<GdtId, usize> {
 
 /// How long typing waits before the list follows it (AP-BRW-16).
 const TYPING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long the GDTs may load before the Explorer says so (AP-BRW-08): a quick load never flashes the line.
+const LOADING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// What the Explorer says in place of its rows while the GDTs load (AP-BRW-08): nothing until the delay has passed.
+pub fn loading_line(loading: bool, delay_passed: bool) -> Option<&'static str> {
+    (loading && delay_passed).then_some("Loading GDTs…")
+}
 
 /// How the tree is grouped (AP-BRW-09): by GDT file, or by type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -92,6 +101,10 @@ pub struct Explorer {
     pub(crate) filter_scroll: UniformListScrollHandle,
     /// Typing waits out [`TYPING_DELAY`] here.
     typed: Option<Task<()>>,
+    /// The GDTs are loading, and have been for [`LOADING_DELAY`] (AP-BRW-08).
+    loading: bool,
+    loading_shown: bool,
+    loading_timer: Option<Task<()>>,
     me: WeakEntity<Explorer>,
     /// The stock library's side of the search: the source filter, the cards, the stock rows (stock/explorer.rs).
     pub(crate) stock: crate::stock::explorer::ExplorerStock,
@@ -122,7 +135,7 @@ impl Explorer {
                 cx.notify();
             }
         });
-        Explorer {
+        let mut this = Explorer {
             document: None,
             input,
             chips: QueryChips::new(),
@@ -147,11 +160,39 @@ impl Explorer {
             seen: std::collections::HashMap::new(),
             filter_scroll: UniformListScrollHandle::new(),
             typed: None,
+            loading: false,
+            loading_shown: false,
+            loading_timer: None,
             me: cx.weak_entity(),
             stock: Default::default(),
             _input_events: events,
             _find_events: find_events,
-        }
+        };
+        // Apex starts by loading the GDTs.
+        this.set_loading(true, cx);
+        this
+    }
+
+    /// The GDTs began loading (or stopped): the line that says so shows once [`LOADING_DELAY`] has passed (AP-BRW-08).
+    pub fn set_loading(&mut self, loading: bool, cx: &mut Context<Self>) {
+        self.loading = loading;
+        self.loading_shown = false;
+        self.loading_timer = loading.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LOADING_DELAY).await;
+                this.update(cx, |this, cx| {
+                    this.loading_shown = this.loading;
+                    cx.notify();
+                })
+                .ok();
+            })
+        });
+        cx.notify();
+    }
+
+    /// The line the rows give way to while the GDTs load, once it is due.
+    pub fn loading_line(&self) -> Option<&'static str> {
+        loading_line(self.loading, self.loading_shown)
     }
 
     /// Whether the search has a name word (the stock cards and the source filter show then).
@@ -165,6 +206,7 @@ impl Explorer {
     }
 
     pub fn set_document(&mut self, document: Entity<Document>, cx: &mut Context<Self>) {
+        self.set_loading(false, cx);
         self.document = Some(document);
         self.refresh_existing(cx);
         self.reapply(cx);

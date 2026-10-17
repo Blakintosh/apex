@@ -4,6 +4,7 @@
 //! everything; this asks and shows (C# `StockCloneViewModel`).
 
 pub mod plan;
+mod result;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -417,54 +418,21 @@ impl CloneDialog {
     }
 
     fn finished(&mut self, result: StockExtractResult, target: &CloneTarget, window: &mut Window, cx: &mut Context<Self>) {
-        let assets = result.entries;
-        self.result_title = format!("Created {} local asset{}", ap_model::query::group_thousands(assets), plural(assets));
-        let mut by_kind: Vec<(String, usize)> = Vec::new();
-        for f in &result.files {
-            match by_kind.iter_mut().find(|(k, _)| *k == f.kind) {
-                Some((_, n)) => *n += 1,
-                None => by_kind.push((f.kind.clone(), 1)),
-            }
-        }
-        by_kind.sort_by_key(|k| std::cmp::Reverse(k.1));
-        let gdt_name = result.gdt.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
-        let wrote: Vec<String> = by_kind.iter().map(|(k, n)| format!("{n} {}", kind_word(k, *n))).collect();
-        self.result_detail = format!(
-            "{}{}",
-            if gdt_name.is_empty() { String::new() } else { format!("Entries are in {gdt_name}. ") },
-            if wrote.is_empty() { String::new() } else { format!("Wrote {}.", wrote.join(", ")) }
-        );
-        self.zone_lines = result.zone.join("\n");
-        let mut notes = Vec::new();
-        if !result.renames.is_empty() {
-            notes.push(format!(
-                "{} renamed, for example {} → {}.",
-                result.renames.len(),
-                result.renames[0].from,
-                result.renames[0].to
-            ));
-        }
-        for s in result.skipped.iter().take(4) {
-            notes.push(format!("Not copied: {} {} ({}).", s.type_, s.name, s.why));
-        }
-        if result.skipped.len() > 4 {
-            notes.push(format!("…and {} more not copied.", result.skipped.len() - 4));
-        }
-        for s in result.unresolved.iter().take(3) {
-            notes.push(format!("Not found: {} {} ({}).", s.type_, s.name, s.why));
-        }
-        notes.extend(result.notes.iter().take(3).cloned());
-        self.result_notes = notes;
-        self.can_undo = result.manifest.as_deref().is_some_and(|m| !m.is_empty());
+        let summary = result::summarise(&result);
+        self.result_title = summary.title;
+        self.result_detail = summary.detail;
+        self.zone_lines = summary.zone_lines;
+        self.result_notes = summary.notes;
+        self.can_undo = summary.can_undo;
         self.after_text.clear();
         self.stage = Stage::Done;
         let (key, name) = (target.key(), target.name.clone());
-        let (count, from) = (assets, result.name.clone());
+        let status = result::created_status(&result, &name);
         self.result = Some(result);
         if let Some(settings) = crate::persist::settings::get(cx) {
             settings.update(cx, |s, _| s.save_now(move |u| u.clone_target = Some(key)));
         }
-        self.say(format!("Created {} local asset{} from {from} in {name}", ap_model::query::group_thousands(count), plural(count)), cx);
+        self.say(status, cx);
         self.update_gdtdb("Created", window, cx);
     }
 
@@ -523,22 +491,7 @@ impl CloneDialog {
             move |this: &mut Self, answer: Result<StockUndoResult, StockError>, window, cx| {
                 match answer {
                     Ok(undone) => {
-                        this.result_title = format!(
-                            "Undone: {} file{} removed{}",
-                            undone.deleted,
-                            plural(undone.deleted),
-                            if undone.restored > 0 { format!(", {} restored", undone.restored) } else { String::new() }
-                        );
-                        this.result_detail = if undone.kept_changed.is_empty() {
-                            "Everything the copy wrote is gone.".to_owned()
-                        } else {
-                            format!(
-                                "{} file{} changed since and kept: {}.",
-                                undone.kept_changed.len(),
-                                if undone.kept_changed.len() == 1 { " was" } else { "s were" },
-                                undone.kept_changed.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-                            )
-                        };
+                        (this.result_title, this.result_detail) = result::undone(&undone);
                         this.zone_lines.clear();
                         this.result_notes.clear();
                         this.stage = Stage::Undone;
