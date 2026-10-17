@@ -15,6 +15,9 @@ env = "APEX_FIXTURE_DIR"
 fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "xtask/fake-install/make.ps1", "-Data", "{dir}"]
 
 [env]
+# The Stock Library's helper and database copies that make.ps1 makes (xtask/fake-install/assets.md, "Stock library").
+STOCKLIB_PATH = '{data}\stocklib'
+BO3MODTOOLS_STOCK_DIR = '{data}\stock'
 APEX_BO3_ROOT = '{data}\install'
 APEX_WRITE_ROOT = '{data}'
 APEX_DATA_DIR = '{data}\data'

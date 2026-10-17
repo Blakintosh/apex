@@ -228,6 +228,36 @@ if ($Bulk) {
     }
 }
 
+# The Stock Library (ap-stock): stocklib.exe and the stock.db it reads. Apex finds the helper through STOCKLIB_PATH and
+# the database through BO3MODTOOLS_STOCK_DIR (both in chase.toml [env], pointing at {data}). The helper is the install's
+# own bin\stocklib\stocklib.exe; the database is a copy of the one the real install's index made, read from
+# %LOCALAPPDATA%\BO3ModTools\stock, placed under the hash of the fixture's install path (ap-stock's install_path.rs).
+# Nothing is written to either. $env:APEX_TEST_STOCK=off leaves it out.
+Add-Type -TypeDefinition @'
+public static class StockHash {
+    public static string Of(string canonical) {
+        string text = canonical.ToLowerInvariant().Replace('/', '\\').TrimEnd('\\');
+        ulong h = 14695981039346656037UL;
+        foreach (byte b in System.Text.Encoding.UTF8.GetBytes(text)) { h ^= b; h = unchecked(h * 1099511628211UL); }
+        return h.ToString("x16");
+    }
+}
+'@
+if ($env:APEX_TEST_STOCK -ne 'off') {
+    $helper = Join-Path $bo3 'bin\stocklib\stocklib.exe'
+    $realDb = Join-Path $env:LOCALAPPDATA ('BO3ModTools\stock\' + [StockHash]::Of((Resolve-Path -LiteralPath $bo3).ProviderPath) + '\stock.db')
+    if ((Test-Path -LiteralPath $helper) -and (Test-Path -LiteralPath $realDb)) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $full 'stocklib') | Out-Null
+        Copy-Item -Force -LiteralPath $helper (Join-Path $full 'stocklib\stocklib.exe')
+        # chase builds this folder as its template and copies it to <target>\chase-data for each run, and Apex runs there:
+        # the database goes under the hash of that run's install folder (<target>\chase-data\install).
+        $runInstall = Join-Path (Join-Path (Split-Path -Parent $full) 'chase-data') 'install'
+        $fixtureDb = Join-Path $full ('stock\' + [StockHash]::Of($runInstall) + '\stock.db')
+        New-Item -ItemType Directory -Force -Path (Split-Path $fixtureDb) | Out-Null
+        Copy-Item -Force -LiteralPath $realDb $fixtureDb
+    }
+}
+
 # A preview module for the recoil preview (AP-PREV-62 to -70): Apex.Shots' fixture simulator, on for every weapon.
 $sim = Join-Path $PSScriptRoot '..\..\..\Apex.Shots\Fixtures\simulator\built\sim-fixture.dll'
 if (Test-Path $sim) {

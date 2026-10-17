@@ -25,3 +25,12 @@ The default GDT set (`APEX_TEST_GDTS` unset) is still the 8 smallest GDTs over 2
 How these were chosen: a scan with the ap-gdt and ap-gdf crates over the install's deffiles and `source_data`, read only.
 A section is a matrix when `ap_model::key_grid::detect` finds a grid in it (the types with one are entityfximpacts,
 entitysoundimpacts, gasweapon and grenadeweapon; the last two have a 4 by 6 "Left-Hand Grip Adjustment" grid).
+
+## Stock library
+
+`make.ps1` copies the install's `bin\stocklib\stocklib.exe` to `{data}\stocklib` and a copy of the `stock.db` the real
+install's index made to `{data}\stock\<hash>\stock.db`, where the hash is ap-stock's install hash of the fixture's install
+folder. chase.toml's `[env]` sets `STOCKLIB_PATH` and `BO3MODTOOLS_STOCK_DIR` to those folders. Nothing is indexed and
+nothing is written to the real install or to `%LOCALAPPDATA%\BO3ModTools`. `APEX_TEST_STOCK=off` leaves the helper out,
+and the Stock library then says it isn't installed. Checked in Chase: the Stock sounds card (`Stock sounds` in the palette)
+lists 50,900 aliases from the copied database.
