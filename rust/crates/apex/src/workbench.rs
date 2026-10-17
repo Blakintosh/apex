@@ -170,7 +170,8 @@ impl Workbench {
         // A target that has gone from the window can't hold the keyboard: the keys of the window must not be left dead.
         window.defer(cx, move |window, cx| {
             window.defer(cx, move |window, cx| {
-                if !scope.contains_focused(window, cx) {
+                // A dialog opened meanwhile (a palette command opening the next palette) holds the keyboard itself.
+                if !scope.contains_focused(window, cx) && !titanium::overlay::is_dialog_open(window, cx) {
                     scope.focus(window, cx);
                 }
             });

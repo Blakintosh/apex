@@ -37,6 +37,16 @@ key escape
 expect no role:dialog
 expect role:textinput "Search assets" | focused
 
+# AP-SHELL-35: a chain (the palette, then the next palette a command of it opens) restores to where the chain began.
+click role:textinput "Search assets"
+key ctrl-shift-p
+type go to asset
+key enter
+expect role:dialog
+key escape
+expect no role:dialog
+expect role:textinput "Search assets" | focused
+
 # Window shortcuts work again once the last layer is gone.
 key ctrl-w
 expect no role:tab "camo_t7_base"

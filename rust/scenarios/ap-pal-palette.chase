@@ -75,3 +75,30 @@ type duplicate to
 key enter
 type melee
 expect role:listitem "melee_bowie"
+# AP-PAL-03: Esc closes the GDT picker that "Duplicate to…" opened from the palette.
+key escape
+expect no role:dialog
+
+# AP-PAL-03: and the one "Move to…" opens.
+key ctrl-shift-p
+type move to
+key enter
+expect role:textinput "Type a GDT name"
+key escape
+expect no role:dialog
+
+# AP-PAL-03: Esc closes the "@" list that "Go to property…" opens from the palette.
+key ctrl-shift-p
+type go to property
+key enter
+expect role:listitem "Display Name"
+key escape
+expect no role:dialog
+
+# AP-PAL-03: Esc closes a dialog a palette command opened.
+key ctrl-shift-p
+type rename
+key enter
+expect role:dialog
+key escape
+expect no role:dialog

@@ -576,9 +576,17 @@ impl PaletteSource for Palette {
         self.scan.task = None;
         // The palette ran its pick before it closed; the keys the window owns go back to it, unless the pick opened a
         // dialog, which keeps the keyboard so Escape and Enter reach it (AP-WIN-08), or an editor, which has it (AP-PAL-11).
-        if !self.opened_editor && !titanium::overlay::is_dialog_open(window, cx) {
-            self.bench.update(cx, |b, cx| b.refocus(window, cx)).ok();
+        // A pick that opens the next palette does so a beat later (see [`open`]): wait that beat, or this would hand the
+        // keyboard back to the window under the new palette and the chain's start would be forgotten.
+        if self.opened_editor {
+            return;
         }
+        let bench = self.bench.clone();
+        window.defer(cx, move |window, cx| {
+            if !titanium::overlay::is_dialog_open(window, cx) {
+                bench.update(cx, |b, cx| b.refocus(window, cx)).ok();
+            }
+        });
     }
 
     fn placeholder(&self) -> SharedString {
