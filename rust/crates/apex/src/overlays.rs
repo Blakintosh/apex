@@ -96,18 +96,19 @@ impl Workbench {
 
     // ── Compare ─────────────────────────────────────────────────────────────
 
-    /// Compare (AP-CMP-01, AP-CMP-08, AP-DOCK-01, -02): `ids[0]` is the base; with one asset the first column is its
-    /// parent if loaded, else the first other asset of its type by name; with more, the others of its type are the
-    /// columns.
-    pub(crate) fn open_compare(&mut self, ids: &[RecordId], window: &mut Window, cx: &mut Context<Self>) {
+    /// Compare (AP-CMP-01, AP-CMP-08, AP-DOCK-01, -02): `ids[0]` is the base. From the Explorer's selection (`explorer`)
+    /// it needs two or more assets and the others of its type are the columns; from a tab the first column is the
+    /// asset's parent if loaded, else the first other asset of its type by name.
+    pub(crate) fn open_compare(&mut self, ids: &[RecordId], explorer: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.document.clone() else { return };
         let Some(&base) = ids.first() else { return };
         let columns = {
             let store = &document.read(cx).store;
-            let rec = store.record(base);
-            let same = |id: &RecordId| *id != base && store.record(*id).type_name().eq_ignore_ascii_case(rec.type_name());
-            if ids.len() > 1 {
-                ids.iter().copied().filter(same).collect::<Vec<_>>()
+            if explorer {
+                match crate::compare::model::explorer_pick(store, ids) {
+                    Some((_, columns)) => columns,
+                    None => return,
+                }
             } else {
                 crate::compare::first_column(store, base).into_iter().collect()
             }

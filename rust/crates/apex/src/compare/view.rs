@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use titanium::actions::gpui::{InteractiveElement as _, div};
 use titanium::actions::{InputEscape, InputMoveDown, InputMoveUp, InputRedo, InputUndo};
 use titanium::actions::Focusable as _;
 use titanium::prelude::*;
@@ -74,7 +75,9 @@ impl CompareView {
             })
             .label("Assets to compare")
             .height(ListHeight::Short);
-            bar = bar.child(vstack().width(Width::Picker430).child(list));
+            // The box takes focus on a click, so the search keeps it (AP-DOCK-05).
+            let boxed = div().id("compare-matches-box").track_focus(&self.list_focus).child(vstack().width(Width::Picker430).child(list));
+            bar = bar.child(boxed);
         }
         bar
     }

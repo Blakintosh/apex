@@ -232,6 +232,32 @@ pub fn candidates(store: &AssetStore, base: RecordId) -> Vec<RecordId> {
     out
 }
 
+/// An Explorer selection compared (AP-DOCK-02, AP-CMP-08): two or more assets, none of them stock. The first is the
+/// base; the others of its type are the columns, in selection order. `None` when compare doesn't open (one asset,
+/// or a stock asset), as the C# returns without opening.
+pub fn explorer_pick(store: &AssetStore, ids: &[RecordId]) -> Option<(RecordId, Vec<RecordId>)> {
+    let (&base, rest) = ids.split_first()?;
+    if ids.len() < 2 || ids.iter().any(|&id| store.is_stock(id)) {
+        return None;
+    }
+    let t = store.record(base).type_name();
+    let columns = rest
+        .iter()
+        .copied()
+        .filter(|&id| id != base && eq_ignore_case(store.record(id).type_name(), t))
+        .collect();
+    Some((base, columns))
+}
+
+/// ✕ on a column (AP-DOCK-06): drops it. `false` when it was the last one, which closes compare instead.
+pub fn drop_column(columns: &mut Vec<RecordId>, id: RecordId) -> bool {
+    if columns.len() <= 1 {
+        return false;
+    }
+    columns.retain(|&c| c != id);
+    true
+}
+
 /// ◀: makes the base read `value` for `key`, as one undo step on its history (AP-CMP-05, -06). A value the base reads
 /// without its own key (its parent chain's or the default) takes the key away instead of copying it. Returns the
 /// changes recorded (none when the base already reads it).

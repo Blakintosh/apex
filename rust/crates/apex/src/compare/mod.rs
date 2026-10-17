@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use ap_model::record::RecordId;
 use ap_model::store::AssetStore;
+use titanium::actions::Focusable as _;
 use titanium::prelude::*;
 
 use crate::clock;
@@ -57,6 +58,8 @@ pub struct CompareView {
     at: Option<usize>,
     grid: GridState,
     matches_scroll: UniformListScrollHandle,
+    /// The matches box: a click in it keeps the search (AP-DOCK-05).
+    list_focus: titanium::actions::FocusHandle,
     focus: titanium::actions::FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -75,12 +78,14 @@ impl CompareView {
             (doc.extension_schemas(&type_name), model::candidates(&doc.store, base))
         };
         let add = cx.new(|cx| text_input(model::ADD_PLACEHOLDER, window, cx));
+        let add_focus = add.read(cx).focus_handle(cx);
         let subscriptions = vec![
             cx.subscribe_in(&add, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| match event {
                 TextInputEvent::Change => this.search(cx),
                 TextInputEvent::PressEnter { .. } => this.add_highlighted(window, cx),
                 _ => {}
             }),
+            cx.on_focus_out(&add_focus, window, |this: &mut Self, _, window, cx| this.leave_search(window, cx)),
             cx.observe(&document, |this: &mut Self, _, cx| {
                 this.synced = None;
                 cx.notify();
@@ -102,6 +107,7 @@ impl CompareView {
             at: None,
             grid: GridState::new(),
             matches_scroll: UniformListScrollHandle::new(),
+            list_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
@@ -146,16 +152,30 @@ impl CompareView {
 
     /// ✕ on a column: removing the last one closes compare (AP-DOCK-06).
     fn remove_column(&mut self, id: RecordId, cx: &mut Context<Self>) {
-        if self.columns.len() <= 1 {
+        if !model::drop_column(&mut self.columns, id) {
             cx.emit(CompareEvent::Close);
             return;
         }
-        self.columns.retain(|&c| c != id);
         self.synced = None;
         cx.notify();
     }
 
     // ── Adding a column ─────────────────────────────────────────────────────
+
+    /// Leaving the search box for anything but its own list clears the search (AP-DOCK-05). Focus hasn't landed yet
+    /// when focus leaves, so the check waits for it to.
+    fn leave_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            let _ = this.update(cx, |c, cx| {
+                if c.add.read(cx).focus_handle(cx).is_focused(window) || c.list_focus.is_focused(window) {
+                    return;
+                }
+                c.add.update(cx, |input, cx| input.set_value("", window, cx));
+                c.search(cx);
+            });
+        });
+    }
 
     fn search(&mut self, cx: &mut Context<Self>) {
         let typed = self.add.read(cx).value().to_string();

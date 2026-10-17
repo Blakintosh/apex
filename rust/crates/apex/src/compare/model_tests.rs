@@ -193,3 +193,54 @@ fn an_extension_value_can_be_written_where_there_is_no_gdtx_yet() {
     assert!(matches!(out, Ok(ap_model::store::EditOutcome::Written { .. })), "{out:?}");
     assert_eq!(s.extension_value(gun, "weapon-tech", "wtEnabled").as_deref(), Some("1"));
 }
+
+#[test]
+fn ap_dock_01_first_column_is_the_parent_when_loaded_else_the_first_of_the_type() {
+    let s = store(
+        &[
+            root("gun", "bulletweapon", &[]),
+            derived("gun_up", "gun", &[]),
+            root("other", "bulletweapon", &[]),
+            root("solo", "fx", &[]),
+        ],
+        &[],
+    );
+    let (gun, up, other) = (id(&s, "gun"), id(&s, "gun_up"), id(&s, "other"));
+    assert_eq!(crate::compare::first_column(&s, up), Some(gun), "the parent, when it is loaded");
+    assert_eq!(crate::compare::first_column(&s, gun), Some(up), "no parent: the first other of the type by name");
+    assert_eq!(crate::compare::first_column(&s, other), Some(gun));
+    assert_eq!(crate::compare::first_column(&s, id(&s, "solo")), None);
+    assert_eq!(no_others("fx"), "There are no other fx assets loaded to compare against.");
+}
+
+#[test]
+fn ap_cmp_08_explorer_pick_needs_two_assets_and_takes_the_first_as_base() {
+    let s = store(
+        &[
+            root("gun", "bulletweapon", &[]),
+            derived("gun_up", "gun", &[]),
+            root("other", "bulletweapon", &[]),
+            root("fx_one", "fx", &[]),
+        ],
+        &[],
+    );
+    let (gun, up, other, fx) = (id(&s, "gun"), id(&s, "gun_up"), id(&s, "other"), id(&s, "fx_one"));
+    assert_eq!(explorer_pick(&s, &[gun]), None, "one selected asset doesn't open compare from the Explorer");
+    assert_eq!(explorer_pick(&s, &[]), None);
+    assert_eq!(explorer_pick(&s, &[gun, other]), Some((gun, vec![other])));
+    // The first selected is the base, even when a later one sorts first by name; other types are left out.
+    assert_eq!(explorer_pick(&s, &[other, fx, gun, up]), Some((other, vec![gun, up])));
+    assert_eq!(explorer_pick(&s, &[gun, fx]), Some((gun, vec![])), "no same-type asset: the caller alerts");
+}
+
+#[test]
+fn ap_dock_06_removing_the_last_column_closes_compare() {
+    let s = sample();
+    let (gun, other, up) = (id(&s, "gun"), id(&s, "other"), id(&s, "gun_up"));
+    let mut columns = vec![other, up];
+    assert!(drop_column(&mut columns, other));
+    assert_eq!(columns, vec![up]);
+    assert!(!drop_column(&mut columns, up), "the last column: compare closes");
+    assert_eq!(columns, vec![up], "and nothing is removed");
+    assert!(!drop_column(&mut columns, gun));
+}
