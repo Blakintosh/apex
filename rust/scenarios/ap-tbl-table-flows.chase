@@ -1,6 +1,8 @@
 # AP-TBL-15..18, -20, -22, -26, -27: a table's bulk bar and Apply, a cell edit as one table step, Esc reverting a typed
 # cell, a ⚠ on a value that isn't allowed, Tab walking cells (scrolling the far columns in), and Ctrl+Z / Ctrl+Y
 # stepping the table's own stack.
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 click role:textinput "Search assets"
 type type:bulletweapon

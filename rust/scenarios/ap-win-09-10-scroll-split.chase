@@ -1,6 +1,8 @@
 # AP-WIN-09, AP-WIN-10: a list shows its scrollbar once it overflows and the wheel scrolls the list under the pointer;
 # the Explorer's splitter is caught a few pixels either side of its line and follows the pointer from the press.
 
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 expect #explorer/scrollbar | value = fits
 click role:rowheader "hud_misc"

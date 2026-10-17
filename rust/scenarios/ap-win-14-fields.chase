@@ -1,6 +1,8 @@
 # AP-WIN-14: text fields edit as any Windows field does. (Copy, cut and paste aren't scripted: they would replace
 # whatever is on the clipboard.) Escape clears a search box, then goes on as usual.
 
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 click role:textinput "Search assets"
 type sig55

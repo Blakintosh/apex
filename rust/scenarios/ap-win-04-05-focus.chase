@@ -1,6 +1,8 @@
 # AP-WIN-04, AP-WIN-05: Tab and Shift+Tab walk the window in reading order with a visible ring (the Explorer's search,
 # its tree, the open tabs, then the editor), and every control is named.
 
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 expect named role:button
 expect named role:checkbox

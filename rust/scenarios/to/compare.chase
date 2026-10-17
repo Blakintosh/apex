@@ -5,6 +5,8 @@ click role:textinput "Search assets"
 key ctrl-a
 type ar_an94_zm
 key enter
+# Enter opens the asset in a tab; compare works on the open asset, so wait for its tab before Ctrl+D.
+expect role:tab "ar_an94_zm"
 key ctrl-d
 expect #compare-grid
 expect role:checkbox "Differences only" | checked

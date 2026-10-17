@@ -1,6 +1,8 @@
 # AP-LINE-03/-06/-14/-15, AP-PROP-19/-22/-62/-70/-71/-72: tag items suggest the model's bones and commit on a pick; a slot's
 # Replace button is its tab stop and opens its menu from the keyboard; a line list in a table cell is a summary that
 # opens the list in a popup, closes on Esc (the keyboard back on the summary) and on a click outside.
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 click role:textinput "Search assets"
 type ar_an94_upgraded_zm

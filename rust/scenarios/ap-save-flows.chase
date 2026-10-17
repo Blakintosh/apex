@@ -2,6 +2,8 @@
 # Restore previous refused for a GDT with unsaved changes, then done after the save. (Locked and changed-on-disk
 # files are ap-save-locked.sh and ap-save-conflict.sh: they need a program outside Apex.)
 
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 expect role:button "No changes"
 
@@ -23,7 +25,9 @@ key ctrl-s
 expect role:status | value = Saved 1 asset in 1 GDT
 expect role:button "No changes"
 
-# A changed checkbox counts, and the title bar's Save saves it.
+# A changed checkbox counts, and the title bar's Save saves it. skip Low Ammo Vox is below the fold, so the form scrolls
+# first (a click on a hidden row goes nowhere).
+scroll 300 role:row "Penetration"
 click #toggle-27
 expect role:button "1 unsaved"
 # Restore previous version is refused while the GDT has unsaved changes.

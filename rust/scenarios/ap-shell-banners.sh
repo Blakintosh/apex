@@ -16,6 +16,9 @@ echo "$tree" | grep -q "Windows is set to use a comma as the decimal symbol" || 
 await 'role:button "Open Region settings"' || fail "the banner has no Open Region settings button"
 echo "    banner: shown once, with its action"
 
+# The palette is ignored while the install is still indexing, so wait for the load to finish first.
+for _ in $(seq 1 100); do $C query 'role:status' 2>/dev/null | grep -q 'Loaded' && break; sleep 0.2; done
+
 # Esc unwinds one layer at a time, in 0.4.4's order (AP-DOCK-10): table mode comes before the banner.
 visible() { $C query "$1" 2>/dev/null | grep -q '"visible":true'; }
 $C key ctrl-shift-p >/dev/null

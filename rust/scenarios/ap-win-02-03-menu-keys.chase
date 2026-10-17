@@ -1,6 +1,8 @@
 # AP-WIN-02 (new: Apex 0.4.4 had no menu bar): Alt plus a menu's letter opens it, F10 opens the first, and Left/Right
 # move along the bar, wrapping, while one is open. AP-WIN-03: the themes are one radio group in View > Theme.
 
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 key alt-f
 expect role:menuitem "Save all"

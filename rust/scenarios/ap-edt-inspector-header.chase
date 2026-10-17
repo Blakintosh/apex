@@ -1,6 +1,8 @@
 # AP-EDT-26, -38, -41, AP-SHELL-14, AP-SHELL-26: with no asset open there is no Inspector column (0.4.4 hides the right
 # column); an open asset's tab carries the type glyph, and the header's more-actions menu greys out what cannot run.
 
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 expect no role:group "Open an asset to inspect it."
 click role:rowheader "wpn_t7_camo"

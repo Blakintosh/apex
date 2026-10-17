@@ -24,7 +24,10 @@ open_and_change() {
     $C type ar_an94_zm >/dev/null
     await 'role:treeitem "ar_an94_zm"' || fail "no ar_an94_zm in the list"
     $C click 'role:treeitem "ar_an94_zm"' >/dev/null
-    await '#toggle-27' || fail "the form didn't open"
+    await 'role:row "Penetration"' || fail "the form didn't open"
+    # skip Low Ammo Vox is below the fold: scroll the form so its checkbox is on screen.
+    $C scroll 'role:row "Penetration"' --by 300 >/dev/null
+    await '#toggle-27' || fail "the checkbox isn't on screen"
     $C click '#toggle-27' >/dev/null
     await 'role:button "1 unsaved"' || fail "the change wasn't counted"
 }
@@ -57,6 +60,8 @@ status | grep -q "^Took the file's version of ar_an94_zm" || fail "status after 
 echo "    Take the file's: $(status)"
 
 # 3. Keep mine: the change is written over the file's value.
+$C scroll 'role:row "Penetration"' --by 300 >/dev/null
+await '#toggle-27' || fail "the checkbox isn't on screen"
 $C click '#toggle-27' >/dev/null
 await 'role:button "1 unsaved"' || fail "the second change wasn't counted"
 change_on_disk 4

@@ -1,6 +1,8 @@
 # AP-UNDO-06, -13, -14, -17: the title bar's undo and redo step the history, Ctrl+Z throws away typing before it
 # undoes anything, and the status says what was undone. (The buttons' greyed look is checked by eye: the kit does
 # not expose a disabled state to Chase yet.)
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
 expect role:status | value ~ Loaded
 click role:textinput "Search assets"
 type ar_an94
