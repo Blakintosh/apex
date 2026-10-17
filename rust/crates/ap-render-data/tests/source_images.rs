@@ -274,11 +274,17 @@ fn ap_data_76_half_float_tiff_decodes() {
     let t = RawTiff { photometric: 2, width: 2, spp: 4, bits: 16, format: 3, extra: 2, ycbcr: false, pixels: &bytes };
     // If WIC refuses a half TIFF the oracle shows the same of 0.4.4 (and a `.rs.err` is left beside it).
     if let Some(img) = raw_case(&dir, "rgbah", &t) {
-        // Half is linear light to WIC, which gamma-encodes colour on the way to 64bppRGBA (alpha stays linear).
+        // Half is linear light to WIC, which gamma-encodes colour on the way to 64bppRGBA. Whether it also encodes alpha
+        // depends on the installed WIC (10.0.26100.9711 does, as the C# oracle shows byte for byte; an earlier build
+        // left alpha linear), so alpha may be either; the C# loader makes the same calls and so gets the same answer.
         let srgb = |l: f32| if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
         for (i, (g, e)) in img.data.iter().zip(&px).enumerate() {
-            let want = if i % 4 == 3 { e.clamp(0.0, 1.0) } else { srgb(e.clamp(0.0, 1.0)) };
-            assert!(close(*g, want, 0.004), "{g} vs {want} ({e})");
+            let e = e.clamp(0.0, 1.0);
+            if i % 4 == 3 {
+                assert!(close(*g, e, 0.004) || close(*g, srgb(e), 0.004), "alpha {g} vs {e} (linear) or {} (encoded)", srgb(e));
+            } else {
+                assert!(close(*g, srgb(e), 0.004), "{g} vs {} ({e})", srgb(e));
+            }
         }
     }
 }
