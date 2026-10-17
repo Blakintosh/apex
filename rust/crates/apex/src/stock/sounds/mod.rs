@@ -1,4 +1,4 @@
-//! The Stock sounds window (AP-SND-14..24, C# `StockSoundsViewModel`): every alias of every shipped sound bank, searched
+//! The Stock sounds card (AP-SND-14..24, C# `StockSoundsViewModel`): every alias of every shipped sound bank, searched
 //! and heard, kept out of the Explorer's search. A list that loads as it scrolls, filters (name, zone, language,
 //! storage, has audio, each zone), a details pane that shows the alias definition read-only, Play and Stop through the
 //! app's one sound output, the variants, and Create local copy. Aliases are never edited here.
@@ -14,19 +14,19 @@ use ap_stock::{StockBackend as _, StockError, StockSoundDef, StockSoundItem, Sto
 use futures::StreamExt as _;
 use titanium::prelude::*;
 
-use self::model::{PAGE_GOAL, PAGE_SIZE, Storage};
+use self::model::{PAGE_GOAL, PAGE_SIZE, Paging, PlayState, Playback, Storage};
 use super::{Job, Stock, spawn_call_in};
+use crate::overlays::Dismiss;
+use titanium::actions::{FocusHandle, InputEscape};
 
-/// What the play button is doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlayState {
-    Idle,
-    Reading,
-    Playing,
+/// What the card tells the workbench around it.
+pub enum SoundsEvent {
+    Close,
 }
 
 pub struct SoundsView {
     stock: Entity<Stock>,
+    focus: FocusHandle,
     query: Entity<TextInput>,
     zones: Vec<Option<String>>,
     langs: Vec<Option<String>>,
@@ -36,9 +36,9 @@ pub struct SoundsView {
     only_audio: bool,
     every: bool,
     items: Vec<StockSoundItem>,
-    total: usize,
-    offset: usize,
-    exhausted: bool,
+    paging: Paging,
+    /// The text the last query asked with: a Change event that leaves it as it is asks nothing.
+    applied_query: String,
     loading: bool,
     note: String,
     generation: u64,
@@ -49,9 +49,9 @@ pub struct SoundsView {
     reading_defs: bool,
     def_note: String,
     variant: usize,
-    playing: PlayState,
-    play_text: String,
-    play_token: u64,
+    play: Playback,
+    /// The selected definition's fields as read-only inputs, so their text can be selected and copied.
+    field_inputs: Vec<(&'static str, Entity<TextInput>)>,
     handle: SoundHandle,
     preview: Arc<StockSoundPreview>,
     list_job: Option<Job>,
@@ -64,8 +64,14 @@ pub struct SoundsView {
     _subs: Vec<Subscription>,
 }
 
+impl EventEmitter<SoundsEvent> for SoundsView {}
+
 impl SoundsView {
-    fn new(stock: Entity<Stock>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+    }
+
+    pub fn new(stock: Entity<Stock>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (library, output) = {
             let s = stock.read(cx);
             (s.library.clone(), s.output.clone())
@@ -91,7 +97,10 @@ impl SoundsView {
         let subs = vec![
             cx.subscribe_in(&query, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
                 if matches!(event, TextInputEvent::Change) {
-                    this.run(true, window, cx);
+                    let now = this.query.read(cx).value().to_string();
+                    if model::query_changed(&this.applied_query, &now) {
+                        this.run(true, window, cx);
+                    }
                 }
             }),
             cx.subscribe_in(&zone_field, window, |this: &mut Self, _, _: &ChoiceEvent, window, cx| this.run(false, window, cx)),
@@ -105,10 +114,8 @@ impl SoundsView {
         let undecodable = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 let alive = this.update(cx, |this, cx| {
-                    if this.playing == PlayState::Playing {
-                        this.play_text = "This sound can't be played here (more than two channels).".to_owned();
-                        cx.notify();
-                    }
+                    this.play.undecodable();
+                    cx.notify();
                 });
                 if alive.is_err() {
                     break;
@@ -119,6 +126,7 @@ impl SoundsView {
         let preview = Arc::new(StockSoundPreview::new(Arc::new(library.clone()), folder));
         let mut view = SoundsView {
             stock,
+            focus: cx.focus_handle(),
             query,
             zones: zone_list,
             langs: lang_list,
@@ -128,9 +136,8 @@ impl SoundsView {
             only_audio: false,
             every: false,
             items: Vec::new(),
-            total: 0,
-            offset: 0,
-            exhausted: false,
+            paging: Paging::default(),
+            applied_query: String::new(),
             loading: false,
             note: String::new(),
             generation: 0,
@@ -141,9 +148,8 @@ impl SoundsView {
             reading_defs: false,
             def_note: String::new(),
             variant: 0,
-            playing: PlayState::Idle,
-            play_text: String::new(),
-            play_token: 0,
+            play: Playback::default(),
+            field_inputs: Vec::new(),
             handle,
             preview,
             list_job: None,
@@ -180,24 +186,24 @@ impl SoundsView {
             || self.every
     }
 
-    /// A new query: the list starts over (a newer query cancels and supersedes an older one).
+    /// A new query: the list starts over (a newer query cancels and supersedes an older one). Typing waits
+    /// [`model::SEARCH_DEBOUNCE_MS`]; every other filter asks at once.
     fn run(&mut self, delayed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.generation += 1;
         self.list_job = None;
         self.loading = false;
+        self.applied_query = self.query.read(cx).value().trim().to_owned();
         let generation = self.generation;
         self.debounce = Some(cx.spawn_in(window, async move |this, cx| {
             if delayed {
-                cx.background_executor().timer(Duration::from_millis(180)).await;
+                cx.background_executor().timer(Duration::from_millis(model::SEARCH_DEBOUNCE_MS)).await;
             }
             this.update_in(cx, |this, window, cx| {
                 if this.generation != generation {
                     return;
                 }
                 this.items.clear();
-                this.offset = 0;
-                this.exhausted = false;
-                this.total = 0;
+                this.paging.reset();
                 this.note.clear();
                 this.selected = None;
                 this.clear_details();
@@ -208,11 +214,16 @@ impl SoundsView {
         window.refresh();
     }
 
-    /// Asks the helper for pages until `goal` rows pass the filters, or it runs out.
+    /// Adds about `goal` rows: the helper is asked for pages until that many pass the filters, or it runs out.
     fn fill(&mut self, goal: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.loading || self.exhausted {
+        if self.loading || !self.paging.begin(goal) {
             return;
         }
+        self.ask(window, cx);
+    }
+
+    /// One page from the helper.
+    fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = true;
         let generation = self.generation;
         let query = StockSoundQuery {
@@ -222,7 +233,7 @@ impl SoundsView {
             status: self.only_audio.then(|| "ok".to_owned()),
             group: !self.every,
             limit: PAGE_SIZE,
-            offset: self.offset,
+            offset: self.paging.offset,
         };
         let library = self.stock.read(cx).library.clone();
         let storage = self.storage;
@@ -237,28 +248,23 @@ impl SoundsView {
                 this.loading = false;
                 match answer {
                     Ok(page) => {
-                        this.total = usize::try_from(page.total).unwrap_or(0);
-                        this.offset += page.items.len();
-                        if page.items.is_empty() || this.offset >= this.total {
-                            this.exhausted = true;
-                        }
-                        let mut added = 0;
+                        let got = page.items.len();
+                        let mut kept = 0;
                         for item in page.items {
-                            if storage.wanted().is_some_and(|want| model::storage_class(&item.storage) != want) {
-                                continue;
+                            if model::keeps(storage, &item) {
+                                this.items.push(item);
+                                kept += 1;
                             }
-                            this.items.push(item);
-                            added += 1;
                         }
-                        let have = this.items.len();
+                        let again = this.paging.page(usize::try_from(page.total).unwrap_or(0), got, kept);
                         this.finish_count(cx);
-                        if added < goal && have < goal && !this.exhausted {
-                            this.fill(goal - added.min(goal), window, cx);
+                        if again {
+                            this.ask(window, cx);
                         }
                     }
                     Err(StockError::Cancelled) => {}
                     Err(error) => {
-                        this.exhausted = true;
+                        this.paging.exhausted = true;
                         this.note = model::friendly(&error);
                     }
                 }
@@ -269,7 +275,7 @@ impl SoundsView {
 
     /// The empty note, once the list is finished and holds nothing.
     fn finish_count(&mut self, cx: &App) {
-        if self.items.is_empty() && self.exhausted {
+        if self.items.is_empty() && self.paging.exhausted {
             self.note = model::empty_note(self.has_filters(cx)).to_owned();
         }
     }
@@ -278,7 +284,7 @@ impl SoundsView {
         if !self.note.is_empty() && self.items.is_empty() {
             return String::new();
         }
-        model::count_text(self.items.len(), self.total, self.every, self.storage, self.exhausted)
+        model::count_text(self.items.len(), self.paging.total, self.every, self.storage, self.paging.exhausted)
     }
 
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -301,7 +307,7 @@ impl SoundsView {
         self.def_note.clear();
         self.reading_defs = false;
         self.variant = 0;
-        self.play_text.clear();
+        self.field_inputs.clear();
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -316,7 +322,7 @@ impl SoundsView {
             window,
             cx,
             move |cancel| library.sound(&name, cancel),
-            move |this: &mut Self, answer: Result<ap_stock::StockSoundDefs, StockError>, window, _| {
+            move |this: &mut Self, answer: Result<ap_stock::StockSoundDefs, StockError>, window, cx| {
                 if this.selected != Some(index) {
                     return;
                 }
@@ -329,6 +335,7 @@ impl SoundsView {
                         }
                         this.defs = mine;
                         this.def_at = at;
+                        this.refresh_fields(window, cx);
                     }
                     Err(StockError::Cancelled) => {}
                     Err(error) => this.def_note = model::friendly(&error),
@@ -339,14 +346,27 @@ impl SoundsView {
         window.refresh();
     }
 
-    fn pick_definition(&mut self, index: usize, window: &mut Window) {
+    fn pick_definition(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.def_at != Some(index) {
             self.def_at = Some(index);
             self.stop_playback();
             self.variant = 0;
-            self.play_text.clear();
+            self.refresh_fields(window, cx);
             window.refresh();
         }
+    }
+
+    /// The pane's fields for the selected definition, each as a read-only input (its text can be selected and copied).
+    fn refresh_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = self.def().map(model::fields_of).unwrap_or_default();
+        self.field_inputs = fields
+            .into_iter()
+            .map(|(label, value)| {
+                let input = cx.new(|cx| text_input("", window, cx));
+                input.update(cx, |t, cx| t.set_value(value, window, cx));
+                (label, input)
+            })
+            .collect();
     }
 
     fn def(&self) -> Option<&StockSoundDef> {
@@ -362,29 +382,26 @@ impl SoundsView {
         }
     }
 
-    /// Silences the preview (the selection changed, or the window is closing).
+    /// Silences the preview (the selection changed, or the card is closing).
     fn stop_playback(&mut self) {
-        self.play_token += 1;
         self.play_timer = None;
         self.export_job = None;
         self.handle.stop_all();
-        self.playing = PlayState::Idle;
+        self.play.reset();
     }
 
     fn toggle_play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.playing != PlayState::Idle {
-            self.stop_playback();
-            self.play_text = "Stopped".to_owned();
+        if self.play.state != PlayState::Idle {
+            self.play_timer = None;
+            self.export_job = None;
+            self.handle.stop_all();
+            self.play.stop();
             window.refresh();
             return;
         }
         let Some(def) = self.def().filter(|d| d.has_audio()).cloned() else { return };
-        self.play_token += 1;
-        let token = self.play_token;
-        let variant = self.variant.min(usize::try_from(def.variants.max(1)).unwrap_or(1) - 1);
-        self.playing = PlayState::Reading;
-        self.play_text =
-            if variant > 0 { format!("Reading variant {} from the zone…", variant + 1) } else { "Reading the sound…".to_owned() };
+        let variant = model::clamp_variant(self.variant, def.variants);
+        let token = self.play.begin(variant);
         let preview = self.preview.clone();
         let (name, zone) = (def.name.clone(), def.zone.clone());
         self.export_job = Some(spawn_call_in(
@@ -392,23 +409,19 @@ impl SoundsView {
             cx,
             move |cancel| preview.export(&name, Some(&zone), i32::try_from(variant).unwrap_or(0), cancel),
             move |this: &mut Self, answer: Result<std::path::PathBuf, StockError>, window, cx| {
-                if this.play_token != token {
-                    return;
-                }
                 match answer {
                     Ok(path) => {
+                        if !this.play.exported(token, &def) {
+                            return;
+                        }
                         this.handle.stop_all();
                         this.handle.play(&path, 1.0);
-                        this.playing = PlayState::Playing;
-                        this.play_text = model::playing_text(&def);
                         // It ends by itself after its length (at most 20 s) and 200 ms.
                         let wait = Duration::from_millis(model::play_wait_ms(def.duration_ms));
                         this.play_timer = Some(cx.spawn_in(window, async move |this, cx| {
                             cx.background_executor().timer(wait).await;
                             this.update_in(cx, |this, window, _| {
-                                if this.play_token == token {
-                                    this.playing = PlayState::Idle;
-                                    this.play_text = "Played".to_owned();
+                                if this.play.ended(token) {
                                     window.refresh();
                                 }
                             })
@@ -416,10 +429,7 @@ impl SoundsView {
                         }));
                     }
                     Err(StockError::Cancelled) => {}
-                    Err(error) => {
-                        this.playing = PlayState::Idle;
-                        this.play_text = error.to_string();
-                    }
+                    Err(error) => this.play.failed(token, error.to_string()),
                 }
                 window.refresh();
             },
@@ -429,7 +439,7 @@ impl SoundsView {
 
     fn copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(def) = self.def().filter(|d| model::can_copy(Some(d))).cloned() else { return };
-        let variant = self.variant.min(usize::try_from(def.variants.max(1)).unwrap_or(1) - 1);
+        let variant = model::clamp_variant(self.variant, def.variants);
         self.copying = super::sound_copy::open(self.stock.clone(), def, variant, window, cx);
     }
 
@@ -502,7 +512,7 @@ impl SoundsView {
             .child(vstack().width(Width::Column72).child(text(Text::Caption, "Length").fg(Fg::Subtle)));
         let list = VirtualList::new("sounds-list", self.items.len(), &self.scroll, move |range, window, cx| {
             // The next page loads when the scroll comes within one viewport of the end.
-            if range.end + 20 >= items.len() {
+            if model::near_end(range.end, range.len(), items.len()) {
                 let more = this.clone();
                 window.defer(cx, move |window, cx| more.update(cx, |s, cx| s.fill(PAGE_GOAL, window, cx)));
             }
@@ -522,6 +532,7 @@ impl SoundsView {
                     let length = model::length_text(item);
                     ListRow::new(("sound", i), alias)
                         .mono()
+                        .italic()
                         .selected(selected == Some(i))
                         .trailing(vstack().width(Width::FieldShort).child(text(Text::MonoSmall, model::zone_text(item)).fg(Fg::Muted).truncate().tooltip(zone_tip)))
                         .trailing(vstack().width(Width::Column72).child(text(Text::MonoSmall, model::variants_text(item)).fg(Fg::Muted)))
@@ -560,7 +571,7 @@ impl SoundsView {
                         .mono()
                         .compact()
                         .selected(self.def_at == Some(i))
-                        .on_click(move |window, cx| pick.update(cx, |s, _| s.pick_definition(i, window))),
+                        .on_click(move |window, cx| pick.update(cx, |s, cx| s.pick_definition(i, window, cx))),
                 );
             }
             pane = pane.child(defined);
@@ -568,12 +579,13 @@ impl SoundsView {
         if let Some(def) = self.def() {
             pane = pane.child(self.controls(def, entity));
             let mut fields = vstack().gap(Space::S1);
-            for (label, value) in model::fields_of(def) {
+            for (label, input) in &self.field_inputs {
                 fields = fields.child(
                     hstack()
                         .gap(Space::S2)
-                        .child(vstack().width(Width::Column96).child(text(Text::Caption, label).fg(Fg::Muted)))
-                        .child(vstack().grow().child(text(Text::MonoSmall, value))),
+                        .align(Align::Center)
+                        .child(vstack().width(Width::Column96).child(text(Text::Caption, *label).fg(Fg::Muted)))
+                        .child(vstack().grow().child(TextField::new(input).mono().selectable())),
                 );
             }
             pane = pane.child(divider()).child(fields);
@@ -584,14 +596,10 @@ impl SoundsView {
     fn controls(&self, def: &StockSoundDef, entity: &Entity<Self>) -> impl IntoElement + use<> {
         let play = entity.clone();
         let copy = entity.clone();
-        let label = match self.playing {
-            PlayState::Reading => "Reading…",
-            PlayState::Playing => "Stop",
-            PlayState::Idle => "Play",
-        };
+        let label = self.play.label();
         let mut play_button = Button::new("sound-play", label).kind(ButtonKind::Primary).size(ControlSize::Compact);
         play_button = if def.has_audio() {
-            play_button.busy(self.playing == PlayState::Reading).on_click(move |_, window, cx| play.update(cx, |s, cx| s.toggle_play(window, cx)))
+            play_button.busy(self.play.state == PlayState::Reading).on_click(move |_, window, cx| play.update(cx, |s, cx| s.toggle_play(window, cx)))
         } else {
             play_button.disabled("This sound's audio was not found, so there is nothing to play.")
         };
@@ -619,8 +627,16 @@ impl SoundsView {
         vstack()
             .gap(Space::S2)
             .child(row.child(spacer()).child(copy_button))
-            .children((!self.play_text.is_empty()).then(|| text(Text::Caption, self.play_text.clone()).fg(Fg::Muted)))
+            .children((!self.play.text.is_empty()).then(|| text(Text::Caption, self.play.text.clone()).fg(Fg::Muted)))
             .children((!model::can_copy(Some(def))).then(|| text(Text::Caption, tip).fg(Fg::Subtle)))
+    }
+}
+
+impl Drop for SoundsView {
+    /// Closing the card silences the preview and deletes its temp folder (AP-SND-14).
+    fn drop(&mut self) {
+        self.handle.stop_all();
+        self.preview.clear();
     }
 }
 
@@ -631,40 +647,66 @@ impl Render for SoundsView {
         let status = hstack().gap(Space::S3).align(Align::Center).child(text(Text::Body, count).fg(Fg::Muted)).children(
             self.loading.then(|| vstack().width(Width::FieldShort).child(ProgressLine::new(None))),
         );
-        ToolShell::new("Stock sounds")
-            .subtitle("The game's sound aliases, from its sound banks")
-            .body(
-                vstack()
+        let close = entity.clone();
+        let header = hstack()
+            .gap(Space::S2)
+            .pad_x(Space::S4)
+            .pad_y(Space::S3)
+            .align(Align::Center)
+            .child(text(Text::Subhead, "Stock sounds"))
+            .child(text(Text::Body, "The game's sound aliases, from its sound banks").fg(Fg::Muted).truncate())
+            .child(spacer())
+            .child(
+                Button::new("sounds-close", "Close")
+                    .size(ControlSize::Compact)
+                    .tooltip("Close Stock sounds (Esc)")
+                    .on_click(move |_, _, cx| close.update(cx, |_, cx| cx.emit(SoundsEvent::Close))),
+            );
+        let (dismiss, escape) = (entity.clone(), entity.clone());
+        key_scope("SoundsView", &self.focus)
+            // Esc closes the card when it has the keyboard itself; inside a control that does not take it, the card does.
+            .on_action(move |_: &Dismiss, window, cx| {
+                if dismiss.read(cx).focus.is_focused(window) {
+                    dismiss.update(cx, |_, cx| cx.emit(SoundsEvent::Close));
+                } else {
+                    cx.propagate();
+                }
+            })
+            .on_action(move |_: &InputEscape, _, cx| escape.update(cx, |_, cx| cx.emit(SoundsEvent::Close)))
+            .child(
+                Card::new()
                     .grow()
-                    .gap(Space::S3)
-                    .child(self.filters(&entity, cx))
+                    .child(header)
                     .child(
-                        hstack()
+                        vstack()
                             .grow()
-                            .gap(Space::S4)
-                            .child(vstack().grow().child(self.list(&entity)))
-                            .child(vstack().width(Width::Picker430).scroll("sounds-details").child(self.details(&entity))),
-                    ),
+                            .gap(Space::S3)
+                            .pad_x(Space::S4)
+                            .child(self.filters(&entity, cx))
+                            .child(
+                                hstack()
+                                    .grow()
+                                    .gap(Space::S4)
+                                    .child(vstack().grow().child(self.list(&entity)))
+                                    .child(vstack().width(Width::Picker430).scroll("sounds-details").child(self.details(&entity))),
+                            ),
+                    )
+                    .child(divider())
+                    .child(vstack().pad_x(Space::S4).pad_y(Space::S2).child(status)),
             )
-            .status(status)
     }
 }
 
-/// Opens the Stock sounds window, or brings it forward. The first open with no index starts building one; without the
-/// helper the helper panel opens instead (AP-SND-14).
-pub fn open(window: &mut Window, cx: &mut App) {
-    let Some(stock) = Stock::get(cx) else { return };
+/// The stock entity when the Stock sounds card can open (available with an install or a stock backend). Without the
+/// helper the helper panel opens instead; the first open with no index starts building one (AP-SND-14).
+pub fn prepare(window: &mut Window, cx: &mut App) -> Option<Entity<Stock>> {
+    let stock = Stock::get(cx)?;
     if !stock.read(cx).can_ask() {
         super::helper_panel::open(window, cx);
-        return;
+        return None;
     }
     if stock.read(cx).library.db().is_none() {
         stock.update(cx, |s, cx| s.build_index(cx));
     }
-    super::open_once("sounds", cx, |cx| {
-        titanium::overlay::open_tool_window("Stock sounds", (1180., 720.), (820., 480.), cx, |window, cx| {
-            cx.new(|cx| SoundsView::new(stock, window, cx))
-        })
-        .map(|(handle, _)| handle)
-    });
+    Some(stock)
 }

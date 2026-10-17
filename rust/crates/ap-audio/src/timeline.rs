@@ -189,6 +189,19 @@ impl SeededChooser {
         Self(seed)
     }
 
+    /// A generator seeded from the clock and a process counter, so every pane and run picks differently (the C#
+    /// timeline draws from `Random.Shared`; only tests want a fixed seed).
+    #[must_use]
+    pub fn from_entropy() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        Self(nanos ^ n.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ u64::from(std::process::id()).rotate_left(32))
+    }
+
     fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;

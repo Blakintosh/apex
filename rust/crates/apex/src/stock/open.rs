@@ -64,6 +64,8 @@ impl Workbench {
     /// to date in the background (cheap when nothing changed; a first index only when asked, AP-LIB-04) and follows its
     /// changes.
     pub(crate) fn attach_stock(&mut self, library: StockLibrary, root: std::path::PathBuf, cx: &mut Context<Self>) {
+        // A new stock library: Stock sounds shows the old one's rows, so it closes (AP-SND-14).
+        self.overlays.sounds = None;
         let stock = Stock::install(library, Some(root), None, cx);
         let follow = cx.subscribe(&stock, |this: &mut Self, _, _: &Changed, cx| this.stock_changed(cx));
         self.stock_ui.stock = Some(stock.clone());

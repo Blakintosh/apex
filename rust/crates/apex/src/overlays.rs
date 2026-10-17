@@ -18,6 +18,7 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Dismiss, Some("TableView")),
         KeyBinding::new("escape", Dismiss, Some("CompareView")),
+        KeyBinding::new("escape", Dismiss, Some("SoundsView")),
     ]);
 }
 
@@ -72,11 +73,16 @@ mod tests {
 pub struct Overlays {
     pub table: Option<(Entity<TableView>, Subscription)>,
     pub compare: Option<(Entity<CompareView>, Subscription)>,
+    /// Stock sounds, the centre card (AP-SND-14): above compare, as 0.4.4 stacks it.
+    pub sounds: Option<(Entity<crate::stock::sounds::SoundsView>, Subscription)>,
 }
 
 impl Overlays {
     /// The element drawn instead of the editor, when one is open.
     pub fn element(&self) -> Option<AnyElement> {
+        if let Some((s, _)) = &self.sounds {
+            return Some(vstack().grow().child(s.clone()).into_any_element());
+        }
         if let Some((c, _)) = &self.compare {
             return Some(vstack().grow().child(c.clone()).into_any_element());
         }
@@ -198,5 +204,31 @@ impl Workbench {
         compare.update(cx, |c, cx| c.focus(window, cx));
         self.overlays.compare = Some((compare, sub));
         cx.notify();
+    }
+
+    // ── Stock sounds ────────────────────────────────────────────────────────
+
+    /// Stock sounds as a card over the editor area (AP-SND-14). Open already: it stays. Closing it (Close, Esc, or the
+    /// stock library changing) drops the view, which silences it and deletes its temp folder.
+    pub(crate) fn open_sounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stock) = crate::stock::sounds::prepare(window, cx) else { return };
+        if let Some((view, _)) = &self.overlays.sounds {
+            view.update(cx, |v, cx| v.focus(window, cx));
+            return;
+        }
+        let view = cx.new(|cx| crate::stock::sounds::SoundsView::new(stock, window, cx));
+        let sub = cx.subscribe_in(&view, window, |this: &mut Self, _, _: &crate::stock::sounds::SoundsEvent, window, cx| {
+            this.close_sounds(window, cx);
+        });
+        view.update(cx, |v, cx| v.focus(window, cx));
+        self.overlays.sounds = Some((view, sub));
+        cx.notify();
+    }
+
+    pub(crate) fn close_sounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlays.sounds.take().is_some() {
+            self.refocus(window, cx);
+            cx.notify();
+        }
     }
 }

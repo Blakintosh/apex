@@ -96,6 +96,8 @@ pub struct Pane {
     pub(super) status_line: Option<String>,
     stats_poll: Option<Task<()>>,
     pub(super) anim: Option<Anim>,
+    /// Files the output could not decode, relayed to the timeline (AP-SND-10).
+    undecodable: Option<Task<()>>,
     deps: Vec<(String, String)>,
     notes: Vec<(String, String)>,
     refresh: Option<Task<()>>,
@@ -264,6 +266,7 @@ impl Pane {
             status_line: None,
             stats_poll: None,
             anim: None,
+            undecodable: None,
             deps: Vec::new(),
             notes: Vec::new(),
             refresh: None,
@@ -795,7 +798,26 @@ impl Pane {
         }
         let audio = self.hub.upgrade().map(|h| h.update(cx, |h, _| h.sound_handle()));
         let audio: Box<dyn ap_audio::NotetrackAudio> = match audio {
-            Some(a) => Box::new(a),
+            Some(a) => {
+                let (tx, mut rx) = futures::channel::mpsc::unbounded::<std::path::PathBuf>();
+                a.on_undecodable(move |path| {
+                    tx.unbounded_send(path.to_path_buf()).ok();
+                });
+                self.undecodable = Some(cx.spawn(async move |this, cx| {
+                    while let Some(path) = futures::StreamExt::next(&mut rx).await {
+                        let alive = this.update(cx, |pane, cx| {
+                            if let Some(a) = &mut pane.anim {
+                                a.timeline.mark_undecodable(&path);
+                                cx.notify();
+                            }
+                        });
+                        if alive.is_err() {
+                            break;
+                        }
+                    }
+                }));
+                Box::new(a)
+            }
             None => Box::new(super::Silent),
         };
         let mut a = Anim::new(clock.clone(), ready.frames, ready.fps, ready.duration, audio);
@@ -1072,6 +1094,9 @@ impl Pane {
     /// The view is gone from every window: playback stops and the notetracks go quiet (AP-PREV-32).
     pub fn detached(&mut self, cx: &mut Context<Self>) {
         self.set_playing(false, cx);
+        if let Some(a) = &mut self.anim {
+            a.quiet();
+        }
     }
 }
 

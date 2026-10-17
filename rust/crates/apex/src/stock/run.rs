@@ -67,7 +67,7 @@ impl Workbench {
     pub(crate) fn run_stock_aimed(&mut self, command: Command, ids: &[RecordId], window: &mut Window, cx: &mut Context<Self>) -> bool {
         match command {
             Command::Components => super::components::open(cx),
-            Command::StockSounds => super::sounds::open(window, cx),
+            Command::StockSounds => self.open_sounds(window, cx),
             Command::UseInMap | Command::CreateLocalCopy => {
                 let Some(id) = self.stock_target(ids, cx) else {
                     self.set_note("Open a shipped asset first.".into(), cx);

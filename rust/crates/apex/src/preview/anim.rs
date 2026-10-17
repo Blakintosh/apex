@@ -44,6 +44,15 @@ pub struct Anim {
 }
 
 impl Anim {
+    /// The view went away (AP-SND-03): playback stops and every sound is silenced, paused or not (a click or a step can
+    /// have started one while it was paused).
+    pub fn quiet(&mut self) {
+        self.playing = false;
+        self.poll = None;
+        self.clock.set_playing(false);
+        self.timeline.silence();
+    }
+
     pub fn new(clock: Arc<PlaybackClock>, frames: i32, fps: f32, duration: f32, audio: Box<dyn ap_audio::NotetrackAudio>) -> Anim {
         let mut a = Anim {
             clock,
@@ -54,7 +63,7 @@ impl Anim {
             frame: 0.0,
             playing: false,
             has_view_tag: false,
-            timeline: NotetrackTimeline::new(audio, Box::new(SeededChooser::new(0x5eed))),
+            timeline: NotetrackTimeline::new(audio, Box::new(SeededChooser::from_entropy())),
             export_notes: Vec::new(),
             label: SharedString::default(),
             label_at: 0,
@@ -130,5 +139,22 @@ mod tests {
         assert!((a.frame_of_clock() - 30.0).abs() < 1e-6);
         assert!((a.seconds_at(60.0) - 2.0).abs() < 1e-6);
         assert_eq!(a.label.as_ref(), " 0 / 61  ·  0.00s / 2.00s  ·  30 fps");
+    }
+
+    #[test]
+    fn ap_snd_03_a_detached_paused_view_silences_what_a_step_started() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Counting(Arc<AtomicUsize>);
+        impl ap_audio::NotetrackAudio for Counting {
+            fn play(&self, _: &std::path::Path, _: f32) {}
+            fn stop_all(&self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let stops = Arc::new(AtomicUsize::new(0));
+        let mut a = Anim::new(PlaybackClock::new(2.0, true, false), 61, 30.0, 2.0, Box::new(Counting(stops.clone())));
+        assert!(!a.playing, "already paused");
+        a.quiet();
+        assert_eq!(stops.load(Ordering::Relaxed), 1);
     }
 }

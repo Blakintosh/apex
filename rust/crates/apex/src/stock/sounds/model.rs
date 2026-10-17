@@ -245,6 +245,157 @@ pub fn playing_text(def: &StockSoundDef) -> String {
     if def.looping { format!("Playing {} (it loops in the game)", duration(ms)) } else { format!("Playing {}", duration(ms)) }
 }
 
+/// The search box waits this long after the last keystroke before it asks (every other filter asks at once).
+pub const SEARCH_DEBOUNCE_MS: u64 = 180;
+
+/// Whether the search box's text is a new question: trimmed text the last query did not use.
+pub fn query_changed(applied: &str, now: &str) -> bool {
+    applied.trim() != now.trim()
+}
+
+/// Whether the client-side Storage filter keeps a row.
+pub fn keeps(storage: Storage, item: &StockSoundItem) -> bool {
+    storage.wanted().is_none_or(|want| storage_class(&item.storage) == want)
+}
+
+/// The next page loads when the rows drawn come within one viewport (the rows drawn) of the end of the list.
+pub fn near_end(range_end: usize, drawn: usize, held: usize) -> bool {
+    range_end + drawn.max(1) >= held
+}
+
+/// The variant the pane stands on, kept within the definition's variants.
+pub fn clamp_variant(variant: usize, variants: i32) -> usize {
+    variant.min(usize::try_from(variants.max(1)).unwrap_or(1) - 1)
+}
+
+/// Where the list stands while the helper is asked for pages: it is asked again until [`PAGE_GOAL`] rows (counted from
+/// the load that began) pass the filters, or it runs out. Pure, so the fill loop is testable without a helper.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Paging {
+    /// Rows the helper has handed over so far (the next request's offset).
+    pub offset: usize,
+    /// Rows the helper says match its own filters.
+    pub total: usize,
+    /// The helper has no more.
+    pub exhausted: bool,
+    /// Rows this load still wants to add.
+    pub want: usize,
+}
+
+impl Paging {
+    /// A fresh query: the list starts over.
+    pub fn reset(&mut self) {
+        *self = Paging::default();
+    }
+
+    /// A load begins (the first page of a query, or the next one on scrolling) wanting `goal` more rows. False when
+    /// the helper has nothing more to give.
+    pub fn begin(&mut self, goal: usize) -> bool {
+        if self.exhausted {
+            return false;
+        }
+        self.want = goal;
+        true
+    }
+
+    /// A page of `got` rows came back, `kept` of which pass the client's filter. True when the helper is to be asked again.
+    pub fn page(&mut self, total: usize, got: usize, kept: usize) -> bool {
+        self.total = total;
+        self.offset += got;
+        if got == 0 || self.offset >= total {
+            self.exhausted = true;
+        }
+        self.want = self.want.saturating_sub(kept);
+        self.want > 0 && !self.exhausted
+    }
+}
+
+/// What the play button is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayState {
+    #[default]
+    Idle,
+    Reading,
+    Playing,
+}
+
+/// The pane's Play / Stop flow (AP-SND-21, -22). A token names each play, so a late export or timer for an old
+/// selection or an old press is ignored.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Playback {
+    pub state: PlayState,
+    pub token: u64,
+    pub text: String,
+}
+
+impl Playback {
+    /// The button: Play, then "Reading…" while the helper exports, then Stop.
+    pub fn label(&self) -> &'static str {
+        match self.state {
+            PlayState::Idle => "Play",
+            PlayState::Reading => "Reading…",
+            PlayState::Playing => "Stop",
+        }
+    }
+
+    /// Play was pressed on `variant` (0-based). Returns the token the export answers to.
+    pub fn begin(&mut self, variant: usize) -> u64 {
+        self.token += 1;
+        self.state = PlayState::Reading;
+        self.text = if variant > 0 { format!("Reading variant {} from the zone…", variant + 1) } else { "Reading the sound…".to_owned() };
+        self.token
+    }
+
+    /// The export finished: true when it is still wanted and the sound is to start.
+    pub fn exported(&mut self, token: u64, def: &StockSoundDef) -> bool {
+        if token != self.token || self.state != PlayState::Reading {
+            return false;
+        }
+        self.state = PlayState::Playing;
+        self.text = playing_text(def);
+        true
+    }
+
+    /// The helper failed: its words show in the line.
+    pub fn failed(&mut self, token: u64, message: String) {
+        if token == self.token {
+            self.state = PlayState::Idle;
+            self.text = message;
+        }
+    }
+
+    /// The sound ran out by itself (or its timer did).
+    pub fn ended(&mut self, token: u64) -> bool {
+        if token != self.token || self.state != PlayState::Playing {
+            return false;
+        }
+        self.state = PlayState::Idle;
+        self.text = "Played".to_owned();
+        true
+    }
+
+    /// Stop was pressed (or Play again while reading).
+    pub fn stop(&mut self) {
+        self.token += 1;
+        self.state = PlayState::Idle;
+        self.text = "Stopped".to_owned();
+    }
+
+    /// The selection changed, or the window closed: playback stops at once and says nothing.
+    pub fn reset(&mut self) {
+        self.token += 1;
+        self.state = PlayState::Idle;
+        self.text.clear();
+    }
+
+    /// The output could not decode what is playing.
+    pub fn undecodable(&mut self) {
+        if self.state == PlayState::Playing {
+            self.text = "This sound can't be played here (more than two channels).".to_owned();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -380,5 +531,132 @@ mod tests {
         assert_eq!(play_wait_ms(90_000), 20_200);
         assert_eq!(playing_text(&def(json!({"name": "x", "duration_ms": 1200}))), "Playing 1.2 s");
         assert_eq!(playing_text(&def(json!({"name": "x", "duration_ms": 1200, "looping": true}))), "Playing 1.2 s (it loops in the game)");
+    }
+
+    fn storage_item(storage: &str) -> StockSoundItem {
+        item(json!({"name": "n", "storage": storage}))
+    }
+
+    #[test]
+    fn ap_snd_15_the_search_waits_180_ms_and_only_a_new_text_is_a_new_question() {
+        assert_eq!(SEARCH_DEBOUNCE_MS, 180);
+        assert!(query_changed("wpn", "wpn_fire"));
+        assert!(!query_changed("wpn", "  wpn "), "trimmed text the last query used is not a new one");
+        assert!(query_changed("wpn", ""));
+    }
+
+    #[test]
+    fn ap_snd_15_storage_is_applied_on_the_client_primed_streams_and_unknown_loads() {
+        assert!(keeps(Storage::Any, &storage_item("anything")));
+        assert!(keeps(Storage::Streamed, &storage_item("primed")));
+        assert!(keeps(Storage::Streamed, &storage_item("streamed")));
+        assert!(!keeps(Storage::Streamed, &storage_item("loaded")));
+        assert!(keeps(Storage::Loaded, &storage_item("unknown")));
+        assert!(keeps(Storage::Loaded, &storage_item("loaded")));
+        assert!(!keeps(Storage::Loaded, &storage_item("primed")));
+    }
+
+    /// Drives `Paging` the way the view does, over a helper that holds `total` rows of which every `nth` is streamed.
+    fn load(paging: &mut Paging, total: usize, nth: usize, storage: Storage) -> (usize, usize) {
+        let (mut kept_rows, mut asks) = (0, 0);
+        if !paging.begin(PAGE_GOAL) {
+            return (0, 0);
+        }
+        loop {
+            asks += 1;
+            let start = paging.offset;
+            let got = PAGE_SIZE.min(total.saturating_sub(start));
+            let kept = (start..start + got)
+                .filter(|i| keeps(storage, &storage_item(if i % nth == 0 { "streamed" } else { "loaded" })))
+                .count();
+            kept_rows += kept;
+            if !paging.page(total, got, kept) {
+                return (kept_rows, asks);
+            }
+        }
+    }
+
+    #[test]
+    fn ap_snd_16_a_load_asks_for_pages_of_200_until_120_pass_or_the_helper_runs_out() {
+        let mut p = Paging::default();
+        assert_eq!(load(&mut p, 50_000, 1, Storage::Any), (200, 1), "one page already holds the goal");
+        assert_eq!(p.offset, 200);
+        // One in ten is streamed: 200 rows hold 20, so six pages are needed for 120.
+        let mut p = Paging::default();
+        let (kept, asks) = load(&mut p, 50_000, 10, Storage::Streamed);
+        assert_eq!((kept >= PAGE_GOAL, asks), (true, 6));
+        // Later pages keep going: the next load wants 120 more, not "stop at 120 held".
+        let (kept2, asks2) = load(&mut p, 50_000, 10, Storage::Streamed);
+        assert!(kept2 >= PAGE_GOAL && asks2 >= 6, "{kept2} {asks2}");
+        // Running out: three rows, one ask, then exhausted and nothing more to ask.
+        let mut p = Paging::default();
+        assert_eq!(load(&mut p, 3, 1, Storage::Any), (3, 1));
+        assert!(p.exhausted);
+        assert!(!p.begin(PAGE_GOAL));
+        p.reset();
+        assert!(p.begin(PAGE_GOAL), "a new query starts over");
+    }
+
+    #[test]
+    fn ap_snd_16_the_next_page_loads_one_viewport_from_the_end() {
+        assert!(!near_end(90, 30, 200));
+        assert!(near_end(170, 30, 200));
+        assert!(near_end(200, 30, 200));
+        assert!(!near_end(100, 30, 200));
+        assert!(near_end(150, 50, 200), "a taller viewport looks further ahead");
+    }
+
+    #[test]
+    fn ap_snd_21_play_goes_reading_playing_stop_and_ends_by_itself() {
+        let d = def(json!({"name": "x", "duration_ms": 1200, "status": "ok"}));
+        let mut p = Playback::default();
+        assert_eq!(p.label(), "Play");
+        let t = p.begin(0);
+        assert_eq!((p.label(), p.text.as_str()), ("Reading…", "Reading the sound…"));
+        assert!(p.exported(t, &d));
+        assert_eq!((p.label(), p.text.as_str()), ("Stop", "Playing 1.2 s"));
+        assert!(p.ended(t));
+        assert_eq!((p.label(), p.text.as_str()), ("Play", "Played"));
+        let t = p.begin(2);
+        assert_eq!(p.text, "Reading variant 3 from the zone…");
+        p.failed(t, "disk on fire".into());
+        assert_eq!((p.state, p.text.as_str()), (PlayState::Idle, "disk on fire"));
+        let t = p.begin(0);
+        p.exported(t, &d);
+        p.stop();
+        assert_eq!((p.state, p.text.as_str()), (PlayState::Idle, "Stopped"));
+        let t = p.begin(0);
+        p.exported(t, &d);
+        p.undecodable();
+        assert_eq!(p.text, "This sound can't be played here (more than two channels).");
+    }
+
+    #[test]
+    fn ap_snd_22_a_new_selection_stops_at_once_and_a_late_export_is_ignored() {
+        let d = def(json!({"name": "x", "duration_ms": 1200}));
+        let mut p = Playback::default();
+        let old = p.begin(0);
+        p.reset();
+        assert_eq!((p.state, p.text.as_str()), (PlayState::Idle, ""));
+        assert!(!p.exported(old, &d), "the export for the old selection arrives late");
+        assert_eq!(p.state, PlayState::Idle);
+        p.failed(old, "late".into());
+        assert_eq!(p.text, "", "a late failure is ignored too");
+        let t = p.begin(0);
+        p.exported(t, &d);
+        p.reset();
+        assert!(!p.ended(t));
+        let first = p.begin(0);
+        p.stop();
+        let second = p.begin(0);
+        assert!(!p.exported(first, &d));
+        assert!(p.exported(second, &d));
+    }
+
+    #[test]
+    fn ap_snd_24_the_copy_buttons_variant_stays_within_the_definition() {
+        assert_eq!(clamp_variant(5, 3), 2);
+        assert_eq!(clamp_variant(1, 3), 1);
+        assert_eq!(clamp_variant(4, 0), 0);
     }
 }

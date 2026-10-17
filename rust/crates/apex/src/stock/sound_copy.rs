@@ -26,6 +26,62 @@ enum Stage {
     Undone,
 }
 
+impl Stage {
+    /// A backdrop click, Esc or Cancel closes the dialog when it is not running (AP-SND-26).
+    fn allows_close(self) -> bool {
+        self != Stage::Running
+    }
+}
+
+/// The status line when there is no install to copy into (AP-SND-24): a line in the status bar, not a dialog.
+pub const NO_INSTALL: &str = "There is no Black Ops III install to copy the sound into.";
+
+/// "Created 3 local sounds" (AP-SND-26).
+pub fn created_title(files: usize) -> String {
+    format!("Created {files} local sound{}", if files == 1 { "" } else { "s" })
+}
+
+/// The files and rows the copy wrote, and "(a new file)" when it made the CSV.
+pub fn created_detail(files: usize, rows: usize, folder: &str, alias: &str, csv_name: &str, csv_created: bool) -> String {
+    format!(
+        "{files} file{} in {}, and {rows} alias row{} for {alias} in {csv_name}{}",
+        if files == 1 { "" } else { "s" },
+        folder.trim_end_matches('\\'),
+        if rows == 1 { "" } else { "s" },
+        if csv_created { " (a new file)." } else { "." }
+    )
+}
+
+/// The status bar's line once the copy is made.
+pub fn copied_line(alias: &str, csv_name: &str) -> String {
+    format!("Copied {alias} into {csv_name}")
+}
+
+/// "Undone: 3 files removed, the alias rows removed" (AP-SND-28).
+pub fn undone_title(files_removed: usize, csv_deleted: bool, rows_removed: bool, csv_name: &str) -> String {
+    format!(
+        "Undone: {files_removed} file{} removed{}",
+        if files_removed == 1 { "" } else { "s" },
+        if csv_deleted {
+            format!(", {csv_name} removed")
+        } else if rows_removed {
+            ", the alias rows removed".to_owned()
+        } else {
+            String::new()
+        }
+    )
+}
+
+/// What is left after an undo: the rows edited since stay and are named, or "Everything this copy wrote is gone."
+pub fn undone_detail(kept: &[String]) -> String {
+    if kept.is_empty() { "Everything this copy wrote is gone.".to_owned() } else { kept.join(" ") }
+}
+
+/// The line when Undo failed (Undo stays available).
+pub fn undo_failed(message: &str) -> String {
+    format!("Undo failed: {message}")
+}
+
 /// What checking a plan found, off the UI thread.
 struct Checked {
     problem: String,
@@ -180,19 +236,12 @@ impl SoundCopy {
                         let files = result.files.len();
                         let rows = result.rows.len();
                         let csv_name = result.csv_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        this.result_title = format!("Created {files} local sound{}", if files == 1 { "" } else { "s" });
-                        this.result_detail = format!(
-                            "{files} file{} in {}, and {rows} alias row{} for {} in {csv_name}{}",
-                            if files == 1 { "" } else { "s" },
-                            this.audio_folder().trim_end_matches('\\'),
-                            if rows == 1 { "" } else { "s" },
-                            this.def.name,
-                            if result.csv_created { " (a new file)." } else { "." }
-                        );
+                        this.result_title = created_title(files);
+                        this.result_detail = created_detail(files, rows, &this.audio_folder(), &this.def.name, &csv_name, result.csv_created);
                         this.after_text = MIX_NOTE_AFTER.to_owned();
                         this.can_undo = true;
                         this.stage = Stage::Done;
-                        cx.emit(Event::Copied { csv: result.csv_path.clone(), line: format!("Copied {} into {csv_name}", this.def.name) });
+                        cx.emit(Event::Copied { csv: result.csv_path.clone(), line: copied_line(&this.def.name, &csv_name) });
                         this.result = Some(result);
                     }
                     Err(message) => {
@@ -225,29 +274,14 @@ impl SoundCopy {
                             .as_ref()
                             .and_then(|r| r.csv_path.file_name().map(|n| n.to_string_lossy().into_owned()))
                             .unwrap_or_default();
-                        this.result_title = format!(
-                            "Undone: {} file{} removed{}",
-                            undone.files_removed,
-                            if undone.files_removed == 1 { "" } else { "s" },
-                            if undone.csv_deleted {
-                                format!(", {csv_name} removed")
-                            } else if undone.rows_removed {
-                                ", the alias rows removed".to_owned()
-                            } else {
-                                String::new()
-                            }
-                        );
-                        this.result_detail = if undone.kept.is_empty() {
-                            "Everything this copy wrote is gone.".to_owned()
-                        } else {
-                            undone.kept.join(" ")
-                        };
+                        this.result_title = undone_title(undone.files_removed, undone.csv_deleted, undone.rows_removed, &csv_name);
+                        this.result_detail = undone_detail(&undone.kept);
                         this.after_text.clear();
                         this.stage = Stage::Undone;
                         cx.emit(Event::Said(format!("Undid the copy of {}", this.def.name)));
                     }
                     Err(message) => {
-                        this.after_text = format!("Undo failed: {message}");
+                        this.after_text = undo_failed(&message);
                         this.can_undo = true;
                     }
                 }
@@ -346,7 +380,7 @@ pub fn open(stock: Entity<Stock>, def: StockSoundDef, previewed: usize, window: 
         return None;
     }
     let Some(bo3) = stock.read(cx).bo3.clone() else {
-        titanium::overlay::message(window, cx, "Create local copy", "There is no Black Ops III install to copy the sound into.");
+        cx.emit_event_note(NO_INSTALL);
         return None;
     };
     let sound_assets = bo3.join("sound_assets");
@@ -449,8 +483,9 @@ fn show(
         .width(Width::Dialog560)
         .guard_close({
             let state = state.clone();
-            move |_, cx| state.read(cx).stage != Stage::Running
-        });
+            move |_, cx| state.read(cx).stage.allows_close()
+        })
+        .lock_cancel((s.stage == Stage::Running).then(|| SharedString::from("The copy is being made.")));
         if s.stage == Stage::Running {
             spec = spec.status(
                 vstack()
@@ -481,5 +516,48 @@ impl NoteExt for App {
             let line = line.to_owned();
             stock.update(self, |_, cx| cx.emit(super::Note(line)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_snd_24_no_install_is_a_status_line_not_a_dialog() {
+        assert_eq!(NO_INSTALL, "There is no Black Ops III install to copy the sound into.");
+    }
+
+    #[test]
+    fn ap_snd_26_the_success_text_names_the_files_the_rows_and_a_new_csv() {
+        assert_eq!(created_title(1), "Created 1 local sound");
+        assert_eq!(created_title(8), "Created 8 local sounds");
+        assert_eq!(
+            created_detail(8, 8, "sound_assets\\stock\\zm_a\\", "wpn_fire", "stock_sounds.csv", true),
+            "8 files in sound_assets\\stock\\zm_a, and 8 alias rows for wpn_fire in stock_sounds.csv (a new file)."
+        );
+        assert_eq!(
+            created_detail(1, 1, "sound_assets\\stock\\zm_a\\", "wpn_fire", "mine.csv", false),
+            "1 file in sound_assets\\stock\\zm_a, and 1 alias row for wpn_fire in mine.csv."
+        );
+        assert_eq!(copied_line("wpn_fire", "mine.csv"), "Copied wpn_fire into mine.csv");
+    }
+
+    #[test]
+    fn ap_snd_26_cancel_and_close_wait_while_it_runs() {
+        assert!(!Stage::Running.allows_close());
+        for stage in [Stage::Ready, Stage::Done, Stage::Undone] {
+            assert!(stage.allows_close(), "{stage:?}");
+        }
+    }
+
+    #[test]
+    fn ap_snd_28_the_undo_wording() {
+        assert_eq!(undone_title(3, false, true, "mine.csv"), "Undone: 3 files removed, the alias rows removed");
+        assert_eq!(undone_title(1, true, false, "stock_sounds.csv"), "Undone: 1 file removed, stock_sounds.csv removed");
+        assert_eq!(undone_title(0, false, false, "x.csv"), "Undone: 0 files removed");
+        assert_eq!(undone_detail(&[]), "Everything this copy wrote is gone.");
+        assert_eq!(undone_detail(&["Row 3 was edited and stays.".into(), "Row 5 too.".into()]), "Row 3 was edited and stays. Row 5 too.");
+        assert_eq!(undo_failed("locked"), "Undo failed: locked");
     }
 }
