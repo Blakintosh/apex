@@ -181,17 +181,7 @@ impl AssetEditor {
         let Some(root) = doc.root.clone() else { return (None, false, String::new()) };
         match kind_of(def) {
             FieldKind::FileList => {
-                let def = def.clone();
-                let empty = SharedString::from(format!("No files in {}", values::root_name(&def)));
-                let source: SuggestSource = Rc::new(move |_, cx| {
-                    let (def, root, empty) = (def.clone(), root.clone(), empty.clone());
-                    let work = cx.guarded_spawn(move || Suggested {
-                        items: files::list_files(&root, &def).into_iter().map(Into::into).collect(),
-                        empty,
-                    });
-                    cx.spawn(async move |_| work.await.unwrap_or_default())
-                });
-                (Some(source), true, String::new())
+                (Some(files_suggest(root, def)), true, String::new())
             }
             FieldKind::Bone => self.bones_source(def, cx),
             _ => (None, false, String::new()),
@@ -218,15 +208,7 @@ impl AssetEditor {
         let Some(root) = self.document.read(cx).root.clone() else { return (None, false, String::new()) };
         let path = self.model_file_for(def, &root, cx);
         let made_from = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-        let source: SuggestSource = Rc::new(move |_, cx| {
-            let path = path.clone();
-            let work = cx.guarded_spawn(move || {
-                let items = path.and_then(|p| files::bones_of(&p)).unwrap_or_default();
-                Suggested { items: items.into_iter().map(Into::into).collect(), empty: NO_BONES.into() }
-            });
-            cx.spawn(async move |_| work.await.unwrap_or_default())
-        });
-        (Some(source), true, made_from)
+        (Some(bones_suggest(path)), true, made_from)
     }
 
     /// The surface materials of the xmodel's `filename` model, offered to a skinOverride pair's surface box
@@ -241,15 +223,7 @@ impl AssetEditor {
             .filter(|v| !v.is_empty());
         let path = file.and_then(|f| files::model_file(&f, &root));
         let made_from = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-        let source: SuggestSource = Rc::new(move |_, cx| {
-            let path = path.clone();
-            let work = cx.guarded_spawn(move || {
-                let items = path.and_then(|p| files::surfaces_of(&p)).unwrap_or_default();
-                Suggested { items: items.into_iter().map(Into::into).collect(), empty: NO_SURFACES.into() }
-            });
-            cx.spawn(async move |_| work.await.unwrap_or_default())
-        });
-        (Some(source), true, made_from)
+        (Some(surfaces_suggest(path)), true, made_from)
     }
 
     /// The suggest column of a line list: tags offer the model's bones, a skinOverride pair's surface its surfaces.
@@ -327,23 +301,73 @@ impl AssetEditor {
     fn model_file_for(&self, def: &PropertyDef, root: &std::path::Path, cx: &App) -> Option<PathBuf> {
         let store = &self.document.read(cx).store;
         let effective = store.effective_values(self.id);
-        let model = def.model_keys.iter().find_map(|key| {
+        let value_of = |key: &str| {
             effective
                 .iter()
                 .find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, key))
                 .map(|(_, v)| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
-        })?;
-        let from_asset = store.find_typed("xmodel", &model).and_then(|id| {
-            store
-                .effective_values(id)
-                .iter()
-                .find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, "filename"))
-                .map(|(_, v)| v.clone())
-                .and_then(|file| files::model_file(&file, root))
-        });
-        from_asset.or_else(|| files::model_file(&model, root))
+        };
+        bone_model_file(store, &value_of, def, root)
     }
+}
+
+/// The model file a bone field reads, given the value of a key on the asset it is on: the first model key with a value
+/// names an xmodel asset (its `filename`) or a model file (AP-PROP-62).
+pub(crate) fn bone_model_file(
+    store: &ap_model::store::AssetStore,
+    value_of: &dyn Fn(&str) -> Option<String>,
+    def: &PropertyDef,
+    root: &std::path::Path,
+) -> Option<PathBuf> {
+    let model = def.model_keys.iter().find_map(|key| value_of(key))?;
+    let from_asset = store.find_typed("xmodel", &model).and_then(|id| {
+        store
+            .effective_values(id)
+            .iter()
+            .find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, "filename"))
+            .map(|(_, v)| v.clone())
+            .and_then(|file| files::model_file(&file, root))
+    });
+    from_asset.or_else(|| files::model_file(&model, root))
+}
+
+/// The files of a file-list field's folder, read in the background (AP-PROP-62).
+pub(crate) fn files_suggest(root: PathBuf, def: &PropertyDef) -> SuggestSource {
+    let def = def.clone();
+    let empty = SharedString::from(format!("No files in {}", values::root_name(&def)));
+    Rc::new(move |_, cx| {
+        let (def, root, empty) = (def.clone(), root.clone(), empty.clone());
+        let work = cx.guarded_spawn(move || Suggested {
+            items: files::list_files(&root, &def).into_iter().map(Into::into).collect(),
+            empty,
+        });
+        cx.spawn(async move |_| work.await.unwrap_or_default())
+    })
+}
+
+/// The bones of `path`'s model, read in the background (AP-PROP-62).
+pub(crate) fn bones_suggest(path: Option<PathBuf>) -> SuggestSource {
+    Rc::new(move |_, cx| {
+        let path = path.clone();
+        let work = cx.guarded_spawn(move || {
+            let items = path.and_then(|p| files::bones_of(&p)).unwrap_or_default();
+            Suggested { items: items.into_iter().map(Into::into).collect(), empty: NO_BONES.into() }
+        });
+        cx.spawn(async move |_| work.await.unwrap_or_default())
+    })
+}
+
+/// The surface materials of `path`'s model, read in the background (AP-PROP-62).
+pub(crate) fn surfaces_suggest(path: Option<PathBuf>) -> SuggestSource {
+    Rc::new(move |_, cx| {
+        let path = path.clone();
+        let work = cx.guarded_spawn(move || {
+            let items = path.and_then(|p| files::surfaces_of(&p)).unwrap_or_default();
+            Suggested { items: items.into_iter().map(Into::into).collect(), empty: NO_SURFACES.into() }
+        });
+        cx.spawn(async move |_| work.await.unwrap_or_default())
+    })
 }
 
 #[cfg(test)]

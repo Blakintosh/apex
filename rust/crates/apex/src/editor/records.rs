@@ -292,6 +292,7 @@ impl AssetEditor {
                 }
             }
             CellOutcome::Status(text) => cx.emit(EditorEvent::Status(text.into())),
+            CellOutcome::List(text) => cx.emit(EditorEvent::Status(format!("‘{text}’ is not a number").into())),
         }
         cx.notify();
     }
@@ -328,6 +329,9 @@ impl AssetEditor {
             match line {
                 super::form::Line::Prop(p) if self.list_of(*p).is_some() => {
                     self.list.hint_height(i, table::reserved_height(self.rows_of(*p).len()));
+                }
+                super::form::Line::Prop(p) if self.parts_count(*p).is_some() => {
+                    self.list.hint_height(i, super::parts::row_height(self.parts_count(*p).unwrap_or(0)));
                 }
                 super::form::Line::Matrix(s) => {
                     if let Some(grid) = &self.form.sections[*s].grid {

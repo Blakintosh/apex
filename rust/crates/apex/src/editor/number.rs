@@ -247,6 +247,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ap_prop_46_a_number_out_of_range_is_stepped_and_committed_as_it_is_never_clamped() {
+        // The range is the field's to flag; the arithmetic never bounds a value.
+        assert_eq!(committed("5", "5000"), Ok(Some("5000".to_owned())));
+        assert_eq!(stepped("999", 1., false, 5.).as_deref(), Some("1004"));
+        assert_eq!(stepped("-0.5", 1., false, -3.).as_deref(), Some("-3.5"));
+    }
+
+    #[test]
     fn ap_prop_47_steps_in_decimal_without_residue() {
         assert_eq!(stepped("0.1", 0.01, false, 1.).as_deref(), Some("0.11"));
         assert_eq!(stepped("0.2", 0.1, false, 1.).as_deref(), Some("0.3"));

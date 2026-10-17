@@ -501,6 +501,9 @@ impl AssetEditor {
         if let Some(table) = self.records_row(p, window, cx) {
             return table;
         }
+        if let Some(parts) = self.parts_row(p, window, cx) {
+            return parts;
+        }
         self.ensure_widget(p, window, cx);
         let column = self.label_column(window);
         let def = &self.form.props[p].def;

@@ -12,6 +12,9 @@ use super::widgets::Widget;
 impl AssetEditor {
     /// Property `i`'s editor's focus handle (a toggle has none).
     pub(super) fn widget_focus(&self, i: usize, cx: &App) -> Option<FocusHandle> {
+        if self.parts.contains_key(&i) {
+            return self.first_part_focus(i, cx);
+        }
         Some(match self.widgets.get(&i)? {
             Widget::Number(f) => f.read(cx).focus_handle(cx),
             Widget::Choice(f, _) => f.read(cx).focus_handle(cx),
@@ -28,6 +31,9 @@ impl AssetEditor {
 
     /// The property whose editor holds the keyboard.
     pub(super) fn focused_prop(&self, window: &Window, cx: &App) -> Option<usize> {
+        if let Some((p, _)) = self.focused_part(window, cx) {
+            return Some(p);
+        }
         self.widgets.iter().find_map(|(&i, w)| {
             let held = match w {
                 Widget::Lines(f, _) => f.read(cx).has_focus(window, cx),
@@ -42,6 +48,12 @@ impl AssetEditor {
     /// ↓ (or ↑) from the focused row to the next row whose editor can take the keyboard. A vector keeps its component.
     /// False when nothing moved, so the key goes on.
     pub(super) fn walk_rows(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A value in parts walks its parts first.
+        if let Some((p, k)) = self.focused_part(window, cx)
+            && self.walk_part(p, k, down, window, cx)
+        {
+            return true;
+        }
         let Some(current) = self.focused_prop(window, cx) else { return false };
         let Some(from) = self.line_of(current) else { return false };
         let component = match &self.lines[from] {
@@ -60,6 +72,9 @@ impl AssetEditor {
                 continue;
             }
             self.focus_widget(p, window, cx);
+            if !down && self.parts.contains_key(&p) {
+                self.focus_last_part(p, window, cx);
+            }
             return true;
         }
     }

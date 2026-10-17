@@ -80,6 +80,8 @@ struct Built {
     /// The value last given to the editor (what a text field holds when nothing is being typed).
     last: Option<String>,
     shown: Option<(String, bool)>,
+    /// What the cell's suggestion list was made from (a bone cell's model file), to ask again when that moves.
+    model: Option<String>,
 }
 
 pub struct TableView {
@@ -239,7 +241,7 @@ impl TableView {
             });
             let focus = cells::focus_handle(&cell, cx)
                 .map(|h| cx.on_focus_in(&h, window, move |this: &mut Self, _, _| this.cell_focused(id, column)));
-            self.built.insert((id, column), Built { cell, _sub: sub, _focus: focus, last: None, shown: None });
+            self.built.insert((id, column), Built { cell, _sub: sub, _focus: focus, last: None, shown: None, model: None });
         }
         let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), switch: true };
         let Some(built) = self.built.get_mut(&(id, column)) else { return text(Text::Body, "").into_any_element() };
@@ -255,6 +257,13 @@ impl TableView {
             cells::sync(&built.cell, &def, &value, &look, window, cx);
             built.last = Some(value.clone());
             built.shown = Some((value.clone(), inherited));
+        }
+        // A bone, tag, surface or file-list cell offers its list (AP-PROP-19, -59).
+        if let Some((source, available, from)) = cells::model_source(&def, self.document.read(cx), id)
+            && built.model.as_ref() != Some(&from)
+        {
+            built.model = Some(from);
+            cells::set_model_source(&built.cell, source, available, cx);
         }
         let this = cx.entity();
         let element = cells::element(&built.cell, ("table-toggle", row * 10_000 + column), &value, &look, move |on, window, cx| {
@@ -381,6 +390,7 @@ impl TableView {
                 }
             }
             CellOutcome::Status(text) => cx.emit(TableEvent::Status(text.into())),
+            CellOutcome::List(text) => cx.emit(TableEvent::Status(format!("‘{text}’ is not a number").into())),
         }
         let _ = window;
     }
@@ -508,7 +518,7 @@ impl TableView {
             {
                 input.update(cx, |input, cx| input.set_placeholder("New value", window, cx));
             }
-            self.bulk = Some(Built { cell, _sub: sub, _focus: None, last: None, shown: None });
+            self.bulk = Some(Built { cell, _sub: sub, _focus: None, last: None, shown: None, model: None });
             self.check_bulk(cx);
         }
         self.refresh_bulk_columns(cx);
@@ -526,6 +536,7 @@ impl TableView {
         match outcome {
             CellOutcome::Write { value, .. } => self.bulk_value = value,
             CellOutcome::Status(text) => cx.emit(TableEvent::Status(text.into())),
+            CellOutcome::List(text) => cx.emit(TableEvent::Status(format!("‘{text}’ is not a number").into())),
             CellOutcome::Resync | CellOutcome::Follow(_) => {}
         }
         if let Some(b) = &mut self.bulk {

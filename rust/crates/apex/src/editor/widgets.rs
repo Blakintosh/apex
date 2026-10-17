@@ -162,7 +162,7 @@ pub(crate) fn lines_value(items: &[LineItem], previous: &str, shape: LineShape) 
 impl AssetEditor {
     /// Property `i`'s editor, made now if it hasn't been.
     pub(super) fn ensure_widget(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.widgets.contains_key(&i) {
+        if self.ensure_parts(i, window, cx) || self.widgets.contains_key(&i) {
             return;
         }
         let Some(prop) = self.form.props.get(i) else { return };
@@ -424,6 +424,7 @@ impl AssetEditor {
 
     /// Brings every editor made so far up to date with the states.
     pub(super) fn sync_widgets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.resync_parts();
         let keys: Vec<usize> = self.widgets.keys().copied().collect();
         for i in keys {
             self.sync_widget(i, window, cx);
@@ -618,7 +619,7 @@ impl AssetEditor {
                 return true;
             }
         }
-        self.revert_typing(window, cx)
+        self.discard_part_typing(window, cx) || self.revert_typing(window, cx)
     }
 }
 
@@ -658,6 +659,49 @@ pub(crate) fn suggestions(store: &ap_model::store::AssetStore, ref_type: &str, q
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn def(kind: PropertyKind) -> PropertyDef {
+        PropertyDef::new("k", "K", "S", kind, "")
+    }
+
+    #[test]
+    fn ap_prop_01_the_editor_follows_the_kind_and_the_text_sub_kind() {
+        assert_eq!(kind_of(&def(PropertyKind::Number)), FieldKind::Number);
+        assert_eq!(kind_of(&def(PropertyKind::Toggle)), FieldKind::Toggle);
+        assert_eq!(kind_of(&def(PropertyKind::Choice)), FieldKind::Choice);
+        assert_eq!(kind_of(&def(PropertyKind::AssetRef)), FieldKind::Ref);
+        let mut text = def(PropertyKind::Text);
+        assert_eq!(kind_of(&text), FieldKind::Text);
+        text.text_editor = PropertyTextEditor::Lines;
+        assert_eq!(kind_of(&text), FieldKind::Lines);
+        text.text_editor = PropertyTextEditor::Color;
+        assert_eq!(kind_of(&text), FieldKind::Color);
+        text.text_editor = PropertyTextEditor::FileList;
+        assert_eq!(kind_of(&text), FieldKind::FileList);
+        text.text_editor = PropertyTextEditor::Bone;
+        assert_eq!(kind_of(&text), FieldKind::Bone);
+        text.text_editor = PropertyTextEditor::Lines;
+        text.file_kind = ap_gdf::PropertyFileKind::Path;
+        assert_eq!(kind_of(&text), FieldKind::Lines, "a Lines editor wins over a file kind");
+        text.text_editor = PropertyTextEditor::Plain;
+        assert_eq!(kind_of(&text), FieldKind::File);
+    }
+
+    #[test]
+    fn ap_prop_13_a_stored_value_outside_the_labelled_list_reads_custom_for_an_extension_field() {
+        let mut d = def(PropertyKind::Choice);
+        d.choices = vec!["0".into(), "1".into()];
+        d.choice_labels = Some(vec!["Off".into(), "On".into()]);
+        let st = |v: &str| PropState { value: v.to_owned(), ..Default::default() };
+        let (opts, at) = form::choice_options(&d, &st("1"));
+        assert_eq!((opts[1].1.as_str(), at), ("On", Some(1)), "labels shown, values stored");
+        let (opts, _) = form::choice_options(&d, &st("7"));
+        assert_eq!(opts.last().map(|o| o.1.as_str()), Some("7"), "a deffile field shows the raw value");
+        d.extension = "weapon-tech".into();
+        let (opts, at) = form::choice_options(&d, &st("7"));
+        assert_eq!((opts.last().map(|o| o.1.as_str()), at), (Some("custom: 7"), Some(2)));
+        assert_eq!(opts.last().map(|o| o.0.as_str()), Some("7"), "and stores the value itself");
+    }
 
     #[test]
     fn ap_line_04_a_list_writes_back_in_the_shape_of_its_value() {

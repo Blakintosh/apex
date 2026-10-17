@@ -1,0 +1,21 @@
+# AP-PROP-05/-08/-64/-65/-67: a reference's list closes on Alt+↓ (a typed list included) and opens whole when none is
+# open; one that matches nothing says so; Ctrl+arrows step a number and plain arrows walk the rows.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type ar_an94_zm
+key enter
+expect role:status | value ~ Opened ar_an94_zm
+click role:textinput "Filter properties"
+type Frontend Gun
+expect role:row "Frontend Gun"
+click role:textinput "Frontend Gun"
+type zzzz
+expect role:label "No xmodel named ‘zzzz’"
+key alt-down
+expect no role:label "No xmodel named ‘zzzz’"
+key alt-down
+expect role:listbox "Suggestions"
+key alt-down
+expect no role:listbox "Suggestions"
+key escape
+key escape

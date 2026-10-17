@@ -64,6 +64,75 @@ pub enum Cell {
     Lines(Entity<LineSummary>, Rc<RefCell<String>>),
 }
 
+/// What a cell offers beyond its own text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    /// The files of a folder.
+    Files,
+    /// The bones of the row's model.
+    Bones,
+    /// The surfaces of the row's model file.
+    Surfaces,
+}
+
+/// What `def`'s cell suggests, if anything (AP-PROP-19, -59).
+pub fn offer_of(def: &PropertyDef) -> Option<Offer> {
+    if widgets::kind_of(def) == widgets::FieldKind::Lines {
+        return match lines::shape_of(def) {
+            LineShape::Bone => Some(Offer::Bones),
+            LineShape::SkinOverride => Some(Offer::Surfaces),
+            _ => None,
+        };
+    }
+    match widgets::kind_of(def) {
+        widgets::FieldKind::FileList => Some(Offer::Files),
+        widgets::FieldKind::Bone => Some(Offer::Bones),
+        _ => None,
+    }
+}
+
+/// What a cell on asset `id` is offered, and what the list is made from (to ask again when that moves): as the C#
+/// table does, a bone or surface is read from the model the row's own keys name (a table cell has no inherited
+/// values); a file list needs no row.
+pub fn model_source(def: &PropertyDef, document: &Document, id: ap_model::record::RecordId) -> Option<(Option<SuggestSource>, bool, String)> {
+    use crate::editor::slots;
+    let offer = offer_of(def)?;
+    let Some(root) = document.root.clone() else { return Some((None, false, String::new())) };
+    let store = &document.store;
+    let own = |key: &str| store.value(id, key).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let from = |path: &Option<std::path::PathBuf>| path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+    Some(match offer {
+        Offer::Files => (Some(slots::files_suggest(root, def)), true, String::new()),
+        Offer::Bones => {
+            let path = slots::bone_model_file(store, &own, def, &root);
+            (Some(slots::bones_suggest(path.clone())), true, from(&path))
+        }
+        Offer::Surfaces => {
+            let path = own("filename").and_then(|f| ap_files::field_files::model_file(&f, &root));
+            (Some(slots::surfaces_suggest(path.clone())), true, from(&path))
+        }
+    })
+}
+
+/// A number cell takes a typed comma list as typed (a part of a value in parts fills its siblings from it).
+pub fn allow_list_paste(cell: &Cell, cx: &mut App) {
+    if let Cell::Number(f) = cell {
+        f.update(cx, |f, _| f.set_list_paste(true));
+    }
+}
+
+/// Gives a cell the list it offers (`model_source`).
+pub fn set_model_source(cell: &Cell, source: Option<SuggestSource>, available: bool, cx: &mut App) {
+    match cell {
+        Cell::Suggest(f) => f.update(cx, |f, cx| f.set_source(source, available, cx)),
+        Cell::Lines(summary, _) => {
+            let editor = summary.read(cx).editor().clone();
+            editor.update(cx, |e, cx| e.set_suggest_source(0, source, available, cx));
+        }
+        _ => {}
+    }
+}
+
 /// What the user did in a cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CellOutcome {
@@ -75,6 +144,9 @@ pub enum CellOutcome {
     Follow(String),
     /// A line for the status bar ("‘x’ is not a number").
     Status(String),
+    /// A number cell was given text that isn't a number: a host that fills parts from a comma list takes it; any other
+    /// says "‘x’ is not a number".
+    List(String),
 }
 
 /// A choice's options for `value`: the definition's, with the value added when it isn't one (AP-PROP-49).
@@ -124,7 +196,7 @@ pub fn make<T: 'static>(
                     ScrubEvent::Commit(text) => match number::committed(&current, text) {
                         Ok(Some(next)) => CellOutcome::Write { value: next, continuous: false },
                         Ok(None) => CellOutcome::Resync,
-                        Err(()) => CellOutcome::Status(format!("‘{text}’ is not a number")),
+                        Err(()) => CellOutcome::List(text.to_string()),
                     },
                     ScrubEvent::Cancel => CellOutcome::Resync,
                 };
@@ -234,7 +306,7 @@ pub fn make<T: 'static>(
 }
 
 /// A line list's cell: the summary button and, in its popup, the list (material suggestions, tag and surface pairs).
-/// Bone suggestions for tags need the asset's model, which a cell doesn't have: tags are plain text here.
+/// Tags and surfaces are offered once the host gives the cell the row's model (`set_model_source`).
 fn make_lines<T: 'static>(
     def: &PropertyDef,
     value: &str,
@@ -247,7 +319,11 @@ fn make_lines<T: 'static>(
     let label = SharedString::from(def.label.clone());
     let items = widgets::line_items(value, shape);
     let editor = cx.new(|cx| widgets::new_line_list(label, shape, items, window, cx));
-    let editors = widgets::item_editors(shape, document, None, None);
+    // The tag and surface columns suggest once the cell is given a model to read (`set_model_source`).
+    let suggest = matches!(shape, LineShape::Bone | LineShape::SkinOverride)
+        .then_some(ItemEditor::Suggest { source: None, available: false });
+    let (bones, surfaces) = if shape == LineShape::Bone { (suggest, None) } else { (None, suggest) };
+    let editors = widgets::item_editors(shape, document, bones, surfaces);
     editor.update(cx, |e, cx| e.set_editors(editors, window, cx));
     let summary = cx.new(|cx| LineSummary::new(editor.clone(), shape == LineShape::SkinOverride, window, cx));
     let held = Rc::new(RefCell::new(value.to_owned()));

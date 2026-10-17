@@ -14,9 +14,10 @@ mod inspector;
 mod keys;
 pub(crate) mod number;
 mod picker;
+mod parts;
 mod records;
 mod extensions;
-mod slots;
+pub(crate) mod slots;
 mod render;
 pub(crate) mod values;
 pub(crate) mod widgets;
@@ -134,6 +135,8 @@ pub struct AssetEditor {
     /// The off lines, notices and exports of the asset's extensions, worked out with its states.
     ext_decor: extensions::Decor,
     records: HashMap<usize, records::Records>,
+    /// Each field made of parts: its parts' editors (parts.rs).
+    parts: HashMap<usize, parts::PartsRow>,
     /// Where the user came from when this tab was opened by following a reference (the header says so).
     opened_from: Option<SharedString>,
     // ── Buttons (buttons.rs): the deffile's button groups for the asset, and the click running now ──
@@ -238,6 +241,7 @@ impl AssetEditor {
             ext_schemas: Arc::default(),
             ext_decor: Default::default(),
             records: HashMap::new(),
+            parts: HashMap::new(),
             inspector_view,
             inspector_key: None,
             opened_from: None,
