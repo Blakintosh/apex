@@ -7259,6 +7259,7 @@ version = "0.1.0"
 source = "git+https://github.com/Blakintosh/titanium-kit?rev=15fdb05ec0ca3d41ee754aacc003e01cd576d7d1#15fdb05ec0ca3d41ee754aacc003e01cd576d7d1"
 dependencies = [
  "anyhow",
+ "chase",
  "gpui-kit",
  "image",
  "serde",
