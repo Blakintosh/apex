@@ -10,16 +10,21 @@ key enter
 expect role:tab "vm_an94_t7_ads_base_down" | selected
 expect role:button "+ Add note"
 
-# Opened from closed through Quick Open, alternating nothing: the editor view and the panel are reused.
+# Opened from closed through Quick Open (the click on the Explorer's box gives the keyboard back to the window, which
+# closing the last tab takes away), the editor view and the panel reused. `until` makes a gate whose Enter opened nothing
+# fail instead of measuring an empty window.
 gate xanim_open warmup 5 runs 30 "Open an xanim (Quick Open, Enter)"
   before key ctrl-w
+  before click role:textinput "Search assets"
   before key ctrl-p
   before type vm_an94_t7_ads_base_down
-  before wait 150
-  time key enter
+  before wait 400
+  time key enter until role:tab "vm_an94_t7_ads_base_down"
 end
 
 # A press on the lanes moves the playhead; Home puts it back so every press has somewhere to go.
+wait 500
+expect role:tab "vm_an94_t7_ads_base_down" | selected
 expect #note-lanes
 key home
 gate frame peak warmup 5 runs 30 "Notetrack lanes: a press"

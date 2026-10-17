@@ -21,18 +21,12 @@ gate palette_letter peak warmup 5 runs 30 "Ctrl+Shift+P opens the command palett
   after key escape
 end
 
-# A weapon, opened through Quick Open: cold the first time, the editor's own keystroke cost after it.
+# A weapon, opened through Quick Open: the editor's own keystroke cost with it open. (Closing the tab to time the open again
+# loses the keyboard on this head, so only the keystroke is gated here; the open is in editor.chase.)
 key ctrl-p
 type ar_an94_zm
 key enter
 wait 3000
-gate open_asset warmup 5 runs 30 "Open a weapon (Quick Open, Enter)"
-  before key ctrl-w
-  before key ctrl-p
-  before type ar_an94_zm
-  before wait 200
-  time key enter
-end
 wait 1000
 key ctrl-f
 gate frame peak warmup 5 runs 30 "Weapon open: keystroke in the property filter"

@@ -22,11 +22,11 @@ xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 # The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
 # them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "3ae00f21d2a5e5b3893a6bb104b7bd365626a109" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "3ae00f21d2a5e5b3893a6bb104b7bd365626a109" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "3ae00f21d2a5e5b3893a6bb104b7bd365626a109" }
-viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "3ae00f21d2a5e5b3893a6bb104b7bd365626a109" }
-updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "3ae00f21d2a5e5b3893a6bb104b7bd365626a109" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
+viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
+updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }

@@ -42,15 +42,27 @@ gate frame peak warmup 5 runs 30 "Property field: Enter commits"
   time key enter
 end
 
-# A number field stepped with the arrow keys (typing mode: each commits and steps), and a toggle clicked.
+# A number field stepped with Ctrl+arrow (Escape leaves typing; typing mode's own arrows commit and step instead).
+# The setup is also proof that an arrow steps at all: a gate whose input did nothing would pass at 0 ms.
 key ctrl-f
 type damage
 wait 400
 click role:spinbutton "Damage 1 (MAX)"
 expect role:textinput "Damage 1 (MAX)" | focused
-gate frame peak warmup 5 runs 30 "Number field: arrow steps (typing)"
-  time key up down
+key ctrl-a
+type 100
+key enter
+key escape
+key ctrl-up
+expect role:spinbutton "Damage 1 (MAX)" | value = 101
+gate frame peak warmup 5 runs 30 "Number field: Ctrl+arrow step"
+  time key ctrl-up ctrl-down
 end
+# The row's click flips the switch (proved here, so the gate below is not a click on nothing).
+click role:row "Do Not Damage Owner"
+expect role:checkbox "On"
+click role:row "Do Not Damage Owner"
+expect role:checkbox "Off"
 gate frame peak warmup 5 runs 30 "Toggle (click)"
-  time click role:row "Damage Always Kills Player"
+  time click role:row "Do Not Damage Owner"
 end
