@@ -43,8 +43,9 @@ foreach ($gdt in $gdts) {
 # A real weapon to preview (AP-PREV): $env:APEX_TEST_PREVIEW_GDT names a GDT in source_data (default ar_an94.gdt when the
 # install has it; "none" for no preview). It is copied with every file it names (anim and model exports, image sources)
 # and what the renderer reads besides: the ToolsGfx shader cache, the techsetdefs and shader sources, the asset viewer's
-# lighting (assetviewer.led, ssi.gdt), the default and code images and the image caches made from every image source
-# copied. Model caches aren't copied: Apex converts the exports into its own cache (APEX_TOOLSGFX_CACHE_DIR).
+# lighting (assetviewer.led, ssi.gdt) and the GDTs of its four skybox models, the image converter, the default and code
+# images and the image caches made from every image named. Model caches aren't copied: Apex converts the exports into its
+# own cache (APEX_TOOLSGFX_CACHE_DIR), and converts any image APE hasn't (the AN-94's PNGs have no APE cache).
 function Copy-Rel([string]$rel) {
     $from = Join-Path $bo3 $rel
     if (-not (Test-Path -LiteralPath $from)) { return $false }
@@ -53,31 +54,59 @@ function Copy-Rel([string]$rel) {
     Copy-Item -Recurse -Force -LiteralPath $from $to
     return $true
 }
-$previewGdt = if ($env:APEX_TEST_PREVIEW_GDT) { $env:APEX_TEST_PREVIEW_GDT } else { 'ar_an94.gdt' }
-$previewPath = Join-Path $source $previewGdt
-if ($previewGdt -ne 'none' -and (Test-Path -LiteralPath $previewPath)) {
-    foreach ($rel in 'share\raw\techsetdefs_stable_toolsgfx', 'share\raw\shaders_stable_toolsgfx',
-        'share\assetconvert\ToolsGfx\shaders_modtools\v14\f8', 'share\raw\maps\mp\assetviewer.led', 'source_data\ssi.gdt',
-        'bin\ispc_texcomp64r.dll', 'bin\openexr64r.dll', 'texture_assets\t7_default', 'texture_assets\code\env_brdf_generic.tif',
-        'texture_assets\code\env_brdf_glass.tif', 'texture_assets\code\cone_lut.tif') {
-        Copy-Rel $rel | Out-Null
-    }
-    Copy-Item -Force -LiteralPath $previewPath (Join-Path $install 'source_data')
-    if (Test-Path -LiteralPath "${previewPath}x") { Copy-Item -Force -LiteralPath "${previewPath}x" (Join-Path $install 'source_data') }
-    $text = Get-Content -Raw -LiteralPath $previewPath
+# Copies a GDT (path relative to the install) and the files it names. Image sources are copied unless $noExr and they're
+# .exr (the skies' are hundreds of MB; their APE caches are enough). Every image named goes in $images, a cube's six faces
+# included, so its caches are copied below.
+function Copy-GdtWithFiles([string]$gdtRel, [hashtable]$images, [switch]$noExr) {
+    if (-not (Copy-Rel $gdtRel)) { return }
+    if (Test-Path -LiteralPath (Join-Path $bo3 "${gdtRel}x")) { Copy-Rel "${gdtRel}x" | Out-Null }
+    $text = Get-Content -Raw -LiteralPath (Join-Path $bo3 $gdtRel)
     $named = [regex]::Matches($text, '"([^"]+\.(xmodel_bin|xmodel_export|xanim_bin|xanim_export|tif|tiff|png|tga|exr))"', 'IgnoreCase') |
-        ForEach-Object { $_.Groups[1].Value.Replace('\\', '\').Replace('/', '\').TrimStart('\') } | Sort-Object -Unique
-    # The renderer's built-in images by name (their sources may be missing; their caches are what it reads).
-    $images = @{ 'env_brdf_generic' = $true; 'env_brdf_glass' = $true; 'cone_lut' = $true }
-    foreach ($d in Get-ChildItem -File -Recurse -Path (Join-Path $install 'texture_assets')) { $images[$d.BaseName.ToLowerInvariant()] = $true }
+        ForEach-Object { $_.Groups[1].Value.Replace('\', '\').Replace('/', '\').TrimStart('\') } | Sort-Object -Unique
     foreach ($f in $named) {
+        $isImage = $f -match '\.(tif|tiff|png|tga|exr)$'
+        if ($isImage) {
+            $stem = [IO.Path]::GetFileNameWithoutExtension($f).ToLowerInvariant()
+            $images[$stem] = $true
+            $cube = [regex]::Match($stem, '^(.+)_(ft|bk|lf|rt|up|dn)$')
+            if ($cube.Success) { foreach ($s in 'ft', 'bk', 'lf', 'rt', 'up', 'dn') { $images["$($cube.Groups[1].Value)_$s"] = $true } }
+            if ($noExr -and $f -match '\.exr$') { continue }
+        }
         foreach ($root in '', 'model_export', 'xanim_export', 'texture_assets') {
             $rel = if ($root) { Join-Path $root $f } else { $f }
             if (Test-Path -LiteralPath (Join-Path $bo3 $rel) -PathType Leaf) {
                 Copy-Rel $rel | Out-Null
-                if ($f -match '\.(tif|tiff|png|tga|exr)$') { $images[[IO.Path]::GetFileNameWithoutExtension($f).ToLowerInvariant()] = $true }
                 break
             }
+        }
+    }
+}
+$previewGdt = if ($env:APEX_TEST_PREVIEW_GDT) { $env:APEX_TEST_PREVIEW_GDT } else { 'ar_an94.gdt' }
+$previewPath = Join-Path $source $previewGdt
+if ($previewGdt -ne 'none' -and (Test-Path -LiteralPath $previewPath)) {
+    # ispc_texcomp64r.dll converts images APE hasn't. In an install with MTPlugins it's a proxy whose exports forward to
+    # ispc_texcomp64r_orig.dll: without that beside it, the DLL loads with no exports, no image is converted and every
+    # material draws black.
+    foreach ($rel in 'share\raw\techsetdefs_stable_toolsgfx', 'share\raw\shaders_stable_toolsgfx',
+        'share\assetconvert\ToolsGfx\shaders_modtools\v14\f8', 'share\raw\maps\mp\assetviewer.led', 'source_data\ssi.gdt',
+        'bin\ispc_texcomp64r.dll', 'bin\ispc_texcomp64r_orig.dll', 'bin\openexr64r.dll', 'bin\openexr64r_orig.dll',
+        'texture_assets\t7_default', 'texture_assets\code\env_brdf_generic.tif', 'texture_assets\code\env_brdf_glass.tif',
+        'texture_assets\code\cone_lut.tif') {
+        Copy-Rel $rel | Out-Null
+    }
+    # The renderer's built-in images by name (their sources may be missing; their caches are what it reads).
+    $images = @{ 'env_brdf_generic' = $true; 'env_brdf_glass' = $true; 'cone_lut' = $true }
+    foreach ($d in Get-ChildItem -File -Recurse -Path (Join-Path $install 'texture_assets')) { $images[$d.BaseName.ToLowerInvariant()] = $true }
+    Copy-GdtWithFiles "source_data\$previewGdt" $images
+    # The asset viewer's skies: the skybox models of the default_* SSIs (its four lighting states), found in the GDTs at
+    # the top of model_export (t7_skybox.gdt, t7_techart_props.gdt in a stock install).
+    $ssi = Get-Content -Raw -LiteralPath (Join-Path $source 'ssi.gdt')
+    $skies = [regex]::Matches($ssi, '"default_(morning|day|sunset|night)"\s*\(\s*"ssi\.gdf"\s*\)\s*\{([^}]*)\}', 'IgnoreCase') |
+        ForEach-Object { [regex]::Match($_.Groups[2].Value, '"skyboxmodel"\s+"([^"]+)"').Groups[1].Value } | Where-Object { $_ } | Sort-Object -Unique
+    if ($skies) {
+        $pattern = ($skies | ForEach-Object { '"' + [regex]::Escape($_) + '" \( "xmodel\.gdf" \)' }) -join '|'
+        foreach ($g in Get-ChildItem -File -Path (Join-Path $bo3 'model_export') -Filter '*.gdt') {
+            if (Select-String -LiteralPath $g.FullName -Pattern $pattern -Quiet) { Copy-GdtWithFiles "model_export\$($g.Name)" $images -noExr }
         }
     }
     # Image caches are named after their source file (as APE converted it, often .tiff): <name>.<ext>_<n>_<hash>.lz4,
