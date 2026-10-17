@@ -2,49 +2,33 @@
 //! GDTs indexed and its deffiles interpreted on a background task; the window is up and drawn before any of it lands.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use ap_gdf::AssetSchema;
 use ap_gdt::encoding::GdtEncoding;
 use ap_model::record::RecordId;
-use ap_model::store::{AssetStore, GdtLoad};
 use titanium::prelude::*;
 
 use crate::commands::{self, Command};
 use crate::document::Document;
 use crate::editor::{AssetEditor, EditorEvent};
 use crate::explorer::Explorer;
-use crate::guard::GuardedSpawn as _;
 use crate::tabs::Tabs;
 
+mod loading;
 mod persisted;
 
 /// Where finding and loading the install stands.
 pub enum Install {
     Loading,
     NotFound,
-    Ready { gdts: usize, assets: usize, types: usize, millis: u128 },
-}
-
-/// What the background load hands the UI thread.
-struct Loaded {
-    gdts: Vec<GdtLoad>,
-    schemas: Vec<Arc<AssetSchema>>,
-    // ── Asset editor: each type's deffile for per-asset runs, and the install root file fields resolve under ──
-    runtime: Arc<ap_gdf::GdfRuntime>,
-    root: std::path::PathBuf,
-    shipped: Arc<ap_files::shipped::ShippedAssets>,
-    // ── Stock (stock/): the install's stock library, opened with the install ──
-    stock: ap_stock::StockLibrary,
-    // ── Extensions: the installed schema extensions, read with the deffiles ──
-    extensions: Arc<ap_ext::Registry>,
-    millis: u128,
+    Ready { gdts: usize, assets: usize },
 }
 
 /// The editor tab strip's id, which Show all tabs opens the list of.
 const TAB_STRIP: &str = "editor-tabs";
 
 pub struct Workbench {
+    /// The document the startup load is filling (loading.rs); `document` is set when the load ends.
+    filling: Option<loading::Filling>,
     pub(crate) install: Install,
     pub(crate) document: Option<Entity<Document>>,
     pub(crate) enc: GdtEncoding,
@@ -120,6 +104,7 @@ impl Workbench {
             _editor_events: HashMap::new(),
             focus: cx.focus_handle(),
             _load: None,
+            filling: None,
             ops: Default::default(),
             stock_ui: Default::default(),
             links: Default::default(),
@@ -150,86 +135,11 @@ impl Workbench {
         bench
     }
 
-    /// Finds the install, indexes every GDT it lists and interprets its deffiles, off the UI thread.
-    pub(crate) fn load(&mut self, cx: &mut Context<Self>) {
-        let enc = self.enc;
-        let remembered = crate::persist::settings::snapshot(cx).bo3_root.clone();
-        let stocklib = crate::persist::settings::snapshot(cx).stocklib_path.clone();
-        let task = cx.guarded_spawn(move || -> Option<Loaded> {
-            let started = crate::clock::now();
-            let inputs = ap_files::DetectInputs::from_system();
-            let probe: Arc<dyn ap_files::Probe> = Arc::new(ap_files::FsProbe);
-            let env = ap_files::GameEnvironment::detect(&inputs, remembered.as_deref(), &probe);
-            let root = env.bo3_root()?.to_path_buf();
-            let sources = ap_files::enumerate_gdts(&env);
-            let guard = ap_files::WriteGuard::from_system();
-            let (gdts, _unreadable) = ap_files::sources::load_for_store(&sources, enc, &guard, &|_| {});
-            let deffiles = ap_files::sources::DeffileDir(root.join("deffiles"));
-            let loaded = ap_gdf::load_all(&deffiles, None, &mut |_| {});
-            let schemas: Vec<Arc<AssetSchema>> = loaded.schemas.iter().map(|(_, s)| s.clone()).collect();
-            let runtime = Arc::new(ap_gdf::GdfRuntime::new(None));
-            loaded.register_all(&runtime);
-            let stock = ap_stock::StockLibrary::open(Some(&root), stocklib.as_deref(), None, &ap_stock::StockEnv::from_system());
-            // What the game ships: the stock index answers when there is one, else the asset lists (AP-DATA-41).
-            let shipped = Arc::new(ap_files::shipped::ShippedAssets::new());
-            shipped.use_install(Some(&root), crate::stock::ships_from(&stock));
-            let extensions = Arc::new(crate::document::extensions_dir().map_or_else(ap_ext::Registry::default, |d| ap_ext::Registry::load(&d)));
-            extensions.check_targets(&schemas);
-            Some(Loaded { gdts, schemas, runtime, root, shipped, stock, extensions, millis: u128::from(crate::clock::now().since(started)) })
-        });
-        self._load = Some(cx.spawn(async move |this, cx| {
-            let result = task.await.flatten();
-            this.update(cx, |this, cx| this.guard(cx, |this, cx| this.apply_load(result, cx))).ok();
-        }));
-    }
-
-    fn apply_load(&mut self, loaded: Option<Loaded>, cx: &mut Context<Self>) {
-        let Some(loaded) = loaded else {
-            self.install = Install::NotFound;
-            self.links_ready(cx);
-            self.chrome_loaded(cx);
-            cx.notify();
-            return;
-        };
-        let bodies = Arc::new(ap_files::sources::DiskBodies::default());
-        let mut store = AssetStore::new(bodies.clone(), self.enc);
-        store.add_gdts(loaded.gdts);
-        store.resolve_types();
-        let types = loaded.schemas.len();
-        for schema in loaded.schemas {
-            store.set_schema(schema);
-        }
-        let gdts = store.gdts().count();
-        let assets = store.records().count();
-        self.install = Install::Ready { gdts, assets, types, millis: loaded.millis };
-        let (stock, stock_root) = (loaded.stock, loaded.root.clone());
-        let document = cx.new(|_| {
-            let mut document = Document::new(store);
-            document.runtime = loaded.runtime;
-            document.root = Some(loaded.root);
-            document.shipped = loaded.shipped;
-            document.bodies = Some(bodies);
-            document.extensions = loaded.extensions;
-            document
-        });
-        // Every view follows the document: the tabs' change dots, the Explorer's marks.
-        let explorer = self.explorer.clone();
-        cx.observe(&document, move |_, _, cx| {
-            explorer.update(cx, |_, cx| cx.notify());
-            cx.notify();
-        })
-        .detach(); // detach: lives as long as the document, which lives as long as the window
-        self.explorer.update(cx, |e, cx| e.set_document(document.clone(), cx));
-        self.persist.update(cx, |p, cx| p.attach(document.clone(), cx));
-        self.document = Some(document);
-        // ── Stock (stock/) ──
-        self.attach_stock(stock, stock_root, cx);
-        self.links_ready(cx);
-        self.chrome_loaded(cx);
-        cx.notify();
-    }
-
     pub(crate) fn open_asset(&mut self, id: RecordId, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The deffiles and the rest of the GDTs are still coming in: opening waits for the end of the load.
+        if self.filling.is_some() {
+            return;
+        }
         if let Some(document) = self.document.clone() {
             document.update(cx, |d, _| {
                 // A shipped asset is never a recent (AP-LIB-12).
@@ -663,9 +573,7 @@ impl Workbench {
             Install::Ready { gdts, assets, .. } if self.chrome.sample => {
                 format!("Sample data · {gdts} GDTs · {assets} assets")
             }
-            Install::Ready { gdts, assets, types, millis } => {
-                format!("Loaded {gdts} GDTs · {assets} assets · {types} asset types in {millis} ms")
-            }
+            Install::Ready { gdts, assets, .. } => loading::loaded_line(*gdts, *assets),
         }
     }
 

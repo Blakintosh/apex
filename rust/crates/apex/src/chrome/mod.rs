@@ -548,7 +548,7 @@ impl Workbench {
     /// Opens the generated sample assets in place of an install: no root, so nothing can be saved to disk.
     pub(crate) fn use_sample_data(&mut self, cx: &mut Context<Self>) {
         let store = sample::store(self.enc);
-        self.install = Install::Ready { gdts: store.gdts().count(), assets: store.records().count(), types: sample::schemas().len(), millis: 0 };
+        self.install = Install::Ready { gdts: store.gdts().count(), assets: store.records().count() };
         self.chrome.sample = true;
         let document = cx.new(|_| crate::document::Document::new(store));
         let explorer = self.explorer.clone();

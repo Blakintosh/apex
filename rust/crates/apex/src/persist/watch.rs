@@ -5,7 +5,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use ap_files::sources::{Reindexed, reindex};
+use ap_files::sources::{Reindexed, reindex, reindex_many};
 use ap_files::watcher::GdtWatcher;
 use ap_gdt::encoding::GdtEncoding;
 use ap_model::record::GdtId;
@@ -36,11 +36,26 @@ pub struct WatchState {
 }
 
 fn reread_into(out: &mut Reread, path: &Path, enc: GdtEncoding) {
-    match reindex(path, enc) {
+    sort_into(out, path, reindex(path, enc));
+}
+
+fn sort_into(out: &mut Reread, path: &Path, read: std::io::Result<Reindexed>) {
+    match read {
         Ok(r) => out.changed.push(r),
         Err(e) if e.kind() == ErrorKind::NotFound => out.deleted.push(path.to_path_buf()),
         Err(_) => out.unreadable.push(path.to_path_buf()),
     }
+}
+
+/// One burst's files, read together on all cores (AP-DATA-31) rather than one by one on the watcher's thread, in the
+/// order the burst named them; each GDT's `.gdtx` comes with it ([`with_sidecars`]).
+pub fn reread(paths: &[PathBuf], enc: GdtEncoding) -> Reread {
+    let mut out = Reread::default();
+    for (path, read) in paths.iter().zip(reindex_many(paths, enc)) {
+        sort_into(&mut out, path, read);
+    }
+    with_sidecars(&mut out, enc);
+    out
 }
 
 /// Every GDT read in `out` is read with its `.gdtx` when it has one and the burst didn't bring it: a GDT that
@@ -55,11 +70,11 @@ fn with_sidecars(out: &mut Reread, enc: GdtEncoding) {
         .map(|p| ap_model::sidecar::path_for(&p))
         .filter(|x| !out.changed.iter().any(|r| same_path(&r.path, x)))
         .collect();
-    for x in wanted {
-        match reindex(&x, enc) {
+    for (x, read) in wanted.iter().zip(reindex_many(&wanted, enc)) {
+        match read {
             Ok(r) => out.changed.push(r),
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(_) => out.unreadable.push(x),
+            Err(_) => out.unreadable.push(x.clone()),
         }
     }
 }
@@ -123,11 +138,8 @@ impl Persist {
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Reread>();
         let started = cx.guarded_spawn(move || {
             let watcher = GdtWatcher::new(move |batch| {
-                let mut out = Reread::default();
-                for c in &batch.changed {
-                    reread_into(&mut out, &c.path, enc);
-                }
-                with_sidecars(&mut out, enc);
+                let paths: Vec<PathBuf> = batch.changed.iter().map(|c| c.path.clone()).collect();
+                let mut out = reread(&paths, enc);
                 out.deleted.extend(batch.deleted);
                 tx.unbounded_send(out).ok();
             });
@@ -310,6 +322,55 @@ mod tests {
         let sidecar = store.gdt(id).sidecar().expect("its .gdtx was read");
         assert_eq!(sidecar.blocks().len(), 1);
         assert_eq!(sidecar.blocks()[0].asset(), "fresh");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "the test writes files into its own scratch folder")]
+    fn ap_data_31_a_burst_is_read_together_a_locked_file_is_asked_for_again_and_a_gone_one_is_a_deletion() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let enc = GdtEncoding::for_code_page(1252);
+        let dir = scratch("burst");
+        let mut paths = Vec::new();
+        for i in 0..12 {
+            let p = dir.join(format!("g{i}.gdt"));
+            std::fs::write(&p, NEW_GDT).unwrap();
+            paths.push(p);
+        }
+        // Another program is still writing one: it is held with no read sharing.
+        let locked = &paths[3];
+        let _held = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(locked).unwrap();
+        // One has gone since the event.
+        std::fs::remove_file(&paths[7]).unwrap();
+        let out = reread(&paths, enc);
+        assert_eq!(out.unreadable, vec![locked.clone()], "retried by the caller, never read as empty");
+        assert_eq!(out.deleted, vec![paths[7].clone()]);
+        let read: Vec<&PathBuf> = out.changed.iter().map(|r| &r.path).collect();
+        let want: Vec<&PathBuf> = paths.iter().filter(|p| *p != locked && **p != paths[7]).collect();
+        assert_eq!(read, want, "the rest, in the order the burst named them");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "the test writes files into its own scratch folder")]
+    fn ap_data_31_a_whole_burst_reaches_the_store_in_one_apply() {
+        let enc = GdtEncoding::for_code_page(1252);
+        let dir = scratch("apply");
+        let paths: Vec<PathBuf> = (0..5)
+            .map(|i| {
+                let p = dir.join(format!("n{i}.gdt"));
+                std::fs::write(&p, String::from_utf8_lossy(NEW_GDT).replace("fresh", &format!("fresh{i}"))).unwrap();
+                p
+            })
+            .collect();
+        let out = reread(&paths, enc);
+        let mut store = crate::persist::test_store::store();
+        let (changes, deleted) = to_disk_batch(&store, &dir, &out, &std::collections::HashMap::new());
+        assert_eq!((changes.len(), deleted.len()), (5, 0), "one batch holds every file");
+        let before = store.revision();
+        store.apply_disk_batch(changes, &deleted);
+        assert!((0..5).all(|i| store.find(&format!("fresh{i}")).is_some()), "all five arrived");
+        assert!(store.revision() != before);
         std::fs::remove_dir_all(&dir).ok();
     }
 

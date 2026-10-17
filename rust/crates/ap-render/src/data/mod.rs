@@ -421,6 +421,39 @@ mod tests {
     use ap_render_data::io::lz4_write_file;
     use std::collections::HashMap;
 
+    #[test]
+    fn ap_data_02_install_paths_follow_the_tools_gfx_layout_and_available_needs_the_shader_cache_and_techsetdefs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let paths = InstallPaths::new(root);
+        let tools = root.join("share").join("assetconvert").join("ToolsGfx");
+        assert_eq!(paths.root, root);
+        assert_eq!(paths.shader_cache, tools.join("shaders_modtools").join("v14").join("f8"));
+        assert_eq!(paths.image_cache, tools.join("images").join("v20"));
+        assert_eq!(paths.techsetdefs, root.join("share").join("raw").join("techsetdefs_stable_toolsgfx"));
+        assert_eq!(paths.shader_sources, root.join("share").join("raw").join("shaders_stable_toolsgfx"));
+        assert_eq!(paths.model_export, root.join("model_export"));
+        assert_eq!(paths.xanim_export, root.join("xanim_export"));
+        assert_eq!(paths.texture_assets, root.join("texture_assets"));
+        // Neither folder: not available. One of the two: still not. Both: available, whatever else is missing.
+        assert!(!paths.is_available());
+        std::fs::create_dir_all(&paths.shader_cache).unwrap();
+        assert!(!paths.is_available(), "the shader cache alone is not enough");
+        std::fs::remove_dir_all(&paths.shader_cache).unwrap();
+        std::fs::create_dir_all(&paths.techsetdefs).unwrap();
+        assert!(!paths.is_available(), "the techsetdefs alone are not enough");
+        std::fs::create_dir_all(&paths.shader_cache).unwrap();
+        assert!(paths.is_available());
+        assert!(!paths.image_cache.exists(), "the image cache is not part of the rule");
+        // A file where a folder should be does not count.
+        let files = tempfile::tempdir().unwrap();
+        let odd = InstallPaths::new(files.path());
+        std::fs::create_dir_all(odd.shader_cache.parent().unwrap()).unwrap();
+        std::fs::write(&odd.shader_cache, b"x").unwrap();
+        std::fs::create_dir_all(&odd.techsetdefs).unwrap();
+        assert!(!odd.is_available());
+    }
+
     /// A GDT lookup over a fixed set of entries.
     struct Gdt(HashMap<String, GdtEntry>);
 

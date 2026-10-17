@@ -65,6 +65,14 @@ impl AssetStore {
     /// Adds indexed GDTs in load order (their assets reach name lookups in this order), then resolves every derived
     /// asset's type. Returns the new GDTs' ids.
     pub fn add_gdts(&mut self, loads: Vec<GdtLoad>) -> Vec<GdtId> {
+        let ids = self.add_gdts_unresolved(loads);
+        self.resolve_types();
+        ids
+    }
+
+    /// Adds one drain of a progressive load (AP-DATA-32) without resolving derived types: the caller resolves once
+    /// the wave is in ([`AssetStore::resolve_types`]), as C# did, so a drain costs only its own files.
+    pub fn add_gdts_unresolved(&mut self, loads: Vec<GdtLoad>) -> Vec<GdtId> {
         let total: usize = loads.iter().map(|l| l.assets.len()).sum();
         self.records.reserve(total);
         self.by_name.reserve(total);
@@ -72,7 +80,6 @@ impl AssetStore {
         for load in loads {
             ids.push(self.add_one(load));
         }
-        self.resolve_types();
         self.touch();
         ids
     }

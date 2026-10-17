@@ -160,6 +160,148 @@ pub fn load_for_store(
     (slots.into_iter().flatten().collect(), unreadable)
 }
 
+/// The catalog split into the two load waves (AP-DATA-32): `source_data/...` first, then everything else (the
+/// `xanim_export` and `model_export` sidecars, textures, maps and mods). Catalog order is kept inside each.
+pub fn split_waves(sources: Vec<GdtSource>) -> (Vec<GdtSource>, Vec<GdtSource>) {
+    sources.into_iter().partition(|s| s.relative_name.get(..12).is_some_and(|p| p.eq_ignore_ascii_case("source_data/")))
+}
+
+/// One drain of a wave: files in catalog order, `done` of `total` read so far.
+pub struct WaveBatch {
+    pub loads: Vec<GdtLoad>,
+    pub unreadable: Vec<Unreadable>,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// How often and how much a wave is handed on while it is read (C# `IndexWaveAsync`: 120 ms, 200 files).
+#[derive(Clone, Copy, Debug)]
+pub struct DrainTiming {
+    pub every: std::time::Duration,
+    pub max_files: usize,
+}
+
+impl Default for DrainTiming {
+    fn default() -> Self {
+        DrainTiming { every: std::time::Duration::from_millis(120), max_files: 200 }
+    }
+}
+
+type Ready = std::collections::BTreeMap<usize, (GdtLoad, Option<Unreadable>)>;
+
+/// Reads one wave on all cores while the calling thread hands finished files to `emit` every `timing.every`, at most
+/// `timing.max_files` at a time, then the tail all at once (AP-DATA-32). Files reach `emit` in catalog order, so the
+/// first asset of a name is the same as in a serial load. A file that fails (or panics) while being read becomes an
+/// empty GDT. Does nothing for an empty wave.
+pub fn load_wave(
+    sources: &[GdtSource],
+    enc: GdtEncoding,
+    guard: &WriteGuard,
+    timing: DrainTiming,
+    emit: &mut dyn FnMut(WaveBatch),
+) {
+    let total = sources.len();
+    if total == 0 {
+        return;
+    }
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().max(2)).min(total);
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, GdtLoad, Option<Unreadable>)>();
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            let tx = tx.clone();
+            let next = &next;
+            scope.spawn(move || {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(source) = sources.get(i) else { break };
+                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_one(source, enc, guard)));
+                    let (load, bad) = read.unwrap_or_else(|_| {
+                        let empty = GdtLoad {
+                            name: source.relative_name.clone(),
+                            path: Some(source.full_path.clone()),
+                            ..GdtLoad::default()
+                        };
+                        let bad = Unreadable {
+                            path: source.full_path.clone(),
+                            name: source.relative_name.clone(),
+                            error: "indexing failed".into(),
+                        };
+                        (empty, Some(bad))
+                    });
+                    if tx.send((i, load, bad)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let mut ready = Ready::new();
+        let (mut received, mut handed) = (0usize, 0usize);
+        let mut drain = |ready: &mut Ready, handed: &mut usize, done: usize, limit: usize| {
+            let mut batch = WaveBatch { loads: Vec::new(), unreadable: Vec::new(), done, total };
+            while batch.loads.len() < limit
+                && let Some((load, bad)) = ready.remove(handed)
+            {
+                batch.loads.push(load);
+                batch.unreadable.extend(bad);
+                *handed += 1;
+            }
+            if !batch.loads.is_empty() {
+                emit(batch);
+            }
+        };
+        let mut last = std::time::Instant::now();
+        while received < total {
+            let wait = timing.every.saturating_sub(last.elapsed());
+            match rx.recv_timeout(wait) {
+                Ok((i, load, bad)) => {
+                    ready.insert(i, (load, bad));
+                    received += 1;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if last.elapsed() >= timing.every {
+                drain(&mut ready, &mut handed, received, timing.max_files);
+                last = std::time::Instant::now();
+            }
+        }
+        // The tail: everything still waiting, in one go.
+        drain(&mut ready, &mut handed, total, usize::MAX);
+    });
+}
+
+/// Reads and indexes `paths` in parallel, without locking any (AP-DATA-31). Results are in `paths` order.
+pub fn reindex_many(paths: &[PathBuf], enc: GdtEncoding) -> Vec<std::io::Result<Reindexed>> {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().max(2)).min(paths.len());
+    if threads <= 1 {
+        return paths.iter().map(|p| reindex(p, enc)).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let slots: Mutex<Vec<Option<std::io::Result<Reindexed>>>> = Mutex::new((0..paths.len()).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(path) = paths.get(i) else { break };
+                    let r = reindex(path, enc);
+                    if let Ok(mut s) = slots.lock() {
+                        s[i] = Some(r);
+                    }
+                }
+            });
+        }
+    });
+    let slots = slots.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    slots
+        .into_iter()
+        .zip(paths)
+        .map(|(r, p)| r.unwrap_or_else(|| Err(std::io::Error::other(format!("not read: {}", p.display())))))
+        .collect()
+}
+
 fn load_one(source: &GdtSource, enc: GdtEncoding, guard: &WriteGuard) -> (GdtLoad, Option<Unreadable>) {
     let sidecar_path = ap_model::sidecar::path_for(&source.full_path);
     let recovered = crate::save::recover_removed_sidecar(&sidecar_path, guard);
@@ -237,6 +379,91 @@ mod tests {
         assert_eq!(slice(&bodies, &files[1], 0..99), None, "f1 was dropped and is gone from disk");
         assert_eq!(slice(&bodies, &files[2], 0..99), Some(b"body2".to_vec()), "f2 is still buffered");
         assert_eq!(slice(&bodies, &files[0], 0..99), Some(b"body0".to_vec()));
+    }
+
+    fn catalog(dir: &Path, n: usize) -> Vec<GdtSource> {
+        (0..n)
+            .map(|i| {
+                let full = dir.join(format!("f{i:03}.gdt"));
+                fs::write(&full, format!("{{\r\n\t\"a{i}\" ( \"x.gdf\" )\r\n\t{{\r\n\t}}\r\n}}\r\n")).unwrap();
+                GdtSource { full_path: full, relative_name: format!("source_data/f{i:03}.gdt") }
+            })
+            .collect()
+    }
+
+    fn collect(sources: &[GdtSource], timing: DrainTiming) -> Vec<WaveBatch> {
+        let guard = WriteGuard::from_system();
+        let mut got = Vec::new();
+        load_wave(sources, GdtEncoding::for_code_page(1252), &guard, timing, &mut |b| got.push(b));
+        got
+    }
+
+    #[test]
+    fn ap_data_32_a_wave_is_handed_on_in_catalog_order_at_most_200_at_a_time_then_the_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let sources = catalog(dir.path(), 450);
+        // A long interval: nothing is handed on until the tail, which takes everything left in one go.
+        let tail_only = collect(&sources, DrainTiming { every: std::time::Duration::from_secs(60), max_files: 200 });
+        assert_eq!(tail_only.len(), 1);
+        assert_eq!(tail_only[0].loads.len(), 450);
+        assert_eq!((tail_only[0].done, tail_only[0].total), (450, 450));
+        // A short one: no drain is larger than the cap except the tail, and the files arrive in order.
+        let cap = 7;
+        let batches = collect(&sources, DrainTiming { every: std::time::Duration::from_millis(1), max_files: cap });
+        let names: Vec<&str> = batches.iter().flat_map(|b| b.loads.iter().map(|l| l.name.as_str())).collect();
+        let want: Vec<&str> = sources.iter().map(|s| s.relative_name.as_str()).collect();
+        assert_eq!(names, want, "catalog order, each file once");
+        let (last, drains) = batches.split_last().unwrap();
+        assert!(drains.iter().all(|b| b.loads.len() <= cap), "drains are capped");
+        assert_eq!(last.done, 450);
+        assert!(batches.windows(2).all(|w| w[0].done <= w[1].done), "progress only grows");
+    }
+
+    #[test]
+    fn ap_data_32_a_file_that_cannot_be_read_becomes_an_empty_gdt_and_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sources = catalog(dir.path(), 3);
+        sources[1].full_path = dir.path().join("gone.gdt");
+        let batches = collect(&sources, DrainTiming::default());
+        let loads: Vec<&GdtLoad> = batches.iter().flat_map(|b| b.loads.iter()).collect();
+        assert_eq!(loads.len(), 3);
+        assert!(loads[1].assets.is_empty() && loads[1].stamp.is_none());
+        assert_eq!(loads[0].assets.len(), 1);
+        let bad: Vec<&Unreadable> = batches.iter().flat_map(|b| b.unreadable.iter()).collect();
+        assert_eq!(bad.len(), 1);
+        assert_eq!(bad[0].name, "source_data/f001.gdt");
+        assert!(collect(&[], DrainTiming::default()).is_empty());
+    }
+
+    #[test]
+    fn ap_data_32_source_data_is_the_first_wave_and_the_rest_follow_in_order() {
+        let at = |n: &str| GdtSource { full_path: PathBuf::from(n), relative_name: n.to_owned() };
+        let (first, rest) = split_waves(vec![
+            at("source_data/a.gdt"),
+            at("source_data/z/b.gdt"),
+            at("texture_assets/t.gdt"),
+            at("SOURCE_DATA/c.gdt"),
+            at("model_export/m.gdt"),
+        ]);
+        let names = |v: &[GdtSource]| v.iter().map(|s| s.relative_name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&first), ["source_data/a.gdt", "source_data/z/b.gdt", "SOURCE_DATA/c.gdt"]);
+        assert_eq!(names(&rest), ["texture_assets/t.gdt", "model_export/m.gdt"]);
+    }
+
+    #[test]
+    fn ap_data_31_many_files_are_re_indexed_together_in_the_order_asked_and_a_missing_one_fails_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths: Vec<PathBuf> = catalog(dir.path(), 40).into_iter().map(|s| s.full_path).collect();
+        paths.insert(5, dir.path().join("missing.gdt"));
+        let got = reindex_many(&paths, GdtEncoding::for_code_page(1252));
+        assert_eq!(got.len(), 41);
+        assert_eq!(got[5].as_ref().unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        for (path, r) in paths.iter().zip(&got).filter(|(p, _)| !p.ends_with("missing.gdt")) {
+            let r = r.as_ref().unwrap();
+            assert_eq!(&r.path, path);
+            assert_eq!(r.assets.len(), 1);
+        }
+        assert!(reindex_many(&[], GdtEncoding::for_code_page(1252)).is_empty());
     }
 
     #[test]
