@@ -4,8 +4,10 @@ expect role:textinput "Search assets"
 click role:textinput "Search assets"
 key ctrl-a
 type ar_an94_zm
-key enter
-# Enter opens the asset in a tab; compare works on the open asset, so wait for its tab before Ctrl+D.
+expect role:treeitem "ar_an94_zm"
+# Compare works on the open asset: open it from its row (once the list has settled), then wait for its tab before Ctrl+D.
+wait 800
+click role:treeitem "ar_an94_zm"
 expect role:tab "ar_an94_zm"
 key ctrl-d
 expect #compare-grid

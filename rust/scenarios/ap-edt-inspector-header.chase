@@ -22,6 +22,7 @@ click role:textinput "Search assets"
 type ar_an94
 key enter
 expect role:status | value ~ Opened ar_an94
+scroll 300 role:row "Penetration"
 click #toggle-23
 expect "Changed  1"
 expect no "Your changes"

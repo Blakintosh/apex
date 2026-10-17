@@ -53,11 +53,12 @@ failed_runs=0
 results=()
 
 # Ends any app or stocklib helper this target folder started (a helper can outlive a quit and hold the fixture open,
-# which makes the next run's fresh fixture fail). Only processes whose command line is under this target folder.
+# which makes the next run's fresh fixture fail). Matches by process name and by its path under this target folder,
+# so the shell running this script is never one of them.
 target_win=$(cygpath -w "$target" 2>/dev/null || echo "$target")
 reap() {
-  powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.CommandLine -like '*${target_win}*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" >/dev/null 2>&1
-  sleep 1
+  powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -in 'Apex.exe','stocklib.exe','chase.exe' -and \$_.CommandLine -like '*${target_win}*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" >/dev/null 2>&1
+  sleep 2
 }
 
 # Runs one scenario file (or several) as its own `chase check`, so each starts from a clean app and fixture, and
@@ -65,7 +66,8 @@ reap() {
 run_one() {
   local file=$1
   reap
-  "$chase" check "$file" 2>&1 | tr -d '' | tee "$log"
+  "$chase" check "$file" 2>&1 | tr -d '
+' | tee "$log"
   local status=${PIPESTATUS[0]}
   total=$((total + $(grep -cE '^(PASS|FAIL) ' "$log")))
   if [ "$status" != 0 ]; then failed_runs=$((failed_runs + 1)); fi
@@ -89,7 +91,8 @@ if [ "$smoke" = 1 ]; then
   [ -x "$release_chase" ] || release_chase="$target/release/chase"
   echo "== scenarios/smoke (release)"
   reap
-  cd "$rust/scenarios/smoke" && "$release_chase" check 2>&1 | tr -d '' | tee "$log"
+  cd "$rust/scenarios/smoke" && "$release_chase" check 2>&1 | tr -d '
+' | tee "$log"
   status=${PIPESTATUS[0]}
   cd "$rust" || exit 2
   total=$((total + $(grep -cE '^(PASS|FAIL) ' "$log")))

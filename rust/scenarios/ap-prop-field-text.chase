@@ -14,5 +14,6 @@ expect role:checkbox "Enabled" | not checked
 click role:checkbox "Enabled"
 expect role:checkbox "Enabled" | checked
 
+expect role:label "Enabled"
 hover role:label "Enabled"
 

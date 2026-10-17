@@ -9,7 +9,8 @@ type ar_an94
 key enter
 expect role:status | value ~ Opened ar_an94
 
-# A toggle is a step: the title bar's ↶ undoes it, ↷ redoes it.
+# A toggle is a step: the title bar's ↶ undoes it, ↷ redoes it. Non Stowed Weapon is below the fold: scroll the form.
+scroll 300 role:row "Penetration"
 click #toggle-23
 click #title-undo
 expect role:status | value ~ Undid Non Stowed Weapon
@@ -17,11 +18,11 @@ click #title-redo
 expect role:status | value ~ Redid Non Stowed Weapon
 
 # Typing in a field is thrown away first; the step stays.
-click #input-4294967390
+click role:textinput "Filter properties"
 type typed
-expect #input-4294967390 | value = typed
+expect role:textinput "Filter properties" | value = typed
 key ctrl-z
-expect #input-4294967390 | not value = typed
+expect role:textinput "Filter properties" | not value = typed
 expect role:status | value ~ Redid Non Stowed Weapon
 key ctrl-z
 expect role:status | value ~ Undid Non Stowed Weapon
