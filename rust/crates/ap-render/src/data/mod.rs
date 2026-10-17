@@ -86,12 +86,19 @@ pub struct ResolvedImage {
     pub error: Option<String>,
     /// APE couldn't load it either (no GDT entry, no source to convert): APE then fails the material.
     pub missing: bool,
+    /// The image needed the install's converter and the converter can't run (`error` gives why, as "Apex can't convert
+    /// images: ..."). That message names no image: it is one problem for the install, not one per image.
+    pub converter_blocked: bool,
     pub origin: CacheOrigin,
 }
 
 impl ResolvedImage {
     fn failed(source: Option<PathBuf>, error: String, missing: bool) -> ResolvedImage {
-        ResolvedImage { image: None, source, error: Some(error), missing, origin: CacheOrigin::Ape }
+        ResolvedImage { image: None, source, error: Some(error), missing, converter_blocked: false, origin: CacheOrigin::Ape }
+    }
+
+    fn converter_blocked(source: Option<PathBuf>, reason: &str) -> ResolvedImage {
+        ResolvedImage { converter_blocked: true, ..ResolvedImage::failed(source, format!("Apex can't convert images: {reason}"), false) }
     }
 }
 
@@ -110,7 +117,8 @@ pub struct RenderData {
     pub gdt: LayeredLookup,
     techsets: OnceLock<std::result::Result<TechsetdefLibrary, String>>,
     material_defaults: OnceLock<HashMap<String, String>>,
-    ispc: OnceLock<Option<IspcDll>>,
+    /// The install's converter, or why it can't be used.
+    ispc: OnceLock<Result<IspcDll, String>>,
     loaded: Mutex<LoadedImages>,
 }
 
@@ -179,8 +187,9 @@ impl RenderData {
         })
     }
 
-    fn ispc(&self) -> Option<&IspcDll> {
-        self.ispc.get_or_init(|| IspcDll::load(&self.install.root)).as_ref()
+    /// The install's converter, or why it can't be used (missing, won't load, an export missing).
+    fn ispc(&self) -> Result<&IspcDll, &str> {
+        self.ispc.get_or_init(|| IspcDll::load(&self.install.root).map_err(|e| e.to_string())).as_ref().map_err(String::as_str)
     }
 
     /// A GDT path value (an image's `baseImage`) as an existing file: rooted as given, else under the root,
@@ -217,7 +226,7 @@ impl RenderData {
             && let Some((src, _)) = BuiltinImages::try_resolve(&self.install.texture_assets, name)
         {
             return match BuiltinImages::load(&self.images, name, Some(texture.class), &Lz4Files) {
-                Ok(Some(img)) => ResolvedImage { image: Some(Arc::new(img)), source: Some(src), error: None, missing: false, origin: CacheOrigin::Ape },
+                Ok(Some(img)) => ResolvedImage { image: Some(Arc::new(img)), source: Some(src), error: None, missing: false, converter_blocked: false, origin: CacheOrigin::Ape },
                 _ => ResolvedImage::failed(Some(src), format!("Built-in image '{name}' is not mapped or not cached."), false),
             };
         }
@@ -235,8 +244,10 @@ impl RenderData {
         // Without a source file APE can't convert the image either (cube faces are resolved per face below).
         let missing = source.is_none() && !is_cube;
 
+        // Set when an image had to be converted and the converter can't run: then a miss says so, once per install.
+        let blocked = OnceLock::new();
         if (self.policy.use_ape_cache || self.policy.use_apex_cache || self.policy.convert_missing)
-            && let Some(exact) = self.resolve_exact(&entry, &base_image)
+            && let Some(exact) = self.resolve_exact(&entry, &base_image, &blocked)
         {
             return exact;
         }
@@ -246,23 +257,30 @@ impl RenderData {
         let probe_str = probe.to_string_lossy();
         if is_cube {
             return match self.images.load_cube_from_source(&probe_str, Some(class), &Lz4Files) {
-                Ok(Some(img)) => ResolvedImage { image: Some(Arc::new(img)), source, error: None, missing: false, origin: CacheOrigin::Ape },
-                _ => ResolvedImage::failed(source, format!("Cube image '{name}' ({base_image}) is not in the image cache."), false),
+                Ok(Some(img)) => ResolvedImage { image: Some(Arc::new(img)), source, error: None, missing: false, converter_blocked: false, origin: CacheOrigin::Ape },
+                _ => match blocked.get() {
+                    Some(reason) => ResolvedImage::converter_blocked(source, reason),
+                    None => ResolvedImage::failed(source, format!("Cube image '{name}' ({base_image}) is not in the image cache."), false),
+                },
             };
         }
         match self.images.find(&probe_str, Some(class), None, 0) {
             Some((hit, _)) => match self.load(std::slice::from_ref(&hit.path), &[None]) {
-                Ok(img) => ResolvedImage { image: Some(img), source, error: None, missing: false, origin: CacheOrigin::Ape },
+                Ok(img) => ResolvedImage { image: Some(img), source, error: None, missing: false, converter_blocked: false, origin: CacheOrigin::Ape },
                 Err(e) => ResolvedImage::failed(source, format!("{e:#}"), false),
             },
-            None => ResolvedImage::failed(source, format!("Image '{name}' ({base_image}) is not in the image cache; open it in APE once to convert it."), missing),
+            None => match blocked.get() {
+                Some(reason) => ResolvedImage::converter_blocked(source, reason),
+                None => ResolvedImage::failed(source, format!("Image '{name}' ({base_image}) is not in the image cache; open it in APE once to convert it."), missing),
+            },
         }
     }
 
     /// The image exactly as APE would convert it: per face `<settingsDir>\<src>_<face>_<Sig(src)>` from APE's cache,
     /// else Apex's, else converted now into Apex's. `None` when the settings or a source are unusable, or conversion
-    /// failed (the caller then falls back to a name-only match in APE's cache).
-    fn resolve_exact(&self, entry: &GdtEntry, base_image: &str) -> Option<ResolvedImage> {
+    /// failed (the caller then falls back to a name-only match in APE's cache). When a face needed converting and the
+    /// converter can't run, `blocked` gets its reason.
+    fn resolve_exact(&self, entry: &GdtEntry, base_image: &str, blocked: &OnceLock<String>) -> Option<ResolvedImage> {
         let fields: Vec<(&String, &String)> = entry.fields.iter().collect();
         let settings = ImageConversionSettings::from_gdt(&fields).ok()?;
         let cut = base_image.split(',').next().unwrap_or_default();
@@ -286,7 +304,13 @@ impl RenderData {
             if !self.policy.convert_missing {
                 return None;
             }
-            let ispc = self.ispc()?;
+            let ispc = match self.ispc() {
+                Ok(ispc) => ispc,
+                Err(reason) => {
+                    let _ = blocked.set(reason.to_owned());
+                    return None;
+                }
+            };
             let label = format!("{} ({})", src.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), settings.settings_directory());
             let r = self
                 .apex_cache
@@ -317,7 +341,7 @@ impl RenderData {
             payloads.push(payload);
         }
         let image = self.load(&paths, &payloads).ok()?;
-        Some(ResolvedImage { image: Some(image), source: Some(source), error: None, missing: false, origin })
+        Some(ResolvedImage { image: Some(image), source: Some(source), error: None, missing: false, converter_blocked: false, origin })
     }
 
     /// One image file or six cube faces, shared with earlier callers while that image is alive and its files are
@@ -470,10 +494,12 @@ mod tests {
         let ape = root.join("share\\assetconvert\\ToolsGfx\\images\\v20").join(&rel);
         let apex = data.apex_cache.image_dir().join(&rel);
 
-        // Nothing cached and no converter: the image is not there, and it is not a missing asset.
+        // Nothing cached and no converter (this install has no DLL): the image is not there, it is not a missing asset,
+        // and the reason is the converter's, not the cache's.
         let none = data.resolve_image(&texture("rock_c"));
         assert!(none.image.is_none() && !none.missing);
-        assert!(none.error.as_deref().is_some_and(|e| e.contains("not in the image cache")), "{:?}", none.error);
+        assert!(none.converter_blocked, "{:?}", none.error);
+        assert!(none.error.as_deref().is_some_and(|e| e.starts_with("Apex can't convert images: ") && e.contains("not found")), "{:?}", none.error);
         assert_eq!(none.source.as_deref(), Some(source.as_path()));
 
         // Apex's own cache is used when APE has nothing.
@@ -503,5 +529,37 @@ mod tests {
         assert!(unknown.error.as_deref().is_some_and(|e| e.contains("not found in the GDTs")));
         let empty = data.resolve_image(&texture(""));
         assert!(empty.image.is_none() && !empty.missing);
+    }
+
+    #[test]
+    fn ap_convmsg_fix_a_converter_that_is_not_installed_is_one_message_naming_the_dll() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(&root.join("textures\\rock_c.png"), b"pixels");
+        put(&root.join("textures\\stone_c.png"), b"pixels");
+        let data = open(root, vec![image_asset("rock_c", "textures\\rock_c.png"), image_asset("stone_c", "textures\\stone_c.png")]);
+        let want = format!("Apex can't convert images: {} not found", root.join("bin").join(crate::ispc::DLL_NAME).display());
+        for name in ["rock_c", "stone_c"] {
+            let r = data.resolve_image(&texture(name));
+            assert_eq!(r.error.as_deref(), Some(want.as_str()));
+            assert!(r.converter_blocked && r.image.is_none() && !r.missing, "{name}");
+        }
+    }
+
+    /// A DLL under the converter's name that has none of its exports (an MTPlugins proxy whose `_orig` DLL is gone
+    /// forwards to nothing), so the failed export is the one the message names.
+    #[cfg(windows)]
+    #[test]
+    fn ap_convmsg_fix_a_dll_without_the_export_names_the_export_and_the_dll() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(&root.join("textures\\rock_c.png"), b"pixels");
+        let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+        let dll = put(&root.join("bin\\ispc_texcomp64r.dll"), &std::fs::read(system.join("System32").join("version.dll")).unwrap());
+        let data = open(root, vec![image_asset("rock_c", "textures\\rock_c.png")]);
+        let r = data.resolve_image(&texture("rock_c"));
+        let want = format!("Apex can't convert images: {} has no export CompressBlocksBC1", dll.display());
+        assert_eq!(r.error.as_deref(), Some(want.as_str()));
+        assert!(r.converter_blocked);
     }
 }

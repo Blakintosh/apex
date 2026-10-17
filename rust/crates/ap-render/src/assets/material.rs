@@ -78,7 +78,10 @@ pub fn prepare_pass(data: &RenderData, material: &EvaluatedMaterial, technique: 
     for ((binding, texture), r) in textures.into_iter().zip(resolved) {
         // An empty slot (an unused tintMask) stays unbound, as in APE; only real misses are reported.
         if r.image.is_none() && !texture.image_name.is_empty() {
-            warnings.push(format!("{} = {}: {}", texture.name, texture.image_name, r.error.unwrap_or_default()));
+            let error = r.error.unwrap_or_default();
+            // A converter that can't run is one problem for the install: its message names no image, so the model's
+            // repeats of it are dropped (`prepare_model`).
+            warnings.push(if r.converter_blocked { error } else { format!("{} = {}: {error}", texture.name, texture.image_name) });
         }
         if r.missing {
             missing.push(texture.image_name.clone());

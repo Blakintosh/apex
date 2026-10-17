@@ -35,9 +35,10 @@ pub enum IspcError {
     /// Windows refused to load the DLL (wrong architecture, a dependency missing from the folder).
     #[error("loading {}: {message}", path.display())]
     Load { path: PathBuf, message: String },
-    /// The DLL lacks an export.
-    #[error("{DLL_NAME} has no export {0}")]
-    NoExport(&'static str),
+    /// The DLL lacks an export, or the export doesn't resolve (a MTPlugins proxy whose `_orig` DLL is missing forwards to
+    /// nothing).
+    #[error("{} has no export {export}", path.display())]
+    NoExport { path: PathBuf, export: &'static str },
     /// The image doesn't fit the compressor (size not a multiple of 4, buffers too small, an unsupported pixel size).
     #[error("{0}")]
     BadImage(String),
@@ -104,10 +105,11 @@ fn parallel_safe(format: IspcFormat) -> bool {
 }
 
 /// An export of `module` as `T`, a function pointer type with the C signature the export has.
-fn export<T: Copy>(module: HMODULE, name: &'static str, symbol: PCSTR) -> Result<T, IspcError> {
+fn export<T: Copy>(module: HMODULE, path: &Path, name: &'static str, symbol: PCSTR) -> Result<T, IspcError> {
     debug_assert_eq!(size_of::<T>(), size_of::<usize>());
     // SAFETY: `symbol` is a NUL-terminated literal and the module is loaded.
-    let f = unsafe { GetProcAddress(module, symbol) }.ok_or(IspcError::NoExport(name))?;
+    let f = unsafe { GetProcAddress(module, symbol) }
+        .ok_or_else(|| IspcError::NoExport { path: path.to_path_buf(), export: name })?;
     // SAFETY: `T` is a function pointer type of the same size as `f`, with the export's documented signature.
     Ok(unsafe { std::mem::transmute_copy::<unsafe extern "system" fn() -> isize, T>(&f) })
 }
@@ -131,7 +133,7 @@ impl Ispc {
             )
         }
         .map_err(|e| IspcError::Load { path: path.clone(), message: e.message() })?;
-        match Self::resolve(module) {
+        match Self::resolve(module, &path) {
             Ok(ispc) => Ok(ispc),
             Err(e) => {
                 // SAFETY: nothing from the module escaped.
@@ -143,19 +145,19 @@ impl Ispc {
         }
     }
 
-    fn resolve(module: HMODULE) -> Result<Ispc, IspcError> {
+    fn resolve(module: HMODULE, path: &Path) -> Result<Ispc, IspcError> {
         let profile = |name: &'static str, symbol: PCSTR| -> Result<Settings, IspcError> {
-            let f: Profile = export(module, name, symbol)?;
+            let f: Profile = export(module, path, name, symbol)?;
             let mut s = Settings([0; 256]);
             // SAFETY: the profile function fills a settings struct; `s` has room for the largest.
             unsafe { f(s.0.as_mut_ptr().cast()) };
             Ok(s)
         };
         Ok(Ispc {
-            bc1: export(module, "CompressBlocksBC1", s!("CompressBlocksBC1"))?,
-            bc3: export(module, "CompressBlocksBC3", s!("CompressBlocksBC3"))?,
-            bc6h: export(module, "CompressBlocksBC6H", s!("CompressBlocksBC6H"))?,
-            bc7: export(module, "CompressBlocksBC7", s!("CompressBlocksBC7"))?,
+            bc1: export(module, path, "CompressBlocksBC1", s!("CompressBlocksBC1"))?,
+            bc3: export(module, path, "CompressBlocksBC3", s!("CompressBlocksBC3"))?,
+            bc6h: export(module, path, "CompressBlocksBC6H", s!("CompressBlocksBC6H"))?,
+            bc7: export(module, path, "CompressBlocksBC7", s!("CompressBlocksBC7"))?,
             bc6h_fast: profile("GetProfile_bc6h_fast", s!("GetProfile_bc6h_fast"))?,
             bc7_fast: profile("GetProfile_fast", s!("GetProfile_fast"))?,
             bc7_alpha_fast: profile("GetProfile_alpha_fast", s!("GetProfile_alpha_fast"))?,

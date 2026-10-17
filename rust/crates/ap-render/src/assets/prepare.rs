@@ -246,7 +246,14 @@ pub fn prepare_meshes(data: &RenderData, name: &str, lods: Vec<GpuMesh>, skin_ov
     if options.decal_underlay {
         underlay_decals(data, &mut model);
     }
+    dedupe_warnings(&mut model.warnings);
     Ok(model)
+}
+
+/// Drops repeats of a warning, keeping the first, so a converter that can't run is reported once per model.
+fn dedupe_warnings(warnings: &mut Vec<String>) {
+    let mut seen = HashSet::new();
+    warnings.retain(|w| seen.insert(w.clone()));
 }
 
 /// Each surface drawn only as a decal gets a twin with [`DECAL_UNDERLAY_MATERIAL`] under it.
@@ -364,4 +371,16 @@ fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -
         bail!("failed to load image '{image}'");
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dedupe_warnings;
+
+    #[test]
+    fn ap_convmsg_fix_a_repeated_warning_is_kept_once_in_order() {
+        let mut w: Vec<String> = ["a", "b", "a", "c", "b"].iter().map(|s| s.to_string()).collect();
+        dedupe_warnings(&mut w);
+        assert_eq!(w, ["a", "b", "c"]);
+    }
 }
