@@ -6,7 +6,7 @@ use titanium::actions::{FocusHandle, Focusable as _};
 use titanium::prelude::*;
 
 use super::AssetEditor;
-use super::form::Line;
+use super::form::{self, Line};
 use super::widgets::Widget;
 
 impl AssetEditor {
@@ -48,19 +48,12 @@ impl AssetEditor {
             Line::Vector(parts) => parts.iter().position(|&p| p == current).unwrap_or(0),
             _ => 0,
         };
-        let mut k = from;
+        let mut from = from;
         loop {
-            k = if down { k + 1 } else { k.wrapping_sub(1) };
-            let Some(line) = self.lines.get(k).cloned() else { return false };
-            let target = match line {
-                Line::Prop(p) => Some(p),
-                Line::Vector(parts) => parts.get(component).or(parts.last()).copied(),
-                _ => None,
-            };
-            let Some(p) = target else { continue };
-            if self.form.props[p].ext.is_some_and(|s| s.list) {
-                continue;
-            }
+            // A record table owns the arrows; a disabled row or a toggle can't take the keyboard.
+            let table = |p: usize| self.form.props[p].ext.is_some_and(|s| s.list);
+            let Some((k, p)) = form::walk_target(&self.lines, from, component, down, &table) else { return false };
+            from = k;
             self.list.reveal(k);
             self.ensure_widget(p, window, cx);
             if self.states[p].disabled || self.widget_focus(p, cx).is_none() {

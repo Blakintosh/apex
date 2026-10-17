@@ -71,6 +71,22 @@ pub struct Section {
     pub props: Vec<usize>,
     /// The grid its keys make, when they make one (AP-MTX-01).
     pub grid: Option<KeyGrid>,
+    /// An extension's section: what else the filter finds it by, its extension's id (also as words) and title.
+    pub search: Option<String>,
+    /// The extension's id, tagged on the heading.
+    pub extension: Option<String>,
+    /// Folds to its heading while none of its rows holds a value (`collapsedUnlessSet`, AP-EDT-23).
+    pub collapsible: bool,
+}
+
+impl Section {
+    /// The filter names the section itself: every row of it matches (an extension's title or id; `query` lower case).
+    pub fn title_matches(&self, query: &str) -> bool {
+        !query.is_empty()
+            && self.search.is_some()
+            && (self.name.to_lowercase().contains(query)
+                || self.search.as_deref().is_some_and(|s| s.to_lowercase().contains(query)))
+    }
 }
 
 /// The properties and sections of one asset's form.
@@ -79,6 +95,8 @@ pub struct Form {
     pub props: Vec<FormProp>,
     pub sections: Vec<Section>,
     by_key: HashMap<String, usize>,
+    /// Part and column names of the rows made of parts or columns, which the filter also finds them by.
+    names: HashMap<usize, Vec<String>>,
 }
 
 impl Form {
@@ -120,13 +138,14 @@ impl Form {
             form.push_section(&name, defs, false);
         }
         for (x, ext) in extensions.iter().enumerate() {
+            let search = format!("{} {} {}", ext.id(), ext.id().replace(['-', '_'], " "), ext.manifest.title);
             for section in &ext.sections {
-                let items: Vec<(PropertyDef, bool)> = section
+                let items: Vec<(PropertyDef, bool, Vec<String>)> = section
                     .items()
                     .into_iter()
-                    .map(|item| (item.def().clone(), matches!(item, ap_ext::Item::List(_))))
+                    .map(|item| (item.def().clone(), matches!(item, ap_ext::Item::List(_)), item_names(item)))
                     .collect();
-                form.push_extension_section(&section.title, items, x);
+                form.push_extension_section(&section.title, items, x, ext.id(), &search, section.collapsed_unless_set);
             }
         }
         let mut extras: Vec<(&str, &String)> = own.iter().filter(|(k, _)| schema.find(k).is_none()).collect();
@@ -143,16 +162,39 @@ impl Form {
         form
     }
 
-    fn push_extension_section(&mut self, name: &str, items: Vec<(PropertyDef, bool)>, schema: usize) {
+    fn push_extension_section(
+        &mut self,
+        name: &str,
+        items: Vec<(PropertyDef, bool, Vec<String>)>,
+        schema: usize,
+        id: &str,
+        search: &str,
+        collapsible: bool,
+    ) {
         let section = self.sections.len();
         let mut props = Vec::with_capacity(items.len());
-        for (def, list) in items {
+        for (def, list, names) in items {
             let i = self.props.len();
             self.by_key.entry(fold_key(&def.key).into_owned()).or_insert(i);
             self.props.push(FormProp { def, section, extra: false, ext: Some(ExtSlot { schema, list }) });
+            if !names.is_empty() {
+                self.names.insert(i, names);
+            }
             props.push(i);
         }
-        self.sections.push(Section { name: name.to_owned(), props, grid: None });
+        self.sections.push(Section {
+            name: name.to_owned(),
+            props,
+            grid: None,
+            search: Some(search.to_owned()),
+            extension: Some(id.to_owned()),
+            collapsible,
+        });
+    }
+
+    /// The part or column names the filter also finds row `i` by.
+    pub fn names(&self, i: usize) -> &[String] {
+        self.names.get(&i).map_or(&[], Vec::as_slice)
     }
 
     fn push_section(&mut self, name: &str, defs: Vec<PropertyDef>, extra: bool) {
@@ -165,12 +207,33 @@ impl Form {
             self.props.push(FormProp { def, section, extra, ext: None });
             props.push(i);
         }
-        self.sections.push(Section { name: name.to_owned(), props, grid });
+        self.sections.push(Section {
+            name: name.to_owned(),
+            props,
+            grid,
+            search: None,
+            extension: None,
+            collapsible: false,
+        });
     }
 
     /// The property with `key`, ignoring case.
     pub fn find(&self, key: &str) -> Option<usize> {
         self.by_key.get(fold_key(key).as_ref()).copied()
+    }
+}
+
+/// A row of parts or columns by those names (the filter finds the row by them): a field's parts by label and key, a
+/// table's shown columns by label, and its stored columns that aren't hidden by name.
+fn item_names(item: ap_ext::Item<'_>) -> Vec<String> {
+    match item {
+        ap_ext::Item::Field(f) => f.parts.iter().flatten().flat_map(|p| [p.label.clone(), p.key.clone()]).collect(),
+        ap_ext::Item::List(l) => l
+            .display_columns()
+            .iter()
+            .map(|&c| l.display_def(c).label.clone())
+            .chain(l.columns.iter().filter(|c| !c.hidden).map(|c| c.name.clone()))
+            .collect(),
     }
 }
 
@@ -314,10 +377,11 @@ pub fn choice_options(def: &PropertyDef, state: &PropState) -> (Vec<(String, Str
     (out, Some(last))
 }
 
-/// Whether a property shows in `view` with `query` (lower case) typed in the filter (AP-EDT-18..20). `revealed`
-/// keeps a row brought into the Set view by hand.
+/// Whether property `i` shows in `view` with `query` (lower case) typed in the filter (AP-EDT-18..20). `revealed`
+/// keeps a row brought into the Set view by hand. An extension section the filter names passes all its rows.
 pub fn passes(
-    prop: &FormProp,
+    form: &Form,
+    i: usize,
     st: &PropState,
     own_value: Option<&str>,
     view: View,
@@ -334,20 +398,45 @@ pub fn passes(
         View::Problems => st.problem.is_some(),
         View::Overrides => st.overrides(),
     };
-    in_view && matches(prop, st, query)
+    in_view && matches_row(form, i, st, query_for(form, i, query))
 }
 
-/// The filter matches the label, the key or the raw value, ignoring case; a vector component also by its part name.
+/// The filter text row `i` is held to: none when the filter names its extension section.
+pub fn query_for<'a>(form: &Form, i: usize, query: &'a str) -> &'a str {
+    if form.sections.get(form.props[i].section).is_some_and(|s| s.title_matches(query)) { "" } else { query }
+}
+
+/// The filter matches the label, the key or the raw value, ignoring case; a vector component also by its part name and
+/// a choice by its label.
 pub fn matches(prop: &FormProp, st: &PropState, query: &str) -> bool {
     if query.is_empty() {
         return true;
     }
     let has = |s: &str| s.to_lowercase().contains(query);
-    has(&prop.def.label) || has(&prop.def.key) || has(&st.value) || prop.def.vector_part.as_deref().is_some_and(has)
+    has(&prop.def.label)
+        || has(&prop.def.key)
+        || has(&st.value)
+        || prop.def.vector_part.as_deref().is_some_and(has)
+        || (prop.def.kind == PropertyKind::Choice
+            && prop.def.choice_labels.is_some()
+            && !st.value.is_empty()
+            && has(&prop.def.choice_label(&st.value)))
+}
+
+/// [`matches`] for row `i` of `form`, which also finds a row of parts or columns by their names.
+pub fn matches_row(form: &Form, i: usize, st: &PropState, query: &str) -> bool {
+    matches(&form.props[i], st, query)
+        || (!query.is_empty() && form.names(i).iter().any(|n| n.to_lowercase().contains(query)))
+}
+
+/// An edit in the Set view: the row stays listed while the edit left it holding nothing (a cleared value), and goes at
+/// the next refresh of the view; one that holds a value is listed by holding it (AP-EDT-19).
+pub fn keeps_in_set(view: View, held: bool) -> bool {
+    view == View::Set && !held
 }
 
 /// One line of the form.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Line {
     Section(usize),
     /// A sub-section's title, before its first row (AP-EDT-15).
@@ -373,6 +462,8 @@ pub struct Filter<'a> {
     pub as_list: &'a HashSet<usize>,
     /// Each deffile button group's section and the property it sits above (`None`: at the section's end).
     pub buttons: &'a [(usize, Option<usize>)],
+    /// Extension sections folded to their heading (`collapsedUnlessSet` with nothing set, AP-EDT-23).
+    pub folded: &'a HashSet<usize>,
 }
 
 /// The form's lines for `filter`: each section with a row to show, its heading, sub-section titles and rows, vectors
@@ -385,14 +476,7 @@ pub fn lines(
 ) -> Vec<Line> {
     let shows = |i: usize| {
         filter.sticky.contains(&i)
-            || passes(
-                &form.props[i],
-                &states[i],
-                own(i).as_deref(),
-                filter.view,
-                filter.query,
-                filter.revealed.contains(&i),
-            )
+            || passes(form, i, &states[i], own(i).as_deref(), filter.view, filter.query, filter.revealed.contains(&i))
     };
     let matrix_view = matches!(filter.view, View::All | View::Set) && filter.query.is_empty();
     let mut out = Vec::new();
@@ -452,10 +536,134 @@ pub fn lines(
         }
         if !body.is_empty() {
             out.push(Line::Section(s));
-            out.extend(body);
+            // Folded only in the plain form: a filter or another view shows every row it finds.
+            let folded = filter.folded.contains(&s) && filter.query.is_empty() && filter.view == View::All;
+            if !folded {
+                out.extend(body);
+            }
         }
     }
     out
+}
+
+/// The sections the rail lists, in its order (AP-EDT-23): those the deffile shows something in for the asset now (a
+/// row, or a button group, `button_sections`), extensions' first. One a view or filter empties is still listed.
+pub fn rail_sections(form: &Form, states: &[PropState], button_sections: &[usize]) -> Vec<usize> {
+    let applies = |s: usize| {
+        form.sections[s].props.iter().any(|&i| !states[i].hidden) || button_sections.contains(&s)
+    };
+    let (ext, plain): (Vec<usize>, Vec<usize>) =
+        (0..form.sections.len()).partition(|&s| form.sections[s].extension.is_some());
+    ext.into_iter().chain(plain).filter(|&s| applies(s)).collect()
+}
+
+/// The section whose heading is at or above line `top`, the first in view: the rail marks it current.
+pub fn current_section(lines: &[Line], top: usize) -> Option<usize> {
+    lines.iter().take(top + 1).rev().find_map(|l| if let Line::Section(s) = l { Some(*s) } else { None })
+}
+
+/// How many rows of section `s` hold a value, the asset's own or inherited (a folding section's "N set").
+pub fn set_count(form: &Form, states: &[PropState], own: &dyn Fn(usize) -> Option<String>, s: usize) -> usize {
+    form.sections[s].props.iter().filter(|&&i| !states[i].hidden && states[i].held(own(i).as_deref())).count()
+}
+
+/// A folding section's count on its heading.
+pub fn set_text(n: usize) -> String {
+    if n == 0 { "none set".to_owned() } else { format!("{n} set") }
+}
+
+/// A section with a grid offers the one switch between matrix and list in the plain form (no filter; All or Set).
+pub fn matrix_toggle(has_grid: bool, view: View, query: &str, as_list: bool) -> Option<&'static str> {
+    (has_grid && matches!(view, View::All | View::Set) && query.is_empty())
+        .then_some(if as_list { "Show as matrix" } else { "Show as list" })
+}
+
+/// Above this many separate runs a splice costs more than relisting outright (C# `MaxSpliceRuns`).
+pub const MAX_SPLICE_RUNS: usize = 24;
+
+/// How the list gets from `before` to `after` (AP-EDT-32).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Splice {
+    Same,
+    /// Too many runs (or nothing to keep): the list starts over.
+    Reset,
+    /// `(start, end, count)`: `before[start..end]` is replaced by `count` new lines, last run first, so each run's
+    /// start is still where it was in `before`.
+    Runs(Vec<(usize, usize, usize)>),
+}
+
+/// The runs that differ between two lists of lines, which are subsequences of one form order: the lines kept are a
+/// longest increasing match, so those keep their realized rows and everything between is one run.
+pub fn splice_plan(before: &[Line], after: &[Line]) -> Splice {
+    if before == after {
+        return Splice::Same;
+    }
+    let mut at: HashMap<&Line, Vec<usize>> = HashMap::new();
+    for (j, l) in after.iter().enumerate().rev() {
+        at.entry(l).or_default().push(j);
+    }
+    // Each before line's next unused place in `after`, then the longest increasing run of those places.
+    let places: Vec<Option<usize>> = before
+        .iter()
+        .map(|l| at.get_mut(l).and_then(|v| v.pop()))
+        .collect();
+    let mut tails: Vec<(usize, usize)> = Vec::new(); // (place, before index) of the best chain's ends
+    let mut back: Vec<Option<usize>> = vec![None; before.len()];
+    for (i, p) in places.iter().enumerate() {
+        let Some(p) = *p else { continue };
+        let k = tails.partition_point(|&(q, _)| q < p);
+        back[i] = k.checked_sub(1).map(|k| tails[k].1);
+        if k == tails.len() {
+            tails.push((p, i));
+        } else {
+            tails[k] = (p, i);
+        }
+    }
+    let mut kept: Vec<(usize, usize)> = Vec::new(); // (before, after)
+    let mut cur = tails.last().map(|t| t.1);
+    while let Some(i) = cur {
+        kept.push((i, places[i].unwrap_or_default()));
+        cur = back[i];
+    }
+    kept.reverse();
+    let mut runs = Vec::new();
+    let (mut bi, mut aj) = (0, 0);
+    for (i, j) in kept.into_iter().chain(std::iter::once((before.len(), after.len()))) {
+        if i > bi || j > aj {
+            runs.push((bi, i, j - aj));
+        }
+        bi = i + 1;
+        aj = j + 1;
+    }
+    if runs.len() > MAX_SPLICE_RUNS {
+        return Splice::Reset;
+    }
+    runs.reverse();
+    Splice::Runs(runs)
+}
+
+/// ↓ or ↑ from line `from` to the next row to put the keyboard in: the next property line, or the same component of
+/// the next vector (a vector's boxes are walked with Tab, so the arrow leaves it). `skip` refuses a property (a
+/// record table, a disabled row). Returns the line and the property.
+pub fn walk_target(
+    lines: &[Line],
+    from: usize,
+    component: usize,
+    down: bool,
+    skip: &dyn Fn(usize) -> bool,
+) -> Option<(usize, usize)> {
+    let mut k = from;
+    loop {
+        k = if down { k + 1 } else { k.wrapping_sub(1) };
+        let target = match lines.get(k)? {
+            Line::Prop(p) => Some(*p),
+            Line::Vector(parts) => parts.get(component).or(parts.last()).copied(),
+            _ => None,
+        };
+        if let Some(p) = target.filter(|&p| !skip(p)) {
+            return Some((k, p));
+        }
+    }
 }
 
 /// Where the vector starting at `k` in `section` ends: consecutive number rows naming the same vector (one row when

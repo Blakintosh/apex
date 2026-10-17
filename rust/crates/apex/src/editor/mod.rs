@@ -105,6 +105,13 @@ pub struct AssetEditor {
     /// Each matrix section's selected square.
     matrix_at: HashMap<usize, (usize, usize)>,
     label_column: Option<LabelColumn>,
+    /// How many rows showed when the label column was fitted: the deffile's rules showing or hiding rows fit it again.
+    label_fit_for: usize,
+    /// Extension sections folded to their heading (AP-EDT-23), and what each folding section held when last counted.
+    folded: HashSet<usize>,
+    set_counts: HashMap<usize, usize>,
+    /// The row whose editor held the keyboard when last drawn: a Tab into another row selects it (AP-EDT-24).
+    last_focus: Option<usize>,
     widgets: HashMap<usize, Widget>,
     inspector: bool,
     /// A shipped asset's tab: read-only, with the stock header, banner and Uses list (stock/panel.rs).
@@ -207,6 +214,10 @@ impl AssetEditor {
             selected: None,
             matrix_at: HashMap::new(),
             label_column: None,
+            label_fit_for: 0,
+            folded: HashSet::new(),
+            set_counts: HashMap::new(),
+            last_focus: None,
             widgets: HashMap::new(),
             inspector,
             stock,
@@ -283,6 +294,8 @@ impl AssetEditor {
         self.sticky.clear();
         self.selected = None;
         self.label_column = None;
+        self.folded.clear();
+        self.set_counts.clear();
         self.links = None;
         self.build(cx);
         self.list.reset(self.lines.len());
@@ -386,6 +399,29 @@ impl AssetEditor {
         self.states = states;
         self.own = own;
         let own_of = |i: usize| self.own[i].clone();
+        // The deffile's rules showed or hid rows: the label column fits the labels shown now (AP-EDT-42).
+        let shown = self.states.iter().filter(|s| !s.hidden).count();
+        if shown != self.label_fit_for {
+            self.label_fit_for = shown;
+            self.label_column = None;
+        }
+        // A section that folds while it holds nothing starts folded; one that had nothing and now has something opens
+        // by itself (AP-EDT-23).
+        for s in 0..self.form.sections.len() {
+            if !self.form.sections[s].collapsible {
+                continue;
+            }
+            let now = form::set_count(&self.form, &self.states, &own_of, s);
+            match self.set_counts.insert(s, now) {
+                None if now == 0 => {
+                    self.folded.insert(s);
+                }
+                Some(0) if now > 0 => {
+                    self.folded.remove(&s);
+                }
+                _ => {}
+            }
+        }
         self.counts = form::counts(&self.states, &own_of);
         let problems = self.counts.problems;
         let id = self.id;
@@ -434,6 +470,7 @@ impl AssetEditor {
             sticky: &self.sticky,
             as_list: &self.as_list,
             buttons: &places,
+            folded: &self.folded,
         };
         form::lines(&self.form, &self.states, &own_of, &filter)
     }
@@ -465,6 +502,8 @@ impl AssetEditor {
                 self.sticky.clear();
                 self.selected = None;
                 self.label_column = None;
+                self.folded.clear();
+                self.set_counts.clear();
             }
             self.form = form;
         }
@@ -478,23 +517,51 @@ impl AssetEditor {
         cx.notify();
     }
 
-    /// Tells the list which lines changed, so the rest keep their place and the scroll position holds.
+    /// Tells the list which lines changed, so the rest keep their realized rows and the scroll position holds: only
+    /// the runs that differ are spliced, or the list starts over when there are more than 24 (AP-EDT-32).
     fn splice_lines(&self, before: &[Line]) {
-        let after = &self.lines;
-        let head = before.iter().zip(after).take_while(|(a, b)| a == b).count();
-        let tail = before[head..].iter().rev().zip(after[head..].iter().rev()).take_while(|(a, b)| a == b).count();
-        if head == before.len() && head == after.len() {
-            return;
+        match form::splice_plan(before, &self.lines) {
+            form::Splice::Same => {}
+            form::Splice::Reset => self.list.reset(self.lines.len()),
+            form::Splice::Runs(runs) => {
+                for (start, end, count) in runs {
+                    self.list.splice(start, end, count);
+                }
+            }
         }
-        self.list.splice(head, before.len() - tail, after.len() - head - tail);
     }
 
-    /// The view or filter changed: every line anew, from the top.
+    /// The view or filter changed: the lines that differ are spliced.
     fn relist(&mut self, cx: &mut Context<Self>) {
         self.sticky.clear();
-        self.lines = self.compute_lines();
-        self.list.reset(self.lines.len());
+        self.resplice();
         cx.notify();
+    }
+
+    /// Works the lines out again and splices what differs.
+    fn resplice(&mut self) {
+        let before = std::mem::take(&mut self.lines);
+        self.lines = self.compute_lines();
+        self.splice_lines(&before);
+    }
+
+    /// A folding section's heading toggle: opens or folds it.
+    pub(super) fn toggle_section(&mut self, s: usize, cx: &mut Context<Self>) {
+        if !self.folded.remove(&s) && self.form.sections.get(s).is_some_and(|x| x.collapsible) {
+            self.folded.insert(s);
+        }
+        self.resplice();
+        cx.notify();
+    }
+
+    /// Opens the folded section holding property `i`, if it is folded (picking it in the rail, going to it). True when
+    /// it opened.
+    pub(super) fn open_fold_of(&mut self, i: usize) -> bool {
+        let opened = self.form.props.get(i).is_some_and(|p| self.folded.remove(&p.section));
+        if opened {
+            self.resplice();
+        }
+        opened
     }
 
     pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
@@ -594,12 +661,19 @@ impl AssetEditor {
             return;
         }
         self.sticky.insert(i);
-        if self.view == View::Set {
-            self.revealed.insert(i);
-        }
         self.refresh(window, cx);
+        self.keep_in_set(i);
         self.document.update(cx, |_, cx| cx.notify());
         cx.emit(EditorEvent::Edited);
+    }
+
+    /// A value cleared in the Set view stays listed where the user is working; it goes with the next refresh of the view
+    /// (AP-EDT-19). An edit that leaves the row holding a value needs no keeping.
+    pub(super) fn keep_in_set(&mut self, i: usize) {
+        let held = self.states.get(i).is_some_and(|st| st.held(self.own[i].as_deref()));
+        if form::keeps_in_set(self.view, held) {
+            self.revealed.insert(i);
+        }
     }
 
     /// ↶ on a row: back to what it held when the session began.
@@ -685,6 +759,8 @@ impl AssetEditor {
     /// the row gives way (AP-EDT-25).
     fn reveal(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(i);
+        // A folded section holding the row opens.
+        self.open_fold_of(i);
         self.anim_reveal(i, cx);
         let line = self.line_of(i).or_else(|| {
             if self.states.get(i).is_some_and(|s| s.hidden) {

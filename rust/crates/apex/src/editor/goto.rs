@@ -30,8 +30,8 @@ impl AssetEditor {
             .collect()
     }
 
-    /// Go to property (AP-EDT-25): shows the row, clearing only the view or filter that hides it, and puts the
-    /// keyboard in its editor. A row the deffile hides for the asset's values is not revealed.
+    /// Go to property (AP-EDT-25): shows the row, opening a folded section and clearing only the view or filter that
+    /// hides it, and puts the keyboard in its editor. A row the deffile hides for the asset's values is not revealed.
     pub fn go_to_property(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.form.find(key) else { return };
         if self.states.get(i).is_none_or(|s| s.hidden) {
@@ -42,13 +42,14 @@ impl AssetEditor {
         if self.view == View::Set && !self.states[i].held(own.as_deref()) {
             self.revealed.insert(i);
         }
-        let (prop, state) = (&self.form.props[i], &self.states[i]);
+        let state = &self.states[i];
         let mut relist = false;
-        if !form::passes(prop, state, own.as_deref(), self.view, "", self.revealed.contains(&i)) {
+        if !form::passes(&self.form, i, state, own.as_deref(), self.view, "", self.revealed.contains(&i)) {
             self.view = View::All;
             relist = true;
         }
-        if !form::matches(prop, state, &self.query) {
+        // An extension section the filter names passes all its rows.
+        if !form::matches_row(&self.form, i, state, form::query_for(&self.form, i, &self.query)) {
             self.filter.update(cx, |input, cx| input.set_value("", window, cx));
             self.filter_task = None;
             self.query.clear();

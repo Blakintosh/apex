@@ -99,7 +99,7 @@ fn sample() -> (Form, Values) {
 
 fn shown(form: &Form, states: &[PropState], own: &Values, view: View, query: &str) -> Vec<Line> {
     let empty = HashSet::new();
-    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &[] };
+    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &[], folded: &empty };
     let own = |i: usize| own.get(&form.props[i].def.key).cloned();
     lines(form, states, &own, &filter)
 }
@@ -171,7 +171,7 @@ fn ap_edt_21_an_edited_row_stays_in_a_view_it_no_longer_belongs_to() {
     let secret = form.find("secret").unwrap();
     let empty = HashSet::new();
     let sticky: HashSet<usize> = [secret].into_iter().collect();
-    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty, buttons: &[] };
+    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty, buttons: &[], folded: &empty };
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     assert!(lines(&form, &states, &own_of, &filter).contains(&Line::Prop(secret)));
 }
@@ -303,7 +303,7 @@ fn ap_mtx_04_a_section_shown_as_a_list_lists_its_keys() {
     let states = state(&form, &own, &HashMap::new(), &[]);
     let empty = HashSet::new();
     let as_list: HashSet<usize> = [0].into_iter().collect();
-    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list, buttons: &[] };
+    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list, buttons: &[], folded: &empty };
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     let got = lines(&form, &states, &own_of, &filter);
     assert_eq!(got.len(), 1 + 17);
@@ -331,7 +331,7 @@ fn ap_edt_14_button_groups_sit_above_their_property_or_at_the_sections_end() {
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     // Group 0 sits above "secret" in General; group 1 has no property after it, so it ends Model.
     let places = [(0, Some(secret)), (1, None)];
-    let filter = |view, query| Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &places };
+    let filter = |view, query| Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &places, folded: &empty };
     let got = lines(&form, &states, &own_of, &filter(View::All, ""));
     assert_eq!(&got[..4], [Line::Section(0), Line::Prop(damage), Line::Buttons(0), Line::Prop(secret)]);
     assert_eq!(got.last(), Some(&Line::Buttons(1)));
@@ -339,4 +339,231 @@ fn ap_edt_14_button_groups_sit_above_their_property_or_at_the_sections_end() {
     assert!(!lines(&form, &states, &own_of, &filter(View::Set, "")).iter().any(|l| matches!(l, Line::Buttons(_))));
     let filtered = lines(&form, &states, &own_of, &filter(View::All, "dama"));
     assert_eq!(filtered, [Line::Section(0), Line::Prop(damage), Line::Buttons(0)]);
+}
+
+// ── The rail, the filter, folding, the splice, the keys (AP-EDT-16, -17, -19, -20, -23, -24, -25, -32, -42) ──
+
+/// A section of a grid with `rows` rows of 16 columns: the cap on a section's size decides if it is one.
+fn big_grid(rows: usize) -> Form {
+    let columns: Vec<String> = ('a'..='p').map(|c| format!("Col{c}")).collect();
+    let mut defs = Vec::new();
+    for r in 0..rows {
+        let row = format!("{}{}", char::from(b'A' + (r / 26) as u8), char::from(b'a' + (r % 26) as u8).to_string().repeat(2));
+        for column in &columns {
+            let key = format!("{}{column}", row.to_lowercase());
+            defs.push(PropertyDef::new(&key, &format!("{row} {column}"), "Big", PropertyKind::Number, ""));
+        }
+    }
+    Form::build(Some(&AssetSchema::new("aitype", "aitype.gdf", defs)), &Values::new())
+}
+
+#[test]
+fn ap_edt_17_a_section_over_400_rows_is_never_a_matrix() {
+    assert_eq!(big_grid(25).sections[0].props.len(), 400);
+    assert!(big_grid(25).sections[0].grid.is_some(), "400 rows still make a grid");
+    let over = big_grid(26);
+    assert_eq!(over.sections[0].props.len(), 416);
+    assert!(over.sections[0].grid.is_none(), "416 rows is a list");
+}
+
+#[test]
+fn ap_edt_17_the_matrix_switch_is_there_in_the_plain_form_only() {
+    assert_eq!(matrix_toggle(true, View::All, "", false), Some("Show as list"));
+    assert_eq!(matrix_toggle(true, View::Set, "", true), Some("Show as matrix"));
+    assert_eq!(matrix_toggle(true, View::Changed, "", false), None);
+    assert_eq!(matrix_toggle(true, View::All, "head", false), None);
+    assert_eq!(matrix_toggle(false, View::All, "", false), None);
+}
+
+fn lines_of(parts: &[&[usize]]) -> Vec<Line> {
+    parts.iter().map(|p| if p.len() == 1 { Line::Prop(p[0]) } else { Line::Vector(p.to_vec()) }).collect()
+}
+
+#[test]
+fn ap_edt_16_down_leaves_a_vector_for_the_same_component_of_the_next() {
+    // A heading, prop 0, vector (1 2 3), vector (4 5 6), prop 7.
+    let lines = [vec![Line::Section(0)], lines_of(&[&[0], &[1, 2, 3], &[4, 5, 6], &[7]])].concat();
+    let none = |_: usize| false;
+    // From the vector's Y (component 1): down is the next vector's Y; up is the one before's.
+    assert_eq!(walk_target(&lines, 2, 1, true, &none), Some((3, 5)));
+    assert_eq!(walk_target(&lines, 3, 1, false, &none), Some((2, 2)));
+    // Leaving the last vector for a prop takes the prop; the ends stop.
+    assert_eq!(walk_target(&lines, 3, 2, true, &none), Some((4, 7)));
+    assert_eq!(walk_target(&lines, 4, 0, true, &none), None);
+    assert_eq!(walk_target(&lines, 1, 0, false, &none), None);
+    // A shorter vector gives its last component; a refused row (a record table) is passed over.
+    let short = [Line::Prop(0), Line::Vector(vec![1, 2]), Line::Prop(3)];
+    assert_eq!(walk_target(&short, 0, 2, true, &none), Some((1, 2)));
+    assert_eq!(walk_target(&short, 0, 0, true, &|p| p == 1 || p == 2), Some((2, 3)));
+}
+
+#[test]
+fn ap_edt_19_a_value_cleared_in_set_stays_and_one_that_is_held_does_not_need_to() {
+    assert!(keeps_in_set(View::Set, false), "cleared: stays");
+    assert!(!keeps_in_set(View::Set, true), "still holding a value: listed by holding it");
+    assert!(!keeps_in_set(View::All, false), "only the Set view lists by holding");
+    let (form, own) = sample();
+    let damage = form.find("damage").unwrap();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let listed = |own: Option<&str>, revealed: bool| passes(&form, damage, &states[damage], own, View::Set, "", revealed);
+    assert!(listed(Some("50"), false));
+    // Cleared (the key holds an empty value): gone from Set, unless it was kept.
+    let mut cleared = states[damage].clone();
+    cleared.value = String::new();
+    assert!(!cleared.held(Some("")));
+    assert!(!passes(&form, damage, &cleared, Some(""), View::Set, "", false));
+    assert!(passes(&form, damage, &cleared, Some(""), View::Set, "", true));
+}
+
+#[test]
+fn ap_edt_20_the_filter_finds_a_choice_by_its_label_and_a_row_by_its_part_and_column_names() {
+    let (mut form, own) = sample();
+    let mut states = state(&form, &own, &HashMap::new(), &[]);
+    let damage = form.find("damage").unwrap();
+    let secret = form.find("secret").unwrap();
+    // Parts or columns named "Stiffness" are found through the row that holds them.
+    form.names.insert(secret, vec!["Stiffness".into(), "spring".into()]);
+    assert!(matches_row(&form, secret, &states[secret], "stiff"));
+    assert!(matches_row(&form, secret, &states[secret], "spring"));
+    assert!(!matches_row(&form, damage, &states[damage], "stiff"));
+    // A choice with labels is found by the label of its value.
+    form.props[damage].def.kind = PropertyKind::Choice;
+    form.props[damage].def.choices = vec!["0".into(), "1".into()];
+    form.props[damage].def.choice_labels = Some(vec!["Rifle".into(), "Pistol".into()]);
+    states[damage].value = "1".into();
+    assert!(matches(&form.props[damage], &states[damage], "pistol"));
+    assert!(!matches(&form.props[damage], &states[damage], "rifle"));
+}
+
+#[test]
+fn ap_edt_20_an_extension_section_the_filter_names_passes_all_its_rows() {
+    let (mut form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let (damage, secret) = (form.find("damage").unwrap(), form.find("secret").unwrap());
+    // Section 0 ("General") as an extension's: found by its title, its id, or the id as words.
+    form.sections[0].search = Some("weapon-tech weapon tech Weapon tech".into());
+    form.sections[0].extension = Some("weapon-tech".into());
+    assert!(form.sections[0].title_matches("general"));
+    assert!(form.sections[0].title_matches("weapon tech"));
+    assert!(form.sections[0].title_matches("weapon-tech"));
+    assert!(!form.sections[0].title_matches("kick"));
+    assert!(!form.sections[0].title_matches(""));
+    let none = HashSet::new();
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    let filter = |view| Filter {
+        view,
+        query: "weapon tech",
+        revealed: &none,
+        sticky: &none,
+        as_list: &none,
+        buttons: &[],
+        folded: &none,
+    };
+    let got = lines(&form, &states, &own_of, &filter(View::All));
+    assert_eq!(&got[..3], [Line::Section(0), Line::Prop(damage), Line::Prop(secret)], "every row passes");
+    // The view still applies to a named section; and a plain section is not named by its title.
+    assert_eq!(lines(&form, &states, &own_of, &filter(View::Set)), [Line::Section(0), Line::Prop(damage)]);
+    assert!(form.sections[1].search.is_none() && !form.sections[1].title_matches("model"));
+}
+
+#[test]
+fn ap_edt_23_the_rail_lists_extensions_first_and_counts_a_buttons_only_section() {
+    let (mut form, own) = sample();
+    let mut states = state(&form, &own, &HashMap::new(), &[]);
+    // Sections: 0 General, 1 Model. Make Model an extension's: it leads the rail.
+    form.sections[1].extension = Some("models".into());
+    assert_eq!(rail_sections(&form, &states, &[]), [1, 0]);
+    // A section whose rows the deffile hides is not listed ... unless a button group sits in it.
+    for &i in &form.sections[0].props {
+        states[i].hidden = true;
+    }
+    assert_eq!(rail_sections(&form, &states, &[]), [1]);
+    assert_eq!(rail_sections(&form, &states, &[0]), [1, 0]);
+}
+
+#[test]
+fn ap_edt_23_the_section_in_view_is_the_heading_at_or_above_the_first_row_shown() {
+    let lines = vec![Line::Section(2), Line::Prop(0), Line::Prop(1), Line::Section(5), Line::Prop(2)];
+    assert_eq!(current_section(&lines, 0), Some(2));
+    assert_eq!(current_section(&lines, 2), Some(2));
+    assert_eq!(current_section(&lines, 3), Some(5));
+    assert_eq!(current_section(&lines, 4), Some(5));
+    assert_eq!(current_section(&[], 0), None);
+    assert_eq!(current_section(&[Line::Prop(0)], 0), None);
+}
+
+#[test]
+fn ap_edt_23_a_folded_section_shows_its_heading_only_in_the_plain_form() {
+    let (mut form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    form.sections[1].collapsible = true;
+    let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
+    let none = HashSet::new();
+    let folded: HashSet<usize> = [1].into_iter().collect();
+    let filter = |view, query| Filter {
+        view,
+        query,
+        revealed: &none,
+        sticky: &none,
+        as_list: &none,
+        buttons: &[],
+        folded: &folded,
+    };
+    let plain = lines(&form, &states, &own_of, &filter(View::All, ""));
+    assert!(plain.contains(&Line::Section(1)));
+    assert!(!plain.iter().any(|l| matches!(l, Line::Subgroup(_) | Line::Vector(_))), "no rows under a folded heading");
+    // A filter or another view shows every row it finds.
+    assert!(lines(&form, &states, &own_of, &filter(View::All, "lod")).contains(&Line::Subgroup("LOD 1".into())));
+    assert!(lines(&form, &states, &own_of, &filter(View::Set, "")).contains(&Line::Prop(form.find("lod1").unwrap())));
+    // Its count reads "none set" / "N set".
+    assert_eq!(set_count(&form, &states, &own_of, 1), 1);
+    assert_eq!(set_text(0), "none set");
+    assert_eq!(set_text(3), "3 set");
+}
+
+fn run_of(n: usize) -> Vec<Line> {
+    (0..n).map(Line::Prop).collect()
+}
+
+#[test]
+fn ap_edt_32_a_change_splices_the_runs_that_differ_and_keeps_the_rest() {
+    let before = run_of(10);
+    assert_eq!(splice_plan(&before, &before), Splice::Same);
+    // One row leaves: one run of one line removed.
+    let mut after = before.clone();
+    after.remove(4);
+    assert_eq!(splice_plan(&before, &after), Splice::Runs(vec![(4, 5, 0)]));
+    // Three runs leave; they are applied last first, so each start is where it was before.
+    let after: Vec<Line> = before.iter().filter(|l| !matches!(l, Line::Prop(0 | 5 | 6 | 9))).cloned().collect();
+    assert_eq!(splice_plan(&before, &after), Splice::Runs(vec![(9, 10, 0), (5, 7, 0), (0, 1, 0)]));
+    // Rows come back: the new lines sit between the ones kept.
+    assert_eq!(splice_plan(&after, &before), Splice::Runs(vec![(6, 6, 1), (4, 4, 2), (0, 0, 1)]));
+    // Nothing kept in common: one run replaces the lot.
+    let other = vec![Line::Prop(20), Line::Prop(21)];
+    assert_eq!(splice_plan(&before, &other), Splice::Runs(vec![(0, 10, 2)]));
+}
+
+#[test]
+fn ap_edt_32_more_than_24_runs_start_the_list_over() {
+    let before = run_of(100);
+    // Every other row leaves: 50 separate runs.
+    let alternate: Vec<Line> = before.iter().step_by(2).cloned().collect();
+    assert_eq!(splice_plan(&before, &alternate), Splice::Reset);
+    // 24 separate runs still splice, 25 do not.
+    let drop = |n: usize| -> Vec<Line> {
+        before.iter().enumerate().filter(|(i, _)| !(i % 2 == 1 && *i < n * 2)).map(|(_, l)| l.clone()).collect()
+    };
+    assert!(matches!(splice_plan(&before, &drop(24)), Splice::Runs(r) if r.len() == 24));
+    assert_eq!(splice_plan(&before, &drop(25)), Splice::Reset);
+}
+
+#[test]
+fn ap_edt_42_the_narrow_pane_rule_is_42_percent_and_96_px() {
+    // The kit's row applies it (at most 42 % of the row, at least 96 px), as 0.4.4 does with its scroll padding.
+    assert_eq!(titanium::prelude::LabelColumn::NARROW_SHARE, 0.42);
+    assert_eq!(titanium::prelude::LabelColumn::NARROW_MIN, 96.);
+    let narrow = |fitted: f32, row: f32| fitted.min((row * 0.42).floor().max(96.));
+    assert_eq!(narrow(300., 1000.), 300.);
+    assert_eq!(narrow(300., 500.), 210.);
+    assert_eq!(narrow(180., 200.), 96.);
 }

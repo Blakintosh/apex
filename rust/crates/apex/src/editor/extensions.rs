@@ -14,7 +14,7 @@ use ap_model::validate::Lookup;
 use titanium::prelude::*;
 
 use super::form::{ExtSlot, FormProp, PropState};
-use super::{AssetEditor, EditorEvent, View};
+use super::{AssetEditor, EditorEvent};
 use crate::clock;
 
 /// An asset's extensions as the form reads them once per recompute.
@@ -114,10 +114,8 @@ impl AssetEditor {
             Ok((false, _)) => self.sync_widgets(window, cx),
             Ok((true, note)) => {
                 self.sticky.insert(i);
-                if self.view == View::Set {
-                    self.revealed.insert(i);
-                }
                 self.refresh(window, cx);
+                self.keep_in_set(i);
                 self.document.update(cx, |_, cx| cx.notify());
                 cx.emit(EditorEvent::Edited);
                 if let Some(note) = note {

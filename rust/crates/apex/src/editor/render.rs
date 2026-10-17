@@ -294,23 +294,25 @@ impl AssetEditor {
             }))
     }
 
-    /// The section rail: every section with rows for the asset now, marked where it has changes or problems; a
-    /// section the view or filter empties stays, quieter. Picking one scrolls its heading to the top.
+    /// The section rail (AP-EDT-23): the sections the deffile shows something in for the asset now (a row, or a button
+    /// group), an extension's first; marked where they have changes or problems, the one in view marked current. A
+    /// section the view or filter empties stays, quieter. Picking one scrolls its heading to the top and opens it if
+    /// it is folded. (0.4.4 lists no "All" entry: its "All" is never shown in the rail.)
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::FieldShort).scroll("rail");
         let shown: std::collections::HashSet<usize> =
             self.lines.iter().filter_map(|l| if let Line::Section(s) = l { Some(*s) } else { None }).collect();
-        for (s, section) in self.form.sections.iter().enumerate() {
-            let visible = section.props.iter().any(|&i| !self.states[i].hidden);
-            if !visible {
-                continue;
-            }
+        let buttons: Vec<usize> = self.groups.iter().map(|g| g.section).collect();
+        let current = form::current_section(&self.lines, self.list.first_visible());
+        for s in form::rail_sections(&self.form, &self.states, &buttons) {
+            let section = &self.form.sections[s];
             let changes = section.props.iter().filter(|&&i| self.states[i].was.is_some()).count();
             let problems =
                 section.props.iter().filter(|&&i| self.states[i].problem.is_some() && !self.states[i].hidden).count();
             let this = cx.entity();
             let mut row = ListRow::new(("section", s), section.name.clone())
                 .compact()
+                .selected(current == Some(s))
                 .on_click(move |_, cx| this.update(cx, |e, cx| e.go_to_section(s, cx)));
             row = row.dimmed(!shown.contains(&s));
             if changes > 0 {
@@ -333,10 +335,14 @@ impl AssetEditor {
     }
 
     fn go_to_section(&mut self, s: usize, cx: &mut Context<Self>) {
+        // Picking a folded section is asking to see it.
+        if self.folded.remove(&s) {
+            self.resplice();
+        }
         if let Some(line) = self.lines.iter().position(|l| *l == Line::Section(s)) {
             self.list.scroll_to_top_of(line);
-            cx.notify();
         }
+        cx.notify();
     }
 
     /// Line `i` of the form.
@@ -358,32 +364,53 @@ impl AssetEditor {
 
     fn section_heading(&self, s: usize, cx: &mut Context<Self>) -> AnyElement {
         let section = &self.form.sections[s];
-        let toggle =
-            section.grid.as_ref().filter(|_| matches!(self.view, View::All | View::Set) && self.query.is_empty()).map(
-                |_| {
-                    let as_list = self.as_list.contains(&s);
-                    let this = cx.entity();
-                    Button::new(("matrix-toggle", s), if as_list { "Show as matrix" } else { "Show as list" })
+        let toggle = form::matrix_toggle(section.grid.is_some(), self.view, &self.query, self.as_list.contains(&s)).map(
+            |label| {
+                let this = cx.entity();
+                Button::new(("matrix-toggle", s), label).kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(
+                    move |_, _, cx| {
+                        this.update(cx, |e, cx| {
+                            if !e.as_list.remove(&s) {
+                                e.as_list.insert(s);
+                            }
+                            e.resplice();
+                            cx.notify();
+                        })
+                    },
+                )
+            },
+        );
+        // An extension's section says whose it is; one that folds while empty says how much it holds and opens from its
+        // heading.
+        let tag = section.extension.clone().map(|id| text(Text::Mono, id).fg(Fg::Subtle));
+        let title: AnyElement = if section.collapsible {
+            let folded = self.folded.contains(&s);
+            let own_of = |i: usize| self.own[i].clone();
+            let held = form::set_text(form::set_count(&self.form, &self.states, &own_of, s));
+            let this = cx.entity();
+            hstack()
+                .gap(Space::S2)
+                .align(Align::Center)
+                .child(
+                    Button::new(("fold", s), section.name.clone())
+                        .icon(if folded { Icon::ChevronRight } else { Icon::ChevronDown })
                         .kind(ButtonKind::Ghost)
                         .size(ControlSize::Compact)
-                        .on_click(move |_, _, cx| {
-                            this.update(cx, |e, cx| {
-                                if !e.as_list.remove(&s) {
-                                    e.as_list.insert(s);
-                                }
-                                let before = std::mem::take(&mut e.lines);
-                                e.lines = e.compute_lines();
-                                e.splice_lines(&before);
-                                cx.notify();
-                            })
-                        })
-                },
-            );
+                        .tooltip(if folded { "Open this section" } else { "Fold this section" })
+                        .on_click(move |_, _, cx| this.update(cx, |e, cx| e.toggle_section(s, cx))),
+                )
+                .child(text(Text::Caption, held).fg(Fg::Subtle))
+                .into_any_element()
+        } else {
+            text(Text::BodyStrong, section.name.clone()).into_any_element()
+        };
         hstack()
             .pad_x(Space::S3)
             .pad_y(Space::S2)
+            .gap(Space::S2)
             .align(Align::Center)
-            .child(text(Text::BodyStrong, section.name.clone()))
+            .child(title)
+            .children(tag)
             .child(spacer())
             .children(toggle)
             .into_any_element()
@@ -393,9 +420,16 @@ impl AssetEditor {
         if let Some(c) = self.label_column {
             return c;
         }
-        let labels =
-            self.form.props.iter().zip(&self.states).filter(|(_, s)| !s.hidden).map(|(p, _)| p.def.label.as_str());
-        let column = LabelColumn::measure(labels, window);
+        // The rows the deffile shows and its button groups' titles; a record table has a column of its own.
+        let rows = self
+            .form
+            .props
+            .iter()
+            .zip(&self.states)
+            .filter(|(p, s)| !s.hidden && !p.ext.is_some_and(|x| x.list))
+            .map(|(p, _)| p.def.label.as_str());
+        let titles = self.groups.iter().map(|g| g.group.title.as_str());
+        let column = LabelColumn::measure(rows.chain(titles), window);
         self.label_column = Some(column);
         column
     }
@@ -637,7 +671,10 @@ impl AssetEditor {
                 .props
                 .iter()
                 .zip(&self.states)
-                .filter(|(p, s)| s.hidden && p.def.extension.is_empty() && form::matches(p, s, &self.query))
+                .enumerate()
+                .filter(|(i, (p, s))| {
+                    s.hidden && p.def.extension.is_empty() && form::matches_row(&self.form, *i, s, form::query_for(&self.form, *i, &self.query))
+                })
                 .count()
         };
         FlowList::new("form", "Properties", &self.list, move |i, window, cx| {
@@ -660,6 +697,15 @@ impl Render for AssetEditor {
         let toolbar = self.toolbar(cx);
         let rail = self.rail(cx);
         let form = self.form_element(cx);
+        // The keyboard moved into another row (Tab, a click in its editor): that row is the selected one, and the
+        // Inspector follows (AP-EDT-24).
+        let focused = self.focused_prop(window, cx);
+        if focused != self.last_focus {
+            self.last_focus = focused;
+            if focused.is_some() {
+                self.selected = focused;
+            }
+        }
         // The Inspector redraws only when what it shows moved (the store, the selection, the view).
         let key = (self.document.read(cx).store.revision(), self.selected, self.view);
         if self.inspector_key != Some(key) {
