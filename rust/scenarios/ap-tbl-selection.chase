@@ -1,0 +1,39 @@
+# AP-TBL-04, AP-TBL-33: Open N as table over a Shift-selection opens those rows; then, over the results of a type
+# search (as ap-tbl-table-flows.chase does), the table's bulk Apply sets the status line and a plain cell edit doesn't
+# replace it.
+
+expect role:status | value ~ Loaded
+click role:rowheader "ar_an94"
+click role:rowheader "bulletweapon"
+click role:treeitem "ar_an94_zm"
+key shift-down
+right role:treeitem "dualoptic_ar_an94_zm"
+click role:menuitem "Open 2 as table"
+expect #table-grid
+expect role:checkbox "Select ar_an94_zm"
+expect role:checkbox "Select dualoptic_ar_an94_zm"
+
+# The results of a type search, as a table. Chase builds report each asset open in the status line (the table's first
+# row is opened in the background), so wait for that report before Apply, which then owns the status line.
+click role:textinput "Search assets"
+type type:bulletweapon
+key space
+key ctrl-shift-p
+type results as table
+key enter
+expect #table-grid
+expect role:status | value ~ Opened
+wait 800
+click role:checkbox "Select ar_an94_zm"
+click role:checkbox "Select melee_bowie_zm"
+click role:textinput "New value"
+type STAT
+click role:button "Apply to 2 assets"
+expect role:status | value ~ Display Name set to STAT on 2 assets
+
+# A plain cell edit doesn't replace the status line.
+click role:cell "In-Game Name: melee_bowie"
+type QQ
+key enter
+expect role:cell "In-Game Name: melee_bowieQQ"
+expect role:status | value ~ Display Name set to STAT on 2 assets

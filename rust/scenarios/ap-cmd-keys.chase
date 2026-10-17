@@ -1,0 +1,102 @@
+# AP-CMD-03, -09, -14, -17, -22, -26, -30, -32: the keys of the commands the unit tests can't reach. Ctrl+S saves two
+# GDTs; a bare key in the search box stays text (Delete is the Explorer's, and the box has the focus); Ctrl+E lists the
+# recents without the active asset; F2 renames the active asset, or the Explorer's row; Delete removes an asset with no
+# confirmation and Ctrl+Z restores it; "Open parent" goes to the parent; Ctrl+F focuses the properties filter; Ctrl+T
+# opens the pick as a kept tab.
+
+expect role:status | value ~ Loaded
+
+# AP-CMD-14: Ctrl+S saves every changed GDT: one edit in each of two GDTs (as ap-save-flows.chase edits one).
+click role:textinput "Search assets"
+type ar_an94_zm
+expect role:treeitem "ar_an94_zm"
+click role:treeitem "ar_an94_zm"
+expect role:tab "ar_an94_zm"
+click role:row "In-Game Name"
+key end
+type x
+click role:textinput "Search assets"
+expect role:button "1 unsaved"
+key ctrl-a
+type melee_bowie_zm
+expect role:treeitem "melee_bowie_zm"
+click role:treeitem "melee_bowie_zm"
+expect role:tab "melee_bowie_zm" | selected
+click role:row "In-Game Name"
+key end
+type x
+key ctrl-s
+expect role:status | value = Saved 2 assets in 2 GDTs
+expect role:button "No changes"
+
+# AP-CMD-03: Space, comma, full stop and Delete typed into the focused search box stay text.
+click role:textinput "Search assets"
+key ctrl-a
+type a, b. c
+expect role:textinput "Search assets" | value = a, b. c
+key ctrl-a
+type ar_an94_zm
+key home
+key delete
+expect role:textinput "Search assets" | value = r_an94_zm
+key ctrl-a
+type ar_an94_zm
+wait 400
+expect role:treeitem "ar_an94_zm"
+
+# AP-CMD-09: Ctrl+E lists the recents; the asset open now is left out.
+key ctrl-p
+type ar_an94_zm
+key enter
+expect role:tab "ar_an94_zm"
+key ctrl-p
+type melee_bowie_zm
+key enter
+expect role:tab "melee_bowie_zm" | selected
+key ctrl-e
+expect role:listitem "ar_an94_zm"
+expect no role:listitem "melee_bowie_zm"
+key escape
+expect no role:dialog
+
+# AP-CMD-17: F2 on the Explorer's row renames it; Escape leaves the name alone.
+click role:treeitem "ar_an94_zm"
+key f2
+expect role:dialog "Rename asset"
+key escape
+expect no role:dialog "Rename asset"
+
+# AP-CMD-22: Delete in the Explorer removes the selected asset at once and says so; Ctrl+Z puts it back.
+click role:textinput "Search assets"
+key ctrl-a
+type dualoptic_ar_an94_zm
+wait 400
+click role:treeitem "dualoptic_ar_an94_zm"
+key delete
+expect no role:treeitem "dualoptic_ar_an94_zm"
+expect role:status | value ^= Deleted dualoptic_ar_an94_zm
+click #title-undo
+wait 800
+expect role:treeitem "dualoptic_ar_an94_zm"
+
+# AP-CMD-26: "Open parent" on a derived asset opens its parent (the palette's Enter runs the first row).
+click role:treeitem "dualoptic_ar_an94_zm"
+expect role:tab "dualoptic_ar_an94_zm" | selected
+key ctrl-shift-p
+type open parent
+key enter
+expect role:tab "ar_an94_zm" | selected
+
+# AP-CMD-30: Ctrl+F focuses the open asset's properties filter.
+click role:tab "ar_an94_zm"
+key ctrl-f
+expect role:textinput "Filter properties" | focused
+key escape
+
+# AP-CMD-32: Ctrl+T opens the search as a kept tab.
+key ctrl-t
+expect role:dialog
+type melee_bowie_zm
+key enter
+expect no role:dialog
+expect role:tab "melee_bowie_zm"
