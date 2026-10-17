@@ -182,8 +182,8 @@ pub fn make<T: 'static>(
             let sub = cx.subscribe_in(
                 &swatch,
                 window,
-                move |this: &mut T, _, ColorEvent::Change { rgba, continuous }, window, cx| {
-                    let next = values::color_write(&current.borrow(), *rgba, alpha);
+                move |this: &mut T, swatch, ColorEvent::Change { rgba, continuous }, window, cx| {
+                    let next = values::color_write(&current.borrow(), *rgba, alpha, swatch.read(cx).from_hex());
                     if next != *current.borrow() {
                         on(this, CellOutcome::Write { value: next, continuous: *continuous }, window, cx);
                     }
