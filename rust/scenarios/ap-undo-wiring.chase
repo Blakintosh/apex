@@ -24,5 +24,6 @@ expect role:textinput "Filter properties" | value = typed
 key ctrl-z
 expect role:textinput "Filter properties" | not value = typed
 expect role:status | value ~ Redid Non Stowed Weapon
-key ctrl-z
+# The field has no typing left, so the title bar's ↶ steps the history (Ctrl+Z is the field's while it has focus).
+click #title-undo
 expect role:status | value ~ Undid Non Stowed Weapon
