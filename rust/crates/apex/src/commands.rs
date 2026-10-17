@@ -351,4 +351,100 @@ mod tests {
             }
         }
     }
+
+    /// A key with no chord and no function key: a text field that has focus takes it as typing.
+    fn is_bare(key: &str) -> bool {
+        let function_key = key.len() > 1 && key.starts_with('f') && key[1..].bytes().all(|b| b.is_ascii_digit());
+        !key.contains('-') && !function_key
+    }
+
+    fn bare_keys(scope: Scope) -> Vec<&'static str> {
+        ALL.iter().filter(|i| i.scope == scope).flat_map(|i| i.keys.iter().copied()).filter(|k| is_bare(k)).collect()
+    }
+
+    #[test]
+    fn ap_cmd_03_bare_keys_live_only_where_no_text_field_takes_typing() {
+        // Chase (ap-cmd-keys.chase) types Space, comma and Delete into the Explorer's search box: they stay text.
+        assert!(bare_keys(Scope::Window).is_empty());
+        assert_eq!(bare_keys(Scope::Explorer), vec!["delete"]);
+        assert!(bare_keys(Scope::AnimPreview).contains(&"space"));
+        assert!(bare_keys(Scope::RecoilPreview).contains(&"r"));
+    }
+
+    #[test]
+    fn ap_cmd_09_ctrl_e_opens_the_recents_from_anywhere_in_the_window() {
+        let info = Command::OpenRecent.info();
+        assert_eq!(info.keys, ["ctrl-e"]);
+        assert_eq!(info.scope, Scope::Window);
+        assert_eq!(info.category, "Go");
+    }
+
+    #[test]
+    fn ap_cmd_10_go_to_property_has_no_key_and_is_listed_under_go() {
+        let info = Command::GoToProperty.info();
+        assert!(info.keys.is_empty());
+        assert_eq!(info.category, "Go");
+        assert_eq!(info.name, "Go to property…");
+    }
+
+    #[test]
+    fn ap_cmd_14_17_save_all_and_rename_are_window_keys() {
+        // Ctrl+S saves every changed GDT (Chase: ap-cmd-keys.chase changes two GDTs); F2 renames the active asset, and
+        // in the Explorer the selected row (the Explorer routes it to the selection).
+        assert_eq!(Command::SaveAll.info().keys, ["ctrl-s"]);
+        assert_eq!(Command::SaveAll.info().scope, Scope::Window);
+        assert_eq!(Command::Rename.info().keys, ["f2"]);
+        assert_eq!(Command::Rename.info().scope, Scope::Window);
+    }
+
+    #[test]
+    fn ap_cmd_18_19_20_the_asset_copies_and_derivations_are_keyless_asset_commands() {
+        for command in [Command::Duplicate, Command::DuplicateTo, Command::MoveTo, Command::Derive, Command::Underive] {
+            let info = command.info();
+            assert!(info.keys.is_empty(), "{} has a key", info.name);
+            assert_eq!((info.category, info.scope), ("Asset", Scope::Window), "{}", info.name);
+        }
+        assert!(Command::ChangeWeaponClass.info().keywords.contains("bulletweapon"));
+        assert!(Command::ChangeWeaponClass.info().keys.is_empty());
+    }
+
+    #[test]
+    fn ap_cmd_21_22_copy_cut_paste_and_delete_are_explorer_keys() {
+        assert_eq!(Command::CopyAssets.info().keys, ["ctrl-c"]);
+        assert_eq!(Command::CutAssets.info().keys, ["ctrl-x"]);
+        assert_eq!(Command::PasteAssets.info().keys, ["ctrl-v"]);
+        assert_eq!(Command::Delete.info().keys, ["delete"]);
+        for command in [Command::CopyAssets, Command::CutAssets, Command::PasteAssets, Command::Delete] {
+            assert_eq!(command.info().scope, Scope::Explorer, "{:?}", command);
+        }
+    }
+
+    #[test]
+    fn ap_cmd_25_26_copy_name_and_open_parent_are_keyless_window_commands() {
+        for command in [Command::CopyName, Command::GoToParent] {
+            assert!(command.info().keys.is_empty());
+            assert_eq!(command.info().scope, Scope::Window);
+        }
+        assert_eq!(Command::GoToParent.info().name, "Open parent");
+    }
+
+    #[test]
+    fn ap_cmd_30_32_46_filter_new_tab_and_collapse_all_keys() {
+        assert_eq!(Command::FilterProperties.info().keys, ["ctrl-f"]);
+        assert_eq!(Command::NewTab.info().keys, ["ctrl-t"]);
+        assert_eq!(Command::CollapseAll.info().keys, ["ctrl-left"]);
+        assert_eq!(Command::CollapseAll.info().scope, Scope::Explorer);
+    }
+
+    #[test]
+    fn ap_cmd_41_42_radiant_sync_is_a_toggle_and_the_four_view_commands_exist() {
+        assert!(Command::SyncWithRadiant.info().toggle);
+        assert_eq!(Command::SyncWithRadiant.info().category, "View");
+        for command in [Command::WhatsNew, Command::Components, Command::StockSounds, Command::About] {
+            let info = command.info();
+            assert_eq!((info.category, info.scope), ("View", Scope::Window), "{}", info.name);
+            assert!(!info.toggle);
+        }
+        assert_eq!(Command::About.info().name, "About Apex");
+    }
 }

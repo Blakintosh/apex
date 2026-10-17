@@ -172,3 +172,62 @@ fn ap_tbl_09_the_header_is_38_and_rows_32() {
     assert_eq!(HEADER_HEIGHT, 38.);
     assert_eq!(ROW_HEIGHT, 32.);
 }
+
+#[test]
+fn ap_tbl_04_the_selection_opens_as_its_most_common_type_and_says_what_it_left_out() {
+    let s = store(
+        &[
+            root("a", "bulletweapon", &[]),
+            root("fx1", "fx", &[]),
+            root("b", "bulletweapon", &[]),
+            root("c", "xmodel", &[]),
+        ],
+        &[],
+    );
+    let selection = [id(&s, "a"), id(&s, "fx1"), id(&s, "b")];
+    let p = pick(&s, &selection).unwrap();
+    assert_eq!(p.type_name, "bulletweapon");
+    assert_eq!(p.rows, vec![id(&s, "a"), id(&s, "b")]);
+    assert!(p.other_types);
+    assert_eq!(
+        notice(p.rows.len(), p.total, &p.type_name, p.other_types).unwrap(),
+        "Showing only the bulletweapon assets: a table holds one asset type."
+    );
+    assert!(!pick(&s, &[id(&s, "fx1")]).unwrap().other_types);
+}
+
+#[test]
+fn ap_tbl_13_the_bulk_column_stays_or_falls_back_to_the_first_shown() {
+    assert_eq!(bulk_column_after(&[3, 1], Some(1)), Some(1), "still shown: it stays");
+    assert_eq!(bulk_column_after(&[3, 1], Some(5)), Some(3), "its column went: the first shown");
+    assert_eq!(bulk_column_after(&[], Some(5)), None);
+    assert_eq!(bulk_column_after(&[4], None), Some(4));
+}
+
+#[test]
+fn ap_tbl_13_the_picker_offers_extension_fields_and_the_opening_columns_never_take_them() {
+    let mut defs = weapon_schema().properties.clone();
+    let mut ext = prop("wtKickScale", "Kick scale", ap_gdf::PropertyKind::Number, "");
+    ext.extension = "weapon-tech".into();
+    defs.push(ext);
+    let idx = defs.len() - 1;
+    assert!(picker_rows(&defs, &HashSet::new(), "kick").contains(&idx));
+    let value = |_: usize, _: &PropertyDef| "x".to_owned();
+    assert!(!initial_columns(&defs, 3, &value).contains(&idx));
+}
+
+#[test]
+fn ap_tbl_16_apply_waits_for_rows_a_column_and_a_valid_value() {
+    assert_eq!(apply_blocked(0, true, false), Some("Select rows first"));
+    assert_eq!(apply_blocked(2, false, false), Some("Pick a column first"));
+    assert_eq!(apply_blocked(2, true, true), Some("The value has a problem: see ⚠"));
+    assert_eq!(apply_blocked(1, true, false), None);
+    assert_eq!(apply_label(1), "Apply to 1 asset");
+}
+
+#[test]
+fn ap_tbl_19_an_extension_value_at_its_unowned_default_removes_a_key_the_block_never_held() {
+    assert_eq!(extension_write(false, "1", "1"), None);
+    assert_eq!(extension_write(false, "2", "1"), Some("2".to_owned()));
+    assert_eq!(extension_write(true, "1", "1"), Some("1".to_owned()));
+}

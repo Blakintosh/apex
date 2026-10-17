@@ -197,6 +197,34 @@ pub fn select_all_target(selected: usize, rows: usize) -> bool {
     selected < rows || rows == 0
 }
 
+/// Why Apply can't run now, or `None` (AP-TBL-16).
+pub fn apply_blocked(selected: usize, column_picked: bool, problem: bool) -> Option<&'static str> {
+    if selected == 0 {
+        Some("Select rows first")
+    } else if !column_picked {
+        Some("Pick a column first")
+    } else if problem {
+        Some("The value has a problem: see ⚠")
+    } else {
+        None
+    }
+}
+
+/// The bulk bar's column once the shown columns change (AP-TBL-13): it stays when still shown, else falls back to the
+/// first shown column.
+pub fn bulk_column_after(shown: &[usize], bulk: Option<usize>) -> Option<usize> {
+    match bulk {
+        Some(c) if shown.contains(&c) => Some(c),
+        _ => shown.first().copied(),
+    }
+}
+
+/// What an extension cell writes for `value` (AP-TBL-19): the value, or `None` to remove the key when the block didn't
+/// hold it when the session began and the value is its unowned default.
+pub fn extension_write(held: bool, value: &str, unowned: &str) -> Option<String> {
+    (held || value != unowned).then(|| value.to_owned())
+}
+
 /// The bulk bar with nothing selected (AP-TBL-15).
 pub const BULK_HINT: &str = "Select rows to set one value on all of them.";
 

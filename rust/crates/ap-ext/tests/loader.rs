@@ -382,3 +382,14 @@ fn ap_ext_fix_a_rule_reading_the_added_switch_is_not_noted() {
     assert!(!said.contains("reads rdOn"), "{said}");
     assert!(said.contains("section R's visibleWhen reads rdNope, which isn't one of its fields"));
 }
+
+#[test]
+fn ap_ext_01_a_manifest_of_exactly_a_megabyte_loads_and_one_byte_more_is_left_out() {
+    let base = r#"{ "apexSchema": 1, "id": "big", "version": "1", "targets": ["weapon"], "sections": [] }"#;
+    let padded = |n: usize| format!("{base}{}", " ".repeat(n - base.len()));
+    let (ok, _) = load_named("big", &padded(1 << 20));
+    assert!(ok.is_some(), "a manifest of exactly 1 MB loads");
+    let (none, d) = load_named("big", &padded((1 << 20) + 1));
+    assert!(none.is_none(), "a manifest over 1 MB is refused");
+    assert!(said(&d, "big").contains("over 1 MB"), "{}", said(&d, "big"));
+}

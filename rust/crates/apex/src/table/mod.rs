@@ -423,7 +423,7 @@ impl TableView {
                     let Some((i, item)) = ext.item(&c.def.key) else { return false };
                     let block = &ext.blocks[i];
                     let held = block.baseline.contains_key(&c.def.key);
-                    let write = (held || value != block.unowned(item.def())).then(|| value.to_owned());
+                    let write = model::extension_write(held, value, &block.unowned(item.def()));
                     let extension = ext.schemas[i].id().to_owned();
                     d.store
                         .apply_extension_step(id, &extension, &[(c.def.key.clone(), write)], continuous, Some(batch), now)
@@ -484,11 +484,11 @@ impl TableView {
             }
             _ => return,
         }
-        if self.bulk_column.is_none_or(|c| !self.shown.contains(&c)) {
-            let first = self.shown.first().copied();
-            self.set_bulk_column(first, window, cx);
-        } else {
+        let next = model::bulk_column_after(&self.shown, self.bulk_column);
+        if next == self.bulk_column {
             self.refresh_bulk_columns(cx);
+        } else {
+            self.set_bulk_column(next, window, cx);
         }
         cx.notify();
     }
@@ -548,15 +548,7 @@ impl TableView {
 
     /// Why Apply can't run now, or `None` (AP-TBL-16).
     fn apply_blocked(&self) -> Option<&'static str> {
-        if self.selected.is_empty() {
-            Some("Select rows first")
-        } else if self.bulk_column.is_none() {
-            Some("Pick a column first")
-        } else if self.bulk_problem.is_some() {
-            Some("The value has a problem: see ⚠")
-        } else {
-            None
-        }
+        model::apply_blocked(self.selected.len(), self.bulk_column.is_some(), self.bulk_problem.is_some())
     }
 
     /// Writes the bulk value to every selected row whose value differs, as one undo step across them (AP-TBL-17).
