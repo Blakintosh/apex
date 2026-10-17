@@ -567,3 +567,40 @@ fn ap_edt_42_the_narrow_pane_rule_is_42_percent_and_96_px() {
     assert_eq!(narrow(300., 500.), 210.);
     assert_eq!(narrow(180., 200.), 96.);
 }
+
+#[test]
+fn ap_prop_37_an_extension_row_names_its_extension_and_keys() {
+    let mut d = def("wtKick#", "Kick", PropertyKind::Text);
+    assert_eq!(extension_note(&d), None);
+    d.extension = "weapon-tech".into();
+    assert_eq!(
+        extension_note(&d).as_deref(),
+        Some("From the weapon-tech extension. Saved as wtKick1, wtKick2… in the .gdtx beside the GDT.")
+    );
+    d.key = "wtEnabled".into();
+    assert_eq!(
+        extension_note(&d).as_deref(),
+        Some("From the weapon-tech extension. Saved as wtEnabled in the .gdtx beside the GDT.")
+    );
+}
+
+#[test]
+fn ap_prop_44_the_range_line_has_no_thousands_separators() {
+    let mut d = def("range", "General", PropertyKind::Number);
+    assert_eq!(number_range_hint(&d), None);
+    d.min = 0.;
+    d.max = 12345.5;
+    assert_eq!(number_range_hint(&d).as_deref(), Some("Range 0 – 12345.5"));
+    d.min = -1234567.;
+    assert_eq!(number_range_hint(&d).as_deref(), Some("Range -1234567 – 12345.5"));
+}
+
+#[test]
+fn ap_prop_73_a_vector_tooltip_lists_every_default() {
+    let mut x = def("offsetX", "Model", PropertyKind::Number);
+    x.default = "1.5".into();
+    let y = def("offsetY", "Model", PropertyKind::Number);
+    let mut z = def("offsetZ", "Model", PropertyKind::Number);
+    z.default = "0".into();
+    assert_eq!(vector_default([&x, &y, &z]), "1.5 (empty) 0");
+}

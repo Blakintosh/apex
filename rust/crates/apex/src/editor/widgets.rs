@@ -196,9 +196,7 @@ impl AssetEditor {
             f.set_integer(def.is_integer);
             f
         });
-        if let Some(range) =
-            def.has_range().then(|| format!("Range {} – {}", form::range_bound(def.min), form::range_bound(def.max)))
-        {
+        if let Some(range) = form::number_range_hint(def) {
             field.update(cx, |f, cx| f.set_range(Some(range.into()), cx));
         }
         let (step, integer) = (number::step_of(def), def.is_integer);
@@ -268,11 +266,13 @@ impl AssetEditor {
         let source: RefSource =
             Rc::new(move |q, _, cx| Task::ready(suggestions(&document.read(cx).store, &ref_type, &q)));
         let field = cx.new(|cx| {
-            let mut f = RefField::new(
+            // An empty value shows the default it means as the placeholder (AP-PROP-38).
+            let mut f = RefField::with_placeholder(
                 def.label.clone(),
                 kind_dot(&def.ref_type),
                 def.ref_type.clone(),
                 st.value.clone(),
+                def.default.clone(),
                 source,
                 window,
                 cx,
@@ -378,8 +378,9 @@ impl AssetEditor {
         let sub = cx.subscribe_in(
             &swatch,
             window,
-            move |this: &mut Self, _, ColorEvent::Change { rgba, continuous }, window, cx| {
-                let next = values::color_write(&this.states[i].value, *rgba, alpha);
+            move |this: &mut Self, swatch, ColorEvent::Change { rgba, continuous }, window, cx| {
+                let hex = swatch.read(cx).from_hex();
+                let next = values::color_write(&this.states[i].value, *rgba, alpha, hex);
                 if next != this.states[i].value {
                     this.write(i, Some(next), *continuous, window, cx);
                 }

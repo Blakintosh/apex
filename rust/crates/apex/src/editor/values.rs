@@ -34,6 +34,20 @@ fn component_text(value: f32) -> String {
     if text.is_empty() || text == "-0" { "0".to_owned() } else { text.to_owned() }
 }
 
+/// A byte channel as the hex field writes it: `byte / 255` with six significant digits, no exponent (10 → 0.0392157).
+pub fn channel_text(component: f32) -> String {
+    let byte = (f64::from(component).clamp(0., 1.) * 255.).round();
+    let v = byte / 255.;
+    if v == 0. {
+        return "0".to_owned();
+    }
+    // G6 switches to an exponent below 1e-5; a byte over 255 never gets there (1/255 is 0.0039).
+    #[allow(clippy::cast_possible_truncation)]
+    let decimals = (5 - v.log10().floor() as i32).max(0) as usize;
+    let text = format!("{v:.decimals$}");
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
+}
+
 /// `value` with component `index` replaced by `text`, every other character as written; a value too short for the
 /// index is padded with the components [`color_parts`] would show.
 pub fn with_component(value: &str, index: usize, text: &str) -> String {
@@ -65,12 +79,15 @@ pub fn with_component(value: &str, index: usize, text: &str) -> String {
 
 /// What the picker writes for `rgba` over `value` (AP-PROP-56): only the components that moved by at least 0.5e-6
 /// are rewritten, so the others keep their exact text. `alpha`: the field shows alpha. The same colour gives `value`.
-pub fn color_write(value: &str, rgba: [f32; 4], alpha: bool) -> String {
+/// `hex`: the colour came from the hex field, whose bytes are written as `byte/255` to six significant digits (`G6`,
+/// 10 → 0.0392157, AP-PROP-57).
+pub fn color_write(value: &str, rgba: [f32; 4], alpha: bool, hex: bool) -> String {
     let current = color_rgba(value);
     let mut out = value.to_owned();
     for i in 0..if alpha { 4 } else { 3 } {
         if (f64::from(current[i]) - f64::from(rgba[i]).clamp(0., 1.)).abs() >= 0.5e-6 {
-            out = with_component(&out, i, &component_text(rgba[i]));
+            let text = if hex && i < 3 { channel_text(rgba[i]) } else { component_text(rgba[i]) };
+            out = with_component(&out, i, &text);
         }
     }
     out
@@ -142,13 +159,13 @@ mod tests {
 
     #[test]
     fn ap_prop_56_the_picker_rewrites_only_what_moved() {
-        assert_eq!(color_write("1 0.50 0 1", [1., 0.25, 0., 1.], true), "1 0.25 0 1");
+        assert_eq!(color_write("1 0.50 0 1", [1., 0.25, 0., 1.], true, false), "1 0.25 0 1");
         // The same colour keeps every component as written.
-        assert_eq!(color_write("1  0.50 0", [1., 0.5, 0., 1.], true), "1  0.50 0");
+        assert_eq!(color_write("1  0.50 0", [1., 0.5, 0., 1.], true, false), "1  0.50 0");
         // A short value is padded.
-        assert_eq!(color_write("1", [1., 0., 0.333_333_34, 1.], true), "1 0 0.333333");
-        assert_eq!(color_write("0 0 0", [0., 0., 0., 0.5], true), "0 0 0 0.5");
-        assert_eq!(color_write("0 0 0", [0., 0., 0., 0.5], false), "0 0 0");
+        assert_eq!(color_write("1", [1., 0., 0.333_333_34, 1.], true, false), "1 0 0.333333");
+        assert_eq!(color_write("0 0 0", [0., 0., 0., 0.5], true, false), "0 0 0 0.5");
+        assert_eq!(color_write("0 0 0", [0., 0., 0., 0.5], false, false), "0 0 0");
     }
 
     #[test]
@@ -173,5 +190,16 @@ mod tests {
         assert_eq!(file_value(install, &def, Path::new("D:\\art\\a.tif")).as_deref(), Ok("D:\\\\art\\\\a.tif"));
         def.relative_root.clear();
         assert_eq!(root_name(&def), "the BO3 folder");
+    }
+
+    #[test]
+    fn ap_prop_57_hex_bytes_are_written_with_six_significant_digits() {
+        assert_eq!(channel_text(10. / 255.), "0.0392157");
+        assert_eq!(channel_text(0.), "0");
+        assert_eq!(channel_text(1.), "1");
+        assert_eq!(channel_text(180. / 255.), "0.705882");
+        assert_eq!(color_write("0 0 0 1", [10. / 255., 0.149, 180. / 255., 1.], true, true), "0.0392157 0.14902 0.705882 1");
+        // A picker pick keeps the six-decimal spelling.
+        assert_eq!(color_write("0 0 0", [10. / 255., 0., 0., 1.], false, false), "0.039216 0 0");
     }
 }

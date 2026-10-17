@@ -576,6 +576,9 @@ pub fn set_text(n: usize) -> String {
     if n == 0 { "none set".to_owned() } else { format!("{n} set") }
 }
 
+/// The matrix switch's tooltip (AP-PROP-28).
+pub const MATRIX_TOGGLE_TIP: &str = "The keys of this section are a grid of two names";
+
 /// A section with a grid offers the one switch between matrix and list in the plain form (no filter; All or Set).
 pub fn matrix_toggle(has_grid: bool, view: View, query: &str, as_list: bool) -> Option<&'static str> {
     (has_grid && matches!(view, View::All | View::Set) && query.is_empty())
@@ -780,6 +783,32 @@ pub fn unset_rows(
 /// The Add property list's empty text.
 pub fn unset_empty_text(query: &str) -> &'static str {
     if query.is_empty() { "Every property already has a value." } else { "No property without a value matches." }
+}
+
+/// The number editor's range line, "Range min – max", bounds in plain `0.###` with no thousands separators (AP-PROP-44).
+pub fn number_range_hint(def: &PropertyDef) -> Option<String> {
+    def.has_range().then(|| format!("Range {} – {}", format_range_bound(def.min), format_range_bound(def.max)))
+}
+
+/// The tooltip's last paragraph for an extension's row: whose it is and the keys it is saved under (AP-PROP-37); a
+/// table's `#` becomes numbered keys.
+pub fn extension_note(def: &PropertyDef) -> Option<String> {
+    if def.extension.is_empty() {
+        return None;
+    }
+    let stored = match def.key.strip_suffix('#') {
+        Some(stem) => format!("{stem}1, {stem}2…"),
+        None => def.key.clone(),
+    };
+    Some(format!("From the {} extension. Saved as {stored} in the .gdtx beside the GDT.", def.extension))
+}
+
+/// A vector's default line: every part's default, `(empty)` for one with none, space-separated (AP-PROP-73).
+pub fn vector_default<'a>(defs: impl IntoIterator<Item = &'a PropertyDef>) -> String {
+    defs.into_iter()
+        .map(|d| if d.default.is_empty() { "(empty)" } else { d.default.as_str() })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A range bound as the Inspector shows it: `#,0.###` at 1,000 and above, else `0.###` (AP-EDT-26).

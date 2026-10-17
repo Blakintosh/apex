@@ -394,7 +394,11 @@ impl AssetEditor {
         let toggle = form::matrix_toggle(section.grid.is_some(), self.view, &self.query, self.as_list.contains(&s)).map(
             |label| {
                 let this = cx.entity();
-                Button::new(("matrix-toggle", s), label).kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(
+                Button::new(("matrix-toggle", s), label)
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Compact)
+                    .tooltip(form::MATRIX_TOGGLE_TIP)
+                    .on_click(
                     move |_, _, cx| {
                         this.update(cx, |e, cx| {
                             if !e.as_list.remove(&s) {
@@ -502,6 +506,7 @@ impl AssetEditor {
         let this = cx.entity();
         let mut row = PropertyRow::new(("prop", p), def.label.clone(), column)
             .tip(def.key.clone(), def.description.clone(), def.default.clone())
+            .tip_note(form::extension_note(def).unwrap_or_default())
             .problem(st.problem.clone())
             .inherited(st.inherited() && !st.own)
             .selected(self.selected == Some(p))
@@ -534,7 +539,7 @@ impl AssetEditor {
             Some(Widget::Number(f)) => row.editor(f),
             Some(Widget::Choice(f, _)) => row.editor(f),
             Some(Widget::Ref(f)) => row.editor(f),
-            Some(Widget::Color(f)) => row.editor(f).no_strike(),
+            Some(Widget::Color(f)) => row.editor(f),
             Some(Widget::Lines(f, _)) => row.editor(f).no_strike().tall(),
             Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono().locked(self.stock.is_some())),
             Some(Widget::File(f)) => row.editor(f).no_strike(),
@@ -611,7 +616,11 @@ impl AssetEditor {
         let keys: Vec<&str> = parts.iter().map(|&p| self.form.props[p].def.key.as_str()).collect();
         let this = cx.entity();
         let mut row = PropertyRow::new(("vector", first), title, column)
-            .tip(keys.join(", "), def.description.clone(), def.default.clone())
+            .tip(
+                keys.join(", "),
+                def.description.clone(),
+                form::vector_default(parts.iter().map(|&p| &self.form.props[p].def)),
+            )
             .problem((!problems.is_empty()).then(|| problems.join("\n")))
             .inherited(parts.iter().all(|&p| self.states[p].inherited() && !self.states[p].own))
             .selected(self.selected.is_some_and(|s| parts.contains(&s)))

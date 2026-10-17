@@ -110,7 +110,7 @@ pub fn make<T: 'static>(
                 f
             });
             if def.has_range() {
-                let range = format!("Range {} – {}", form::range_bound(def.min), form::range_bound(def.max));
+                let range = form::number_range_hint(def).unwrap_or_default();
                 field.update(cx, |f, cx| f.set_range(Some(range.into()), cx));
             }
             let (step, integer) = (number::step_of(def), def.is_integer);
