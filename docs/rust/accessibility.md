@@ -148,7 +148,7 @@ bulk of the use.
 
 Run it: `cargo xtask a11y` (needs `APEX_TEST_BO3`; `--dump [--out FILE]` prints the UIA tree, `--act invoke|toggle|select|
 setvalue --target NAME` drives one element). It launches Apex only through `chase launch app --fresh` on the scratch
-fixture, runs `scenarios/a11y-open.chase`, attaches `xtask/a11y/uia.ps1` to that pid by window handle, and quits through
+fixture, runs `scenarios/extended/a11y-open.chase`, attaches `xtask/a11y/uia.ps1` to that pid by window handle, and quits through
 `chase quit`. The check fails (exit 1) when a window has no name, an enabled button has no pattern, a check box is named
 by its state, a radio button has no SelectionItem, a menu-bar menu item has no Invoke, invoking an item does not close
 its menu, or SetValue does not reach a number field.

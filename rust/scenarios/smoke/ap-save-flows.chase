@@ -28,7 +28,7 @@ expect role:button "No changes"
 # A changed checkbox counts, and the title bar's Save saves it. skip Low Ammo Vox is below the fold, so the form scrolls
 # first (a click on a hidden row goes nowhere).
 scroll 300 role:row "Penetration"
-click #toggle-27
+click role:row "skip Low Ammo Vox"
 expect role:button "1 unsaved"
 # Restore previous version is refused while the GDT has unsaved changes.
 key ctrl-shift-p

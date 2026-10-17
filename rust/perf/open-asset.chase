@@ -1,0 +1,15 @@
+# Tier-3 gate g_open_asset: arrowing onto a weapon opens it (a warm open, the weapon's properties already read once).
+# Judged against baseline.toml by `cargo xtask perf`; more editor gates are in extended/editor.chase.
+
+timeout 90000
+expect role:status | value ~ Loaded
+timeout 3000
+click role:button "Group by"
+click role:menuitem "Group by type"
+click role:rowheader "bulletweapon"
+click role:treeitem "ar_an94_zm"
+expect role:tab "ar_an94_zm" | selected
+
+gate g_open_asset warmup 5 runs 30 "Open asset: a weapon again (arrow onto it)"
+  time key up down
+end

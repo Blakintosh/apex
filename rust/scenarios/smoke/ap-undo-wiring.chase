@@ -11,7 +11,7 @@ expect role:status | value ~ Opened ar_an94
 
 # A toggle is a step: the title bar's ↶ undoes it, ↷ redoes it. Non Stowed Weapon is below the fold: scroll the form.
 scroll 300 role:row "Penetration"
-click #toggle-23
+click role:row "Non Stowed Weapon"
 click #title-undo
 expect role:status | value ~ Undid Non Stowed Weapon
 click #title-redo

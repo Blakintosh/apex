@@ -37,7 +37,7 @@ expect #compare-grid
 click role:button "Remove from comparison"
 expect no #compare-grid
 
-# AP-DOCK-07: ◀ copies a differing value into the base, one undo step (row 0, the first compared column).
+# AP-DOCK-07: ◀ copies a differing value into the base, one undo step (row 0, the first compared column: its id is in code, view.rs).
 key ctrl-d
 expect #compare-grid
 click #compare-take-1

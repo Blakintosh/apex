@@ -1,22 +1,32 @@
 //! `cargo xtask <task>`: repo tasks that are not part of the app.
 //!
 //! - `a11y`: the UI Automation harness over a Chase-launched app (AP-CMD-51, AP-WIN-05).
+//! - `check`: tier 1, `cargo test` and `cargo clippy` on the crates a change touched (docs/rust/testing.md).
+//! - `smoke-ui`: tier 2, the ~10 Chase smoke scenarios in `scenarios/smoke/` on a debug build.
 //! - `smoke`: Chase over the release build on the scratch fixture (AP-SHOTS-75, `smoke.ps1`'s checks).
-//! - `perf`: the interaction gates over the release build, checked against `budgets.toml` (AP-SHOTS-09, -10, -12).
+//! - `perf`: tier 3, six interaction gates over the release build, failing only on a regression against
+//!   `perf/baseline.toml` (`--record` rewrites it); `budgets.toml` is reference documentation.
+//! - `nightly`: tier 3, the workspace tests, the extended scenarios, perf and the release smoke, one report file.
 //! - `release`: the Rust `release.ps1` (AP-SHOTS-76): a dry run unless `--publish`.
 
 mod a11y;
+mod check;
 mod leak;
+mod nightly;
 mod perf;
 mod release;
 mod smoke;
+mod smoke_ui;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
+  cargo xtask check [--since REF] [--target-dir DIR]
+  cargo xtask smoke-ui [--target-dir DIR] [--skip-build]
+  cargo xtask nightly [--out FILE] [--target-dir DIR]
   cargo xtask smoke [--target-dir DIR] [--skip-build]
   cargo xtask a11y [--dump [--out FILE] | --act ACTION --target NAME [--value V] [--type T]] [--target-dir DIR] [--skip-build] [--release] [--no-open]
-  cargo xtask perf [--target-dir DIR] [--skip-build] [--out FILE] [--only perf/x.chase]
+  cargo xtask perf [--record] [--extended] [--allow-busy] [--target-dir DIR] [--skip-build] [--out FILE] [--only perf/x.chase]
   cargo xtask release [--allow-dirty] [--out DIR] [--target-dir DIR] [--exe FILE] [--installer DIR] [--no-setup]
                       [--check-remote] [--notes FILE] [--publish]
 
@@ -27,6 +37,9 @@ fn main() -> ExitCode {
     let task = args.next().unwrap_or_default();
     let rest: Vec<String> = args.collect();
     let outcome = match task.as_str() {
+        "check" => check::run(&rest),
+        "smoke-ui" => smoke_ui::run(&rest),
+        "nightly" => nightly::run(&rest),
         "smoke" => smoke::run(&rest),
         "a11y" => a11y::run(&rest),
         "perf" => perf::run(&rest),
@@ -70,4 +83,39 @@ pub fn target_dir(args: &[String]) -> std::path::PathBuf {
     flag_value(args, "--target-dir")
         .or_else(|| std::env::var("CARGO_TARGET_DIR").ok())
         .map_or_else(|| rust_root().join("target"), std::path::PathBuf::from)
+}
+
+/// Runs `command` with stdout and stderr in the file `log` (a file, not a pipe: an app a scenario leaves running would
+/// hold a pipe open and block the wait). Returns whether it succeeded and how long it took.
+pub fn run_to_log(mut command: std::process::Command, log: &std::path::Path) -> anyhow::Result<(bool, std::time::Duration)> {
+    use anyhow::Context;
+    if let Some(dir) = log.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let out = std::fs::File::create(log).with_context(|| format!("creating {}", log.display()))?;
+    command.stdout(out.try_clone()?).stderr(out);
+    let started = std::time::Instant::now();
+    let status = command.status().with_context(|| format!("running {command:?}"))?;
+    Ok((status.success(), started.elapsed()))
+}
+
+pub fn read_log(log: &std::path::Path) -> String {
+    std::fs::read(log).map(|b| String::from_utf8_lossy(&b).replace("\r", "")).unwrap_or_default()
+}
+
+/// The last `n` lines of `text`.
+pub fn tail(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("
+")
+}
+
+/// Where the tasks keep their logs: `<target>/xtask-logs`.
+pub fn log_dir(args: &[String]) -> std::path::PathBuf {
+    target_dir(args).join("xtask-logs")
+}
+
+pub fn fmt_dur(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    if s >= 60 { format!("{}m{:02}s", s / 60, s % 60) } else { format!("{s}s") }
 }

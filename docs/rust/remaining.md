@@ -193,7 +193,7 @@ Other agents are working on these. Don't start them again.
 
 ### 20. Compare panel
 - **Rows:** AP-DOCK-01, -02, -04, -05, -06, -07; AP-CMP-01, -08
-- **Touches:** `apex/src/compare/{view,mod,model_tests}.rs`, `rust/scenarios/to/compare.chase`
+- **Touches:** `apex/src/compare/{view,mod,model_tests}.rs`, `rust/scenarios/smoke/ap-cmp-compare.chase`
 - **Difficulty:** Sonnet · **Deps:** none
 
 ### 21. Commands: availability, menus and wiring

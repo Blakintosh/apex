@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Runs every Chase scenario for Apex in one go: the top-level scenarios/*.chase and *.sh (what `chase check` runs), the
-# "get me to this screen" scenarios in scenarios/to/, and with --smoke the release smoke run in scenarios/smoke/.
-# Each scenario gets a fresh app on fresh fixture data (chase.toml [data]). Prints one PASS or FAIL line per scenario,
+# Runs the Chase scenarios for Apex in one go, each on a fresh app and fresh fixture data (chase.toml [data]). Three groups:
+#   ui        scenarios/smoke/*.chase except smoke.chase: the ~10 tier-2 smoke scenarios (`cargo xtask smoke-ui` runs these)
+#   extended  scenarios/extended/: the per-area scenarios and the .sh ones that restart or change the app's environment
+#   to        scenarios/to/: the "get me to this screen" scenarios `chase hot` uses
+# With --smoke it also runs the release smoke in scenarios/smoke/smoke.chase. Prints one PASS or FAIL line per scenario,
 # the failing step under it, and a summary; exits 1 if anything failed.
 #
-#   scenarios/run-all.sh            debug build, every scenario except smoke
-#   scenarios/run-all.sh --smoke    also the release smoke run (builds release first; slow)
-#   scenarios/run-all.sh --no-build skip the cargo build (chase check builds anyway; this only saves the first step)
+#   scenarios/run-all.sh                          every group, debug build
+#   scenarios/run-all.sh --only extended          just the named group(s); repeat --only for more (ui, extended, to)
+#   scenarios/run-all.sh --smoke                  also the release smoke run (builds release first; slow)
+#   scenarios/run-all.sh --no-build               skip the cargo build (chase check builds anyway; this only saves the first step)
 #
 # Needs APEX_TEST_BO3 set to a Black Ops III install (read only: the fixture copies deffiles and GDTs from it).
 # Run it from anywhere; it works in its own worktree too, because it finds rust/ from its own path.
@@ -16,14 +19,19 @@ here=$(cd "$(dirname "$0")" && pwd)
 rust=$(cd "$here/.." && pwd)
 smoke=0
 build=1
-for arg in "$@"; do
-  case "$arg" in
+groups=()
+while [ $# -gt 0 ]; do
+  case "$1" in
     --smoke) smoke=1 ;;
     --no-build) build=0 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
-    *) echo "unknown option: $arg" >&2; exit 2 ;;
+    --only) shift; case "${1:-}" in ui|extended|to) groups+=("$1") ;; *) echo "--only takes ui, extended or to" >&2; exit 2 ;; esac ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
+  shift
 done
+[ ${#groups[@]} = 0 ] && groups=(ui extended to)
+wants() { local g; for g in "${groups[@]}"; do [ "$g" = "$1" ] && return 0; done; return 1; }
 
 if [ -z "${APEX_TEST_BO3:-}" ]; then
   echo "Set APEX_TEST_BO3 to the Black Ops III folder (the fixture copies from it, read only)." >&2
@@ -75,16 +83,27 @@ run_one() {
   results+=("$(grep -E '^(PASS|FAIL) ' "$log")")
 }
 
-echo "== scenarios/ (top level)"
-for file in scenarios/*.chase scenarios/*.sh; do
-  [ -f "$file" ] && run_one "$file"
-done
-echo
-echo "== scenarios/to/"
-for file in scenarios/to/*.chase; do
-  [ -f "$file" ] && run_one "$file"
-done
-echo
+if wants ui; then
+  echo "== scenarios/smoke/ (ui smoke)"
+  for file in scenarios/smoke/*.chase; do
+    [ -f "$file" ] && [ "$(basename "$file")" != smoke.chase ] && run_one "$file"
+  done
+  echo
+fi
+if wants extended; then
+  echo "== scenarios/extended/"
+  for file in scenarios/extended/*.chase scenarios/extended/*.sh; do
+    [ -f "$file" ] && run_one "$file"
+  done
+  echo
+fi
+if wants to; then
+  echo "== scenarios/to/"
+  for file in scenarios/to/*.chase; do
+    [ -f "$file" ] && run_one "$file"
+  done
+  echo
+fi
 
 if [ "$smoke" = 1 ]; then
   cargo build --release -q -p apex -p chase --features apex/chase || { echo "release build failed" >&2; exit 2; }
@@ -92,7 +111,7 @@ if [ "$smoke" = 1 ]; then
   [ -x "$release_chase" ] || release_chase="$target/release/chase"
   echo "== scenarios/smoke (release)"
   reap
-  (cd "$rust/scenarios/smoke" && "$release_chase" check > "$log" 2>&1)
+  (cd "$rust/scenarios/smoke" && "$release_chase" check smoke.chase > "$log" 2>&1)
   status=$?
   tr -d '\r' < "$log"
   cd "$rust" || exit 2

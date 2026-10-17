@@ -1,0 +1,22 @@
+# Smoke for the notetracks: the AN-94 reload anim opens its editor, a note row selects, + Add note adds one and Ctrl+Z
+# takes it away. Selects by names only (the full set, with pixel drags, is extended/ap-anim-xanim-editor.chase).
+# AP-NOTE-13, -14, -21.
+
+timeout 40000
+expect role:status | value ~ Loaded
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+expect role:button "+ Add note"
+expect #note-lanes | value ~ 12 notes.
+expect role:row "Sound · fly_an94_mag_out"
+
+click role:row "Sound · clip_out"
+expect role:row "Sound · clip_out" | selected
+expect #note-lanes | value ~ Selected: Sound · clip_out
+
+click role:button "+ Add note"
+expect #note-lanes | value ~ 13 notes.
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.

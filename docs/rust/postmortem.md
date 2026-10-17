@@ -92,6 +92,8 @@ The goal changes from "prove parity row by row" to **"catch regressions cheaply,
 | 3 | Full scenarios + perf **regression** check + `cargo xtask smoke` on release | nightly or before a release, never per change | unattended |
 | H | Human checklist (below) | before a release | 15 min |
 
+**How to test a change:** `cargo xtask check` while you work, `cargo xtask smoke-ui` before landing a feature branch, and leave the rest to `cargo xtask nightly`. The tiers are built and documented in [testing.md](testing.md).
+
 ### Rules
 - **Unit-test logic and data thoroughly.** It's cheap, fast and stable. Keep the C# oracle tests.
 - **UI behaviour gets one smoke scenario per area,** not one per checklist row. Visual and pixel detail is a human check.

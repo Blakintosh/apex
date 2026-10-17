@@ -1,0 +1,15 @@
+# Tier-3 gate g_explorer_key: one arrow step through the collapsed GDT list (the Explorer key). Judged against
+# baseline.toml by `cargo xtask perf`; the full Explorer set is in extended/explorer.chase.
+
+timeout 90000
+expect role:status | value ~ Loaded
+timeout 3000
+click role:rowheader "ar_an94"
+expect role:tree "Explorer" | focused
+key ctrl-left
+expect no role:treeitem
+key home
+
+gate g_explorer_key peak warmup 5 runs 30 "Explorer: arrow one row"
+  time key down up
+end

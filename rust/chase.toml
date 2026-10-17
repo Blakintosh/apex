@@ -34,8 +34,10 @@ APEX_EXTENSIONS_DIR = '{data}\extensions'
 # reads the same name with .notes.json in place of the version.
 GSCODE_UPDATE_FEED = '{data}\update-feed.json'
 
-# `chase perf run` (cargo xtask perf): the gate blocks in perf/*.chase against the [apex] table of budgets.toml.
+# `chase perf run` (cargo xtask perf): the gate blocks in perf/*.chase. `cargo xtask perf` writes perf/.limits.toml (git-ignored)
+# from perf/baseline.toml before each run, so a gate fails only on a regression; budgets.toml is reference documentation
+# (0.4.4's numbers) and is what `cargo xtask perf --extended` copies there. Run Chase's perf through xtask.
 [perf]
-budgets = "budgets.toml"
+budgets = "perf/.limits.toml"
 section = "apex"
 dir = "perf"

@@ -1,0 +1,16 @@
+# Tier-3 gate g_table_open: Open results as table over the 305 image rows of "concrete", to the first screen of cells.
+# Judged against baseline.toml by `cargo xtask perf`; the other table gates are in extended/table.chase.
+
+timeout 90000
+expect role:status | value ~ Loaded
+timeout 3000
+click role:textinput "Search assets"
+type concrete
+expect role:button "image 305"
+wait 400
+
+gate g_table_open warmup 5 runs 30 "Table: open (305 image rows)"
+  before click role:button "Asset"
+  time click role:menuitem "Open results as table" until #cell-0-0
+  after click #table-close
+end

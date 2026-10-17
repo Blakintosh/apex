@@ -35,7 +35,7 @@ pub fn run(args: &[String]) -> Result<bool> {
 
     let mut failed = 0;
     let output = Command::new(&chase)
-        .arg("check")
+        .args(["check", "smoke.chase"])
         .current_dir(rust.join("scenarios/smoke"))
         .env("CARGO_TARGET_DIR", &target)
         .output()

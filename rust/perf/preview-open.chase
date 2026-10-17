@@ -1,0 +1,15 @@
+# Tier-3 gate g_preview_open: arriving at a model that was just previewed (an arrow up and down between two xmodels).
+# Judged against baseline.toml by `cargo xtask perf`; the first open is in extended/preview.chase.
+
+timeout 90000
+expect role:status | value ~ Loaded
+timeout 3000
+click role:button "Group by"
+click role:menuitem "Group by type"
+click role:rowheader "xmodel"
+key down
+expect role:tab
+
+gate g_preview_open warmup 5 runs 30 "Preview: a recently previewed model again"
+  time key up down
+end
