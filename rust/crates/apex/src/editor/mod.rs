@@ -49,7 +49,6 @@ use form::{Counts, Filter, Form, Line, PropState, StateInputs, View};
 use widgets::Widget;
 
 pub use goto::PropertyChoice;
-pub(crate) use render::right_splitter;
 
 /// What an editor tells the workbench.
 #[derive(Clone, Debug)]

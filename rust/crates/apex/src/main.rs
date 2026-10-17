@@ -1,6 +1,8 @@
 //! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
 
 mod cells;
+#[cfg(test)]
+mod boot_tests;
 mod chrome;
 mod clock;
 mod compare;
@@ -8,6 +10,7 @@ mod commands;
 mod dialogs;
 mod document;
 mod editor;
+mod exit;
 mod explorer;
 mod guard;
 mod links;
@@ -83,12 +86,13 @@ fn main() {
             }
             listen_for_links(bench.clone(), cx);
         }
+        // Quitting runs the exit sequence of 0.4.4 (exit.rs, AP-BOOT-21).
+        if let Ok((_, bench)) = &opened {
+            exit::install(bench.clone(), cx);
+        }
         // Closing the main window ends the app (the preview's own window goes with it).
         cx.on_window_closed(move |cx, _| {
             if cx.windows().is_empty() || main_window.is_some_and(|id| !cx.windows().iter().any(|w| w.window_id() == id)) {
-                if let Some(host) = viewport::ViewportHost::global(cx) {
-                    host.shutdown();
-                }
                 cx.quit();
             }
         })
@@ -119,15 +123,13 @@ fn main() {
 /// What arrives goes to the workbench on the UI thread.
 fn listen_for_links(bench: Entity<workbench::Workbench>, cx: &mut App) {
     use futures::StreamExt as _;
-    struct Hold(#[allow(dead_code, reason = "held so the pipe stays up for the app's lifetime")] ap_files::links::LinkListener);
-    impl titanium::actions::gpui::Global for Hold {}
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
     let Ok(listener) = ap_files::links::listen(&links::pipe_name(), move |link| {
         tx.unbounded_send(link).ok();
     }) else {
         return;
     };
-    cx.set_global(Hold(listener));
+    cx.set_global(links::LinkHold(listener));
     let bench = bench.downgrade();
     cx.spawn(async move |cx| {
         while let Some(link) = rx.next().await {

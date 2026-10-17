@@ -71,6 +71,11 @@ pub fn not_shipped(link: &AssetLink) -> String {
     }
 }
 
+/// The app's end of the pipe, held for its lifetime; `exit.rs` stops it first on the way out (AP-BOOT-21).
+pub struct LinkHold(pub ap_files::links::LinkListener);
+
+impl titanium::actions::gpui::Global for LinkHold {}
+
 /// The links waiting for the GDTs, and whether they have loaded.
 #[derive(Default)]
 pub struct Links {

@@ -176,6 +176,12 @@ impl Hub {
     }
 
     /// App exit: every simulation goes, then the modules.
+    /// Exit (AP-BOOT-21): no window will be opened again, and the simulators close.
+    pub(crate) fn exit(&mut self) {
+        self.exiting = true;
+        self.close_sims();
+    }
+
     pub(crate) fn close_sims(&mut self) {
         if let Some(s) = self.sims.as_mut() {
             s.host.close();

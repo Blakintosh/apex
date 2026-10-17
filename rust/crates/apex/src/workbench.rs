@@ -595,7 +595,7 @@ impl Workbench {
     // The Explorer's pane is drawn in explorer/view.rs (`render_explorer`).
 
     /// The active tab's editor (editor/), or what to do first.
-    fn render_editor(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_editor(&self, _window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // ── Table mode and compare cover the editor area (overlays.rs) ──
         if let Some(overlay) = self.overlays.element() {
             return overlay;
@@ -603,26 +603,11 @@ impl Workbench {
         if let Some(editor) = self.active_editor() {
             return vstack().grow().child(editor).into_any_element();
         }
-        // ── Chrome: the start page, or the no-install card (start.rs); the Inspector column beside it says what to do ──
-        let start = crate::start::view(self, cx);
-        if self.inspector && self.document.is_some() {
-            let fit = self.fit(window, cx);
-            return hstack()
-                .grow()
-                .child(vstack().grow().child(start))
-                .child(crate::editor::right_splitter(fit, false, cx))
-                .child(SizedPane::new(fit.right).child(no_asset_inspector()))
-                .into_any_element();
-        }
-        start
+        // ── Chrome: the start page, or the no-install card (start.rs). With nothing open the right column is hidden and
+        // the start page takes the room, as 0.4.4's `showRight = hasAsset && …` does (AP-SHELL-26); the Inspector's
+        // "Open an asset to inspect it." exists in the C# view but is never on screen ──
+        crate::start::view(self, cx)
     }
-}
-
-/// What the Inspector column says when no asset is open (AP-EDT-26).
-pub(crate) const NO_ASSET: &str = "Open an asset to inspect it.";
-
-fn no_asset_inspector() -> AnyElement {
-    Card::new().flat().grow().child(EmptyState::new("inspector-empty", NO_ASSET)).into_any_element()
 }
 
 impl Workbench {

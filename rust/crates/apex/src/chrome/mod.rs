@@ -117,23 +117,18 @@ impl Chrome {
     pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let saved = settings::snapshot(cx);
         let updates = cx.new(|_| Updates::new(updater_io()));
-        let mut subs = Vec::new();
-        subs.push(cx.observe(&updates, |_, _, cx| cx.notify()));
-        subs.push(cx.subscribe_in(&updates, window, |this: &mut Workbench, _, event: &UpdatesEvent, window, cx| match event {
+        let observed = cx.observe(&updates, |_, _, cx| cx.notify());
+        let events = cx.subscribe_in(&updates, window, |this: &mut Workbench, _, event: &UpdatesEvent, window, cx| match event {
             UpdatesEvent::Status(text) => this.set_note(text.clone(), cx),
             // Install now: the window closes through the same path as any close, and Apex relaunches at exit.
             UpdatesEvent::Restart => window.remove_window(),
             UpdatesEvent::Notes => this.whats_new_arrived(window, cx),
             UpdatesEvent::Found => this.close_menu(window, cx),
-        }));
+        });
         // Match Windows follows the system live (AP-THEME-01).
-        subs.push(cx.observe_window_appearance(window, |this: &mut Workbench, window, cx| this.follow_system_theme(window, cx)));
-        // Install on close, or the new version after Install now (AP-UPD-16, AP-UPD-17).
-        let exit = updates.clone();
-        subs.push(cx.on_app_quit(move |_, cx| {
-            exit.update(cx, |u, _| u.exit());
-            async {}
-        }));
+        let appearance = cx.observe_window_appearance(window, |this: &mut Workbench, window, cx| this.follow_system_theme(window, cx));
+        let subs = vec![observed, events, appearance];
+        // Install on close, or the new version after Install now (AP-UPD-16, AP-UPD-17): the last step of `exit.rs`.
         Chrome {
             updates,
             explorer_visible: saved.explorer_visible,
@@ -152,6 +147,28 @@ impl Chrome {
             _subs: subs,
         }
     }
+}
+
+/// What runs after the first frame (AP-BOOT-15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstPost {
+    UpdateCheck,
+    WhatsNew,
+    DecimalComma,
+}
+
+/// The posts due after the first frame, in 0.4.4's order. What's new follows `ShowWhatsNewIfUpdated`: not for a
+/// development build (`0.0.0…`), not when this version's has been seen, not when the install is known to be missing, and
+/// it doesn't wait for the install to load. A test run shows none.
+pub fn first_frame_posts(test_run: bool, version: &str, seen: Option<&str>, install_missing: bool, decimal_comma: bool) -> Vec<FirstPost> {
+    let mut posts = vec![FirstPost::UpdateCheck];
+    if !test_run && !install_missing && updates::whats_new_due(version, seen) {
+        posts.push(FirstPost::WhatsNew);
+    }
+    if decimal_comma {
+        posts.push(FirstPost::DecimalComma);
+    }
+    posts
 }
 
 /// What "Mock data" means, on hover (AP-SHELL-09).
@@ -477,32 +494,44 @@ impl Workbench {
     /// After the first frame: the daily update check and the decimal-comma warning.
     pub(crate) fn chrome_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crash::mark_started();
-        cx.on_next_frame(window, |this, _, cx| this.guard(cx, Self::first_frame));
+        cx.on_next_frame(window, |this, window, cx| this.guard(cx, |b, cx| b.first_frame(window, cx)));
     }
 
-    /// The daily update check and the decimal-comma warning, once the first frame is up.
-    fn first_frame(&mut self, cx: &mut Context<Self>) {
-        let this = self;
-        {
-            let last = settings::snapshot(cx).last_update_check_utc.as_ref().map(|t| t.as_str().to_owned());
-            let updates = this.chrome.updates.clone();
-            updates.update(cx, |u, cx| u.boot_check(test_run(), last.as_deref(), cx));
-            if let Some((text, detail)) = regional::warning(regional::decimal_symbol().as_deref()) {
-                this.persist.update(cx, |p, cx| {
-                    p.banner(text.into(), detail.into(), true, Some(AlertAction::OpenRegionSettings), cx);
-                });
+    /// The three posts after the first frame, in 0.4.4's order (AP-BOOT-15): the daily update check, What's new when
+    /// this version's hasn't been shown, and the decimal-comma warning.
+    fn first_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let seen = settings::snapshot(cx).last_seen_version.clone();
+        let decimal = regional::warning(regional::decimal_symbol().as_deref());
+        let missing = matches!(self.install, Install::NotFound);
+        for post in first_frame_posts(test_run(), APP_VERSION, seen.as_deref(), missing, decimal.is_some()) {
+            match post {
+                FirstPost::UpdateCheck => {
+                    let last = settings::snapshot(cx).last_update_check_utc.as_ref().map(|t| t.as_str().to_owned());
+                    let updates = self.chrome.updates.clone();
+                    updates.update(cx, |u, cx| u.boot_check(test_run(), last.as_deref(), cx));
+                }
+                FirstPost::WhatsNew => {
+                    if !titanium::overlay::is_dialog_open(window, cx) {
+                        self.show_whats_new(window, cx);
+                    }
+                }
+                FirstPost::DecimalComma => {
+                    if let Some((text, detail)) = decimal {
+                        self.persist.update(cx, |p, cx| {
+                            p.banner(text.into(), detail.into(), true, Some(AlertAction::OpenRegionSettings), cx);
+                        });
+                    }
+                }
             }
         }
     }
 
-    /// The install loaded or wasn't found: What's new opens by itself when this version's hasn't been shown
-    /// (AP-UPD-20), and a Locate… that found an install hands the keyboard to the Explorer's search.
+    /// The install loaded or wasn't found: a Locate… that found an install hands the keyboard to the Explorer's search.
+    /// (What's new no longer waits for the load: 0.4.4 posts it with the first frame.)
     pub(crate) fn chrome_loaded(&mut self, cx: &mut Context<Self>) {
         let ready = matches!(self.install, Install::Ready { .. });
-        let seen = settings::snapshot(cx).last_seen_version.clone();
-        let whats_new = ready && !test_run() && updates::whats_new_due(APP_VERSION, seen.as_deref());
         let focus = ready && std::mem::take(&mut self.chrome.focus_search);
-        if !whats_new && !focus {
+        if !focus {
             return;
         }
         let (window, bench) = (self.chrome.window, cx.entity());
@@ -511,13 +540,8 @@ impl Workbench {
                 .update(cx, |_, window, cx| {
                     bench.update(cx, |b, cx| {
                         b.guard(cx, |b, cx| {
-                            if focus {
-                                let input = b.explorer.read(cx).input.clone();
-                                input.update(cx, |i, cx| i.focus(window, cx));
-                            }
-                            if whats_new && !titanium::overlay::is_dialog_open(window, cx) {
-                                b.show_whats_new(window, cx);
-                            }
+                            let input = b.explorer.read(cx).input.clone();
+                            input.update(cx, |i, cx| i.focus(window, cx));
                         });
                     });
                 })
@@ -685,5 +709,18 @@ mod tests {
     #[test]
     fn ap_shell_09_mock_data_says_what_it_is() {
         assert_eq!(MOCK_DATA_TIP, "Generated sample assets, not a Black Ops III install");
+    }
+
+    #[test]
+    fn ap_boot_15_the_three_posts_follow_the_first_frame_in_order() {
+        use FirstPost::*;
+        // A new version, a real run, a decimal comma: all three, whether or not the install has loaded.
+        assert_eq!(first_frame_posts(false, "0.5.0", Some("0.4.4"), false, true), [UpdateCheck, WhatsNew, DecimalComma]);
+        // The version's notes were seen; no decimal comma.
+        assert_eq!(first_frame_posts(false, "0.5.0", Some("0.5.0"), false, false), [UpdateCheck]);
+        // 0.4.4's `IsInstallMissing` and a development build skip What's new; a test run never shows it.
+        assert_eq!(first_frame_posts(false, "0.5.0", None, true, false), [UpdateCheck]);
+        assert_eq!(first_frame_posts(false, "0.0.0-dev", None, false, true), [UpdateCheck, DecimalComma]);
+        assert_eq!(first_frame_posts(true, "0.5.0", None, false, false), [UpdateCheck]);
     }
 }

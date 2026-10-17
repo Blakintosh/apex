@@ -31,6 +31,8 @@ use ap_model::store::StoreEvent;
 use titanium::prelude::*;
 
 pub use alerts::{AlertAction, Alerts};
+#[cfg(test)]
+pub(crate) use session::crash_flush;
 
 use crate::commands::Command;
 use crate::document::Document;
@@ -96,7 +98,7 @@ pub struct Persist {
 
 impl Persist {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut subscriptions = vec![
+        let subscriptions = vec![
             // The window reopens where it was (AP-WIN-12); writes are debounced.
             cx.observe_window_bounds(window, |_, window, cx| {
                 let now = settings::saved_placement(placement(window));
@@ -105,10 +107,7 @@ impl Persist {
                 }
             }),
         ];
-        subscriptions.push(cx.on_app_quit(|p, cx| {
-            p.shutdown(cx);
-            async {}
-        }));
+        // Settings, the journal and the watcher are closed by `exit.rs`, in 0.4.4's order (AP-BOOT-21).
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             this.update(cx, |p, cx| p.may_close(window, cx)).unwrap_or(true)
@@ -439,12 +438,21 @@ impl Persist {
         }
     }
 
-    /// Apex is quitting: settings flushed, the journal closed with `bye`.
-    fn shutdown(&mut self, cx: &mut Context<Self>) {
-        self.close_session(cx);
+    /// Exit: the settings go to disk now (C# `FlushSettings`).
+    pub(crate) fn exit_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = settings::get(cx) {
             s.read(cx).flush();
         }
+    }
+
+    /// Exit: what the journal holds reaches the disk, then `bye`, within 3 s (C# `FlushSessionToDisk(closing: true)`).
+    pub(crate) fn exit_journal(&mut self, cx: &mut Context<Self>) {
+        self.close_session(cx);
+    }
+
+    /// Exit: the live watcher stops.
+    pub(crate) fn exit_watcher(&mut self) {
+        self.watch = watch::WatchState::default();
     }
 }
 

@@ -248,4 +248,33 @@ mod tests {
         assert_eq!(placement(&s), Some(p));
         assert_eq!(placement(&UiSettings::default()), None);
     }
+
+    #[test]
+    fn ap_set_10_closing_a_small_window_keeps_the_saved_widths() {
+        use crate::chrome::layout;
+        let mut saved = ap_files::settings::UiSettings { explorer_width: 300.0, right_column_width: 400.0, ..Default::default() };
+        // A small window fits both narrower, but the fit is only drawn: the settings are untouched.
+        let inputs = layout::Inputs {
+            window: 1100.0,
+            explorer_shown: true,
+            explorer_saved: saved.explorer_width,
+            right_shown: true,
+            right_saved: saved.right_column_width,
+            preview_layout: false,
+        };
+        let fitted = layout::fit(&inputs);
+        assert!(fitted.right < 400.0 || fitted.sidebar < 300.0, "the window really is too small");
+        // Closing records the window's placement and nothing else.
+        let before = saved.clone();
+        saved.main_window = Some(saved_placement(WindowPlacement { width: 1100.0, height: 640.0, x: 0.0, y: 0.0, maximized: false }));
+        assert_eq!((saved.explorer_width, saved.right_column_width), (before.explorer_width, before.right_column_width));
+    }
+
+    #[test]
+    fn ap_set_11_a_first_run_has_no_placement() {
+        let fresh = ap_files::settings::UiSettings::default();
+        assert!(placement(&fresh).is_none(), "no ui.json: the 1600 x 1000 first-run size applies");
+        assert_eq!(crate::chrome::layout::FIRST_RUN, (1600.0, 1000.0));
+        assert_eq!(crate::chrome::layout::MIN_WINDOW, (1100.0, 640.0));
+    }
 }

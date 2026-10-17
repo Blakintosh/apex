@@ -1,8 +1,8 @@
-# AP-EDT-26, -38, -41, AP-SHELL-14: with no asset open the Inspector column says so; an open asset's tab carries the
-# type glyph, and the header's more-actions menu greys out what cannot run.
+# AP-EDT-26, -38, -41, AP-SHELL-14, AP-SHELL-26: with no asset open there is no Inspector column (0.4.4 hides the right
+# column); an open asset's tab carries the type glyph, and the header's more-actions menu greys out what cannot run.
 
 expect role:status | value ~ Loaded
-expect role:group "Open an asset to inspect it."
+expect no role:group "Open an asset to inspect it."
 click role:rowheader "wpn_t7_camo"
 key right
 key enter

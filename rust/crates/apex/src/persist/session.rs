@@ -197,7 +197,7 @@ impl Persist {
 
 /// A panic flushes what the journal has queued (2 s at most) before the process goes, without a `bye`, so the next
 /// launch says Apex closed unexpectedly and puts the session back (C# `CrashGuard.FlushSession`).
-fn crash_flush(journal: &Arc<SessionJournal>) {
+pub(crate) fn crash_flush(journal: &Arc<SessionJournal>) {
     let journal = Arc::downgrade(journal);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

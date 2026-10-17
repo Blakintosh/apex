@@ -200,9 +200,23 @@ pub fn install(dir: PathBuf, version: &'static str) {
         // Only the main thread's panic that nothing recovers ends the app; it says so once, in the native box.
         let ends_the_app = main && !background && !(guarded && recoverable);
         if ends_the_app && !REPORTED.swap(true, Ordering::SeqCst) {
-            winx::message_box::show_fatal_error("Apex", &fatal_text(started, log.as_deref(), &dir)).ok();
+            show_box(&fatal_text(started, log.as_deref(), &dir));
         }
     }));
+}
+
+/// A test run sets this to a file: the box's text goes there instead of onto the screen (AP-BOOT-08, AP-BOOT-10).
+const BOX_FILE_VARIABLE: &str = "APEX_FATAL_BOX_FILE";
+
+/// The one native task-modal error box. With [`BOX_FILE_VARIABLE`] set the text is written to that file instead, so a
+/// test can run a fatal panic in a subprocess without a message box.
+#[allow(clippy::disallowed_methods, reason = "a test switch writes the text to a file")]
+fn show_box(text: &str) {
+    if let Some(file) = std::env::var_os(BOX_FILE_VARIABLE).filter(|f| !f.is_empty()) {
+        std::fs::write(file, text).ok();
+        return;
+    }
+    winx::message_box::show_fatal_error("Apex", text).ok();
 }
 
 /// The native box's words: "Apex couldn't start." before the window exists, else the unrecoverable sentence, then
@@ -253,6 +267,7 @@ fn payload_text(payload: &(dyn std::any::Any + Send)) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "the tests run a subprocess in a scratch folder and read what it left")]
     use super::*;
 
     #[test]
@@ -331,5 +346,120 @@ mod tests {
         assert!(text.starts_with("Apex ran into a problem it can't recover from and has to close."));
         assert!(text.contains("Your unsaved changes were kept and come back the next time you open Apex."));
         assert!(text.ends_with("The log folder is:\nC:/logs"));
+    }
+
+    /// The child half of [`ap_boot_10_a_fatal_panic_logs_flushes_the_journal_and_shows_the_box`]: does nothing unless
+    /// the parent set `APEX_CRASH_CHILD`. Panics on a thread named `main`, as Apex's UI thread is.
+    #[test]
+    #[allow(clippy::panic, reason = "the child raises a fatal panic on purpose")]
+    fn ap_boot_10_child() {
+        let Some(root) = std::env::var_os("APEX_CRASH_CHILD").map(PathBuf::from) else { return };
+        install(root.join("logs"), "9.9.9");
+        if std::env::var_os("APEX_CRASH_NOT_STARTED").is_none() {
+            mark_started();
+        }
+        let (journal, _) = ap_files::session::SessionJournal::open(&root.join("journal")).unwrap();
+        let journal = std::sync::Arc::new(journal);
+        crate::persist::crash_flush(&journal);
+        // Queued, not yet on disk: only the crash flush can put it there.
+        journal.append_deferred(vec![ap_files::session::JournalEntry { op: "tabs".into(), ..Default::default() }]);
+        let thread = std::thread::Builder::new().name("main".into()).spawn(|| panic!("fatal on purpose")).unwrap();
+        thread.join().ok();
+    }
+
+    #[test]
+    fn ap_boot_10_a_fatal_panic_logs_flushes_the_journal_and_shows_the_box() {
+        if std::env::var_os("APEX_CRASH_CHILD").is_some() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("apex-crash-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(&root).unwrap();
+        let box_file = root.join("box.txt");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["ap_boot_10_child", "--nocapture", "--test-threads=1"])
+            .env("APEX_CRASH_CHILD", &root)
+            .env(BOX_FILE_VARIABLE, &box_file)
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
+        // The log: context `fatal`, the message in it.
+        let log = std::fs::read_dir(root.join("logs"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("crash-")))
+            .expect("a crash log");
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.lines().next().unwrap().starts_with("Apex 9.9.9 · "), "{text}");
+        assert!(text.lines().next().unwrap().ends_with(" · fatal"), "{text}");
+        assert!(text.contains("fatal on purpose"));
+        // The journal: what was queued reached the disk, and there is no `bye` (the next launch restores).
+        let read = ap_files::session::SessionJournal::read(&std::fs::read_dir(root.join("journal")).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.is_file()).unwrap()).unwrap();
+        assert!(read.entries.iter().any(|e| e.op == "tabs"), "the queued entry was flushed");
+        assert!(!read.ended_cleanly());
+        // The box: the unrecoverable sentence, then this log's path.
+        let shown = std::fs::read_to_string(&box_file).unwrap();
+        assert_eq!(shown, fatal_text(true, Some(&log), &root.join("logs")));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn ap_boot_08_a_panic_before_the_window_says_apex_couldnt_start() {
+        if std::env::var_os("APEX_CRASH_CHILD").is_some() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("apex-startup-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(&root).unwrap();
+        let box_file = root.join("box.txt");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["ap_boot_10_child", "--nocapture", "--test-threads=1"])
+            .env("APEX_CRASH_CHILD", &root)
+            .env("APEX_CRASH_NOT_STARTED", "1")
+            .env(BOX_FILE_VARIABLE, &box_file)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let log = std::fs::read_dir(root.join("logs")).unwrap().filter_map(Result::ok).next().expect("a crash log").path();
+        assert!(std::fs::read_to_string(&log).unwrap().lines().next().unwrap().ends_with(" · startup, fatal"));
+        let shown = std::fs::read_to_string(&box_file).unwrap();
+        assert!(shown.starts_with("Apex couldn't start.
+
+The details are in:
+"), "{shown}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    #[allow(clippy::panic, reason = "the child raises a panic on purpose")]
+    fn ap_boot_11_child() {
+        let Some(root) = std::env::var_os("APEX_CRASH_CHILD").map(PathBuf::from) else { return };
+        install(root.join("logs"), "9.9.9");
+        mark_started();
+        let thread = std::thread::Builder::new().name("worker".into()).spawn(|| background(|| panic!("task failed"))).unwrap();
+        thread.join().ok();
+    }
+
+    #[test]
+    fn ap_boot_11_an_unobserved_task_is_logged_and_shows_nothing() {
+        if std::env::var_os("APEX_CRASH_CHILD").is_some() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("apex-unobserved-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(&root).unwrap();
+        let box_file = root.join("box.txt");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["ap_boot_11_child", "--nocapture", "--test-threads=1"])
+            .env("APEX_CRASH_CHILD", &root)
+            .env(BOX_FILE_VARIABLE, &box_file)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let log = std::fs::read_dir(root.join("logs")).unwrap().filter_map(Result::ok).next().expect("a crash log").path();
+        assert!(std::fs::read_to_string(log).unwrap().lines().next().unwrap().ends_with(" · unobserved task"));
+        assert!(!box_file.exists(), "nothing is shown for an unobserved task");
+        std::fs::remove_dir_all(&root).ok();
     }
 }

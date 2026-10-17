@@ -196,11 +196,7 @@ impl Hub {
             let me = cx.entity().downgrade();
             let dock = cx.new(|_| DockView::new(me));
             let follow = cx.observe_in(bench, window, |hub: &mut Hub, bench, window, cx| hub.follow(&bench, window, cx));
-            let quit = cx.on_app_quit(|hub: &mut Hub, _| {
-                hub.exiting = true;
-                hub.close_sims();
-                async {}
-            });
+            // Closing the simulators is a step of `exit.rs` (AP-BOOT-21).
             Hub {
                 bench: weak,
                 document: None,
@@ -226,7 +222,7 @@ impl Hub {
                 maximized: false,
                 popout: None,
                 exiting: false,
-                _subs: vec![follow, quit],
+                _subs: vec![follow],
             }
         });
         cx.set_global(HubGlobal(hub.clone()));
