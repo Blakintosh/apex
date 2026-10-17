@@ -33,7 +33,6 @@ impl TableView {
             .align(Align::Center)
             .child(text(Text::Subhead, "Table"))
             .children(crate::explorer::kind_of(&self.type_name).map(|k| Dot::kind("table-type", k, self.type_name.clone())))
-            .child(Badge::new(self.type_name.clone()))
             .child(text(Text::Body, model::summary(self.rows.len(), &self.type_name, self.shown.len())).fg(Fg::Muted))
             .child(spacer())
             .child(columns)
@@ -189,7 +188,7 @@ impl Render for TableView {
         let bulk = self.bulk_bar(window, cx);
         let grid = self.grid(cx);
         let this = cx.entity();
-        let (undo, redo, walk) = (cx.entity(), cx.entity(), cx.entity());
+        let (undo, redo) = (cx.entity(), cx.entity());
         key_scope("TableView", &self.focus)
             // Ctrl+Z / Ctrl+Y in a cell's field are the table's (AP-TBL-20), not the field's own text undo.
             .capture_action(move |_: &InputUndo, window, cx| {
@@ -207,15 +206,6 @@ impl Render for TableView {
                     this.update(cx, |_, cx| cx.emit(TableEvent::Close));
                 } else if !this.update(cx, |t, cx| t.escape(window, cx)) {
                     cx.propagate();
-                }
-            })
-            // Tab walks the cells (AP-TBL-26).
-            .on_key_down(move |event, window, cx| {
-                if event.keystroke.key == "tab" && !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt {
-                    let back = event.keystroke.modifiers.shift;
-                    if walk.update(cx, |t, cx| t.tab(back, window, cx)) {
-                        cx.stop_propagation();
-                    }
                 }
             })
             .child(

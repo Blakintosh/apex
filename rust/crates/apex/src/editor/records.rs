@@ -85,10 +85,7 @@ fn column_span(widths: &[f32], c: usize) -> (f32, f32) {
 /// The value typed in a cell and not yet committed, as the record's field would take it: a number must read as one
 /// (AP-TBL-42). `stored` is what the cell shows now.
 fn committed_text(kind: cells::CellKind, stored: &str, typed: &str) -> Option<String> {
-    match kind {
-        cells::CellKind::Number => crate::editor::number::committed(stored, typed).ok().flatten(),
-        _ => Some(typed.to_owned()),
-    }
+    cells::committed_text(kind, stored, typed)
 }
 
 impl Records {

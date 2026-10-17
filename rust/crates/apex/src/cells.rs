@@ -448,6 +448,14 @@ pub fn has_selection(cell: &Cell, cx: &App) -> bool {
     }
 }
 
+/// What typing in a cell commits as: a number must read as one.
+pub fn committed_text(kind: CellKind, stored: &str, typed: &str) -> Option<String> {
+    match kind {
+        CellKind::Number => number::committed(stored, typed).ok().flatten(),
+        _ => Some(typed.to_owned()),
+    }
+}
+
 /// What is typed in the cell and not yet committed, when it differs from the stored `value` (Ctrl+Enter commits it
 /// before adding a row, AP-TBL-42).
 pub fn pending_edit(cell: &Cell, value: &str, cx: &App) -> Option<String> {
@@ -474,5 +482,50 @@ mod tests {
         assert_eq!(tip, "tag_a\ntag_b\ntag_c");
         assert_eq!(lines_summary("mtl_a nodraw", LineShape::SkinOverride).0, "1 override");
         assert_eq!(lines_summary("mtl_a", LineShape::Material).0, "1 material");
+    }
+
+    use ap_gdf::{PropertyDef, PropertyFileKind, PropertyKind, PropertyTextEditor};
+
+    fn text(editor: PropertyTextEditor, file: PropertyFileKind) -> PropertyDef {
+        let mut def = PropertyDef::new("k", "K", "General", PropertyKind::Text, "");
+        def.text_editor = editor;
+        def.file_kind = file;
+        def
+    }
+
+    #[test]
+    fn ap_tbl_23_each_kind_of_value_gets_the_editor_the_form_gives_it() {
+        let none = PropertyFileKind::None;
+        assert_eq!(kind_of(&text(PropertyTextEditor::Plain, none)), CellKind::Text);
+        assert_eq!(kind_of(&text(PropertyTextEditor::Color, none)), CellKind::Color);
+        assert_eq!(kind_of(&text(PropertyTextEditor::FileList, none)), CellKind::Suggest);
+        assert_eq!(kind_of(&text(PropertyTextEditor::Bone, none)), CellKind::Suggest);
+        assert_eq!(kind_of(&text(PropertyTextEditor::Plain, PropertyFileKind::Texture)), CellKind::File);
+        assert_eq!(kind_of(&PropertyDef::new("k", "K", "G", PropertyKind::Toggle, "")), CellKind::Toggle);
+    }
+
+    #[test]
+    fn ap_tbl_23_the_form_and_the_cell_agree_on_the_kind() {
+        use crate::editor::widgets::{FieldKind, kind_of as form_kind};
+        for editor in [PropertyTextEditor::Plain, PropertyTextEditor::Color, PropertyTextEditor::FileList, PropertyTextEditor::Bone] {
+            for file in [PropertyFileKind::None, PropertyFileKind::Model] {
+                let def = text(editor, file);
+                let expect = match form_kind(&def) {
+                    FieldKind::File => CellKind::File,
+                    FieldKind::Color => CellKind::Color,
+                    FieldKind::FileList | FieldKind::Bone => CellKind::Suggest,
+                    FieldKind::Lines => continue,
+                    _ => CellKind::Text,
+                };
+                assert_eq!(kind_of(&def), expect, "{editor:?} {file:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ap_tbl_27_a_number_must_read_as_one_to_be_committed_text_is_taken_as_typed() {
+        assert_eq!(committed_text(CellKind::Number, "1", "x"), None);
+        assert_eq!(committed_text(CellKind::Number, "1", " 2.5 ").as_deref(), Some("2.5"));
+        assert_eq!(committed_text(CellKind::Text, "a", "ab").as_deref(), Some("ab"));
     }
 }

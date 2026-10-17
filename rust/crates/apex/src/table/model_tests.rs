@@ -168,17 +168,6 @@ fn ap_tbl_fix_a_derived_assets_cell_shows_what_it_inherits() {
 }
 
 #[test]
-fn ap_tbl_26_tab_walks_cells_left_to_right_then_row_by_row() {
-    // Three rows by two columns.
-    assert_eq!(next_cell(0, 0, 3, 2, false), Some((0, 1)));
-    assert_eq!(next_cell(0, 1, 3, 2, false), Some((1, 0)));
-    assert_eq!(next_cell(2, 1, 3, 2, false), None);
-    assert_eq!(next_cell(1, 1, 3, 2, true), Some((1, 0)));
-    assert_eq!(next_cell(1, 0, 3, 2, true), Some((0, 1)));
-    assert_eq!(next_cell(0, 0, 3, 2, true), None);
-}
-
-#[test]
 fn ap_tbl_09_the_header_is_38_and_rows_32() {
     assert_eq!(HEADER_HEIGHT, 38.);
     assert_eq!(ROW_HEIGHT, 32.);

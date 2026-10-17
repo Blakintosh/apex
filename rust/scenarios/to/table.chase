@@ -8,4 +8,4 @@ type results as table
 key enter
 expect #table-grid
 click role:checkbox "Select h1_ak47_mp"
-click role:checkbox "Select ar_stg44_zm"
+click role:checkbox "Select ar_an94_zm"

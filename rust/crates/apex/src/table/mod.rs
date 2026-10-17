@@ -75,6 +75,10 @@ struct Entry {
 struct Built {
     cell: Cell,
     _sub: Option<Subscription>,
+    /// Scrolls the cell's column in when the keyboard lands in it (AP-TBL-26).
+    _focus: Option<Subscription>,
+    /// The value last given to the editor (what a text field holds when nothing is being typed).
+    last: Option<String>,
     shown: Option<(String, bool)>,
 }
 
@@ -110,9 +114,6 @@ pub struct TableView {
     marks: HashMap<(RecordId, usize), CellMark>,
     /// A background look for files the cells name is running (AP-TBL-22).
     probing: bool,
-    /// A cell Tab is walking to: its row (index in `rows`) and column (index into `all`). The keyboard goes in when
-    /// the cell has been drawn (AP-TBL-26).
-    pending_focus: Option<(usize, usize)>,
     /// The column picker's filter.
     picker: Entity<TextInput>,
     focus: titanium::actions::FocusHandle,
@@ -194,7 +195,6 @@ impl TableView {
             changed: HashMap::new(),
             marks: HashMap::new(),
             probing: false,
-            pending_focus: None,
             picker,
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -237,12 +237,23 @@ impl TableView {
             let (cell, sub) = cells::make(&def, &value, &doc, window, cx, move |this: &mut Self, outcome, window, cx| {
                 this.cell_edited(id, column, outcome, window, cx);
             });
-            self.built.insert((id, column), Built { cell, _sub: sub, shown: None });
+            let focus = cells::focus_handle(&cell, cx)
+                .map(|h| cx.on_focus_in(&h, window, move |this: &mut Self, _, _| this.cell_focused(id, column)));
+            self.built.insert((id, column), Built { cell, _sub: sub, _focus: focus, last: None, shown: None });
         }
         let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), switch: true };
         let Some(built) = self.built.get_mut(&(id, column)) else { return text(Text::Body, "").into_any_element() };
         if built.shown.as_ref() != Some(&(value.clone(), inherited)) {
+            // A text field with the keyboard in it keeps what is being typed; but a value that was only the old stored
+            // one (an Undo took the edit back) is replaced.
+            if let (Cell::Text(input), Some(was)) = (&built.cell, &built.last)
+                && input.read(cx).value() == was.as_str()
+                && *was != value
+            {
+                input.update(cx, |input, cx| input.set_value(value.clone(), window, cx));
+            }
             cells::sync(&built.cell, &def, &value, &look, window, cx);
+            built.last = Some(value.clone());
             built.shown = Some((value.clone(), inherited));
         }
         let this = cx.entity();
@@ -250,13 +261,6 @@ impl TableView {
             let value = if on { "1" } else { "0" }.to_owned();
             this.update(cx, |t, cx| t.cell_edited(id, column, CellOutcome::Write { value, continuous: false }, window, cx));
         });
-        if self.pending_focus == Some((row, column)) {
-            self.pending_focus = None;
-            let handle = self.built.get(&(id, column)).and_then(|b| cells::focus_handle(&b.cell, cx));
-            if let Some(handle) = handle {
-                cx.defer_in(window, move |_, window, cx| handle.focus(window, cx));
-            }
-        }
         let mark = self.mark_of(id, column, &value, cx);
         self.marks.insert((id, column), mark);
         element
@@ -333,21 +337,14 @@ impl TableView {
         false
     }
 
-    /// Tab / Shift+Tab with the keyboard in a cell (AP-TBL-26): on to the next cell left to right (the previous one
-    /// from the first of a row, row by row), scrolling it in, and the cell left goes back to its drawing. False when
-    /// the keyboard isn't in a cell or there is no next one (Tab then leaves the table as usual).
-    pub fn tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let at = self.built.iter().find(|(_, b)| cells::has_focus(&b.cell, window, cx)).map(|(k, _)| *k);
-        let Some((id, column)) = at else { return false };
-        let Some(row) = self.rows.iter().position(|&r| r == id) else { return false };
-        let Some(pos) = self.shown.iter().position(|&c| c == column) else { return false };
-        let Some((row, pos)) = model::next_cell(row, pos, self.rows.len(), self.shown.len(), back) else { return false };
-        self.pending_focus = Some((row, self.shown[pos]));
+    /// The keyboard went into a cell (Tab, a click): its column scrolls in, and its row (AP-TBL-26). Tab itself walks
+    /// the built cells in order; the grid builds a column's worth beyond the pane, so the next cell is always there.
+    fn cell_focused(&mut self, id: RecordId, column: usize) {
+        let Some(row) = self.rows.iter().position(|&r| r == id) else { return };
+        let Some(pos) = self.shown.iter().position(|&c| c == column) else { return };
         self.grid.reveal_row(row);
         let left: f32 = self.shown[..pos].iter().map(|&c| model::width_of(&self.all[c].def)).sum();
-        self.grid.reveal_column(left, model::width_of(&self.all[self.shown[pos]].def));
-        cx.notify();
-        true
+        self.grid.reveal_column(left, model::width_of(&self.all[column].def));
     }
 
     /// A cell's editor reported an edit: written at once as one table undo entry, "<Label> on <asset>"; a scrub in
@@ -511,7 +508,7 @@ impl TableView {
             {
                 input.update(cx, |input, cx| input.set_placeholder("New value", window, cx));
             }
-            self.bulk = Some(Built { cell, _sub: sub, shown: None });
+            self.bulk = Some(Built { cell, _sub: sub, _focus: None, last: None, shown: None });
             self.check_bulk(cx);
         }
         self.refresh_bulk_columns(cx);
@@ -553,6 +550,19 @@ impl TableView {
 
     /// Writes the bulk value to every selected row whose value differs, as one undo step across them (AP-TBL-17).
     fn apply(&mut self, cx: &mut Context<Self>) {
+        // Clicking Apply doesn't take the keyboard from the value field, so what was typed there and not yet
+        // committed is taken now (0.4.4's editor lost focus first).
+        if let (Some(built), Some(column)) = (&self.bulk, self.bulk_column)
+            && let Some(typed) = cells::pending_edit(&built.cell, &self.bulk_value, cx)
+            && let Some(value) = cells::committed_text(cells::kind_of(&self.all[column].def), &self.bulk_value, &typed)
+        {
+            self.bulk_value = value.clone();
+            if let Some(b) = &mut self.bulk {
+                // The field shows it already: Ctrl+Z must not read it as typing to throw away.
+                b.shown = Some((value, false));
+            }
+            self.check_bulk(cx);
+        }
         let Some(column) = self.bulk_column.filter(|_| self.apply_blocked().is_none()) else { return };
         let value = self.bulk_value.clone();
         let label = self.all[column].def.label.clone();
