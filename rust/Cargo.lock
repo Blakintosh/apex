@@ -1033,7 +1033,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d80886cc99dd0944dc43d458429f23052464217a#d80886cc99dd0944dc43d458429f23052464217a"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=15fdb05ec0ca3d41ee754aacc003e01cd576d7d1#15fdb05ec0ca3d41ee754aacc003e01cd576d7d1"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -2458,8 +2458,6 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "465a363235cd4062ef5f0953fc096fc764ed6f53dfbd9f409f669f93ea3b1ff9"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7027,7 +7025,7 @@ dependencies = [
  "memchr",
  "ntapi",
  "rayon",
- "windows 0.57.0",
+ "windows 0.54.0",
 ]
 
 [[package]]
@@ -7258,7 +7256,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d80886cc99dd0944dc43d458429f23052464217a#d80886cc99dd0944dc43d458429f23052464217a"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=15fdb05ec0ca3d41ee754aacc003e01cd576d7d1#15fdb05ec0ca3d41ee754aacc003e01cd576d7d1"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7598,7 +7596,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 [[package]]
 name = "updates"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d80886cc99dd0944dc43d458429f23052464217a#d80886cc99dd0944dc43d458429f23052464217a"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=15fdb05ec0ca3d41ee754aacc003e01cd576d7d1#15fdb05ec0ca3d41ee754aacc003e01cd576d7d1"
 dependencies = [
  "chrono",
  "serde_json",
@@ -7759,7 +7757,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "viewport"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d80886cc99dd0944dc43d458429f23052464217a#d80886cc99dd0944dc43d458429f23052464217a"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=15fdb05ec0ca3d41ee754aacc003e01cd576d7d1#15fdb05ec0ca3d41ee754aacc003e01cd576d7d1"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8283,16 +8281,6 @@ dependencies = [
 
 [[package]]
 name = "windows"
-version = "0.57.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12342cb4d8e3b046f3d80effd474a7a02447231330ef77d71daa6fbc40681143"
-dependencies = [
- "windows-core 0.57.0",
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows"
 version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd04d41d93c4992d421894c18c8b43496aa748dd4c081bac0dc93eb0489272b6"
@@ -8369,18 +8357,6 @@ dependencies = [
 
 [[package]]
 name = "windows-core"
-version = "0.57.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2ed2439a290666cd67ecce2b0ffaad89c2a56b976b736e6ece670297897832d"
-dependencies = [
- "windows-implement 0.57.0",
- "windows-interface 0.57.0",
- "windows-result 0.1.2",
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows-core"
 version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ba6d44ec8c2591c134257ce647b7ea6b20335bf6379a27dac5f1641fcf59f99"
@@ -8442,17 +8418,6 @@ dependencies = [
 
 [[package]]
 name = "windows-implement"
-version = "0.57.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9107ddc059d5b6fbfbffdfa7a7fe3e22a226def0b2608f72e9d552763d3e1ad7"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "windows-implement"
 version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bbd5b46c938e506ecbce286b6628a02171d56153ba733b6c741fc627ec9579b"
@@ -8467,17 +8432,6 @@ name = "windows-implement"
 version = "0.60.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "windows-interface"
-version = "0.57.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29bee4b38ea3cde66011baa44dba677c432a78593e202392d1e9070cf2a7fca7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8979,7 +8933,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d80886cc99dd0944dc43d458429f23052464217a#d80886cc99dd0944dc43d458429f23052464217a"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=15fdb05ec0ca3d41ee754aacc003e01cd576d7d1#15fdb05ec0ca3d41ee754aacc003e01cd576d7d1"
 dependencies = [
  "windows 0.62.2",
 ]

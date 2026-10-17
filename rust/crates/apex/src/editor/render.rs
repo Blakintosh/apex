@@ -546,13 +546,13 @@ impl AssetEditor {
             Some(Widget::Ref(f)) => row.editor(f),
             Some(Widget::Color(f)) => row.editor(f),
             Some(Widget::Lines(f, _)) => row.editor(f).no_strike().tall(),
-            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono().locked(self.stock.is_some())),
+            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono().locked(self.stock.is_some()).accessible_name(def.label.clone())),
             Some(Widget::File(f)) => row.editor(f).no_strike(),
             Some(Widget::Suggest(f)) => row.editor(f),
             Some(Widget::Slots(f)) => row.editor(f).no_strike().tall().wide(),
             Some(Widget::Toggle(_)) | None => {
                 let this = cx.entity();
-                let mut toggle = Checkbox::new(("toggle", p), toggle_label(&st.value), on).mono();
+                let mut toggle = Checkbox::new(("toggle", p), toggle_label(&st.value), on).mono().accessible_name(def.label.clone());
                 if let Some(Widget::Toggle(handle)) = self.widgets.get(&p) {
                     toggle = toggle.focus_handle(handle.clone());
                 }

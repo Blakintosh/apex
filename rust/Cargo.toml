@@ -22,11 +22,11 @@ xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 # The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
 # them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
-viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
-updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "d80886cc99dd0944dc43d458429f23052464217a" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "15fdb05ec0ca3d41ee754aacc003e01cd576d7d1" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "15fdb05ec0ca3d41ee754aacc003e01cd576d7d1" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "15fdb05ec0ca3d41ee754aacc003e01cd576d7d1" }
+viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "15fdb05ec0ca3d41ee754aacc003e01cd576d7d1" }
+updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "15fdb05ec0ca3d41ee754aacc003e01cd576d7d1" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
@@ -83,3 +83,8 @@ opt-level = 0
 
 [profile.release]
 debug = "line-tables-only"
+
+# gpui-component 0.7.3 with one change (vendor/gpui-component/PATCH.md): menu items stop setting a selected state,
+# which is what withheld UI Automation's Invoke from every menu item (AP-CMD-51). Drop this when upstream fixes it.
+[patch.crates-io]
+gpui-component = { path = "vendor/gpui-component" }

@@ -60,9 +60,9 @@ gate frame peak warmup 5 runs 30 "Number field: Ctrl+arrow step"
 end
 # The row's click flips the switch (proved here, so the gate below is not a click on nothing).
 click role:row "Do Not Damage Owner"
-expect role:checkbox "On"
+expect role:checkbox "Do Not Damage Owner" | checked
 click role:row "Do Not Damage Owner"
-expect role:checkbox "Off"
+expect role:checkbox "Do Not Damage Owner" | not checked
 gate frame peak warmup 5 runs 30 "Toggle (click)"
   time click role:row "Do Not Damage Owner"
 end
