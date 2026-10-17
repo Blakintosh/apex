@@ -33,6 +33,8 @@ pub struct Workbench {
     pub(crate) document: Option<Entity<Document>>,
     pub(crate) enc: GdtEncoding,
     pub(crate) explorer: Entity<Explorer>,
+    /// The Explorer's pane, drawn as a cached view (explorer/pane.rs).
+    pub(crate) explorer_pane: Entity<crate::explorer::pane::ExplorerPane>,
     pub(crate) tree_scroll: UniformListScrollHandle,
     menu_bar: Entity<MenuBarState>,
     pub(crate) tabs: Tabs,
@@ -83,7 +85,10 @@ impl Workbench {
         let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
         let (persist, persist_links) = Self::make_persist(window, cx);
         let chrome = crate::chrome::Chrome::new(window, cx);
+        let me = cx.entity();
+        let explorer_pane = cx.new(|cx| crate::explorer::pane::ExplorerPane::new(&me, &explorer, cx));
         let mut bench = Workbench {
+            explorer_pane,
             chrome,
             persist,
             _persist: persist_links,

@@ -21,6 +21,7 @@ pub(crate) mod slots;
 mod render;
 pub(crate) mod values;
 pub(crate) mod widgets;
+mod views;
 // ── The xanim editor: the notetracks dock and the properties panel (children of the editor, kept in their own folders) ──
 #[path = "../anim_panel/mod.rs"]
 mod anim_panel;
@@ -124,9 +125,14 @@ pub struct AssetEditor {
     synced: u64,
     /// A file picker in flight (a newer pick replaces it).
     browse: Option<Task<()>>,
-    /// The Inspector column's own view, and what it showed when last told to draw.
+    /// The Inspector column's own view (cached), and a count bumped when what it shows moved without the store, the
+    /// selection or the view moving (a stock asset's panel).
     inspector_view: Entity<inspector::InspectorView>,
-    inspector_key: Option<(u64, Option<usize>, View)>,
+    inspector_gen: u64,
+    /// The header and toolbar, the form, and an xanim's panel, as views of their own (views.rs).
+    header_view: Entity<views::PieceView>,
+    form_view: Entity<views::PieceView>,
+    panel_view: Entity<views::PieceView>,
     /// The Inspector's links and the store revision they were worked out at.
     links: Option<(u64, std::rc::Rc<inspector::Links>)>,
     // ── Extensions (extensions.rs, records.rs): the type's extension schemas and each record table's view state ──
@@ -201,8 +207,11 @@ impl AssetEditor {
         ];
         let header = Self::header_of(&document.read(cx).store, id);
         let stock = document.read(cx).store.is_stock(id).then(crate::stock::panel::StockPanel::default);
-        let editor = cx.entity().downgrade();
-        let inspector_view = cx.new(|_| inspector::InspectorView { editor });
+        let me = cx.entity();
+        let inspector_view = cx.new(|cx| inspector::InspectorView::new(&me, cx));
+        let header_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Header, false, cx));
+        let form_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Form, true, cx));
+        let panel_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Panel, true, cx));
         let mut editor = AssetEditor {
             id,
             document,
@@ -242,7 +251,10 @@ impl AssetEditor {
             records: HashMap::new(),
             parts: HashMap::new(),
             inspector_view,
-            inspector_key: None,
+            inspector_gen: 0,
+            header_view,
+            form_view,
+            panel_view,
             opened_from: None,
             groups: Vec::new(),
             button_running: None,
@@ -298,7 +310,7 @@ impl AssetEditor {
         if self.stock.as_ref() != Some(&panel) {
             self.stock = Some(panel);
             self.links = None;
-            self.inspector_key = None;
+            self.inspector_gen += 1;
             cx.notify();
         }
     }
@@ -313,6 +325,7 @@ impl AssetEditor {
         self.folded.clear();
         self.set_counts.clear();
         self.links = None;
+        self.inspector_gen += 1;
         self.build(cx);
         self.list.reset(self.lines.len());
         cx.notify();

@@ -226,7 +226,7 @@ impl AssetEditor {
 
     /// The view tabs with their counts, the filter, and Add property in the Set view. The filter box gives way first:
     /// from 220 px down to 140, then it folds to a ⌕ button that opens it across the row (AP-EDT-20).
-    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn toolbar(&self, piece: &WeakEntity<super::views::PieceView>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let views: Vec<View> =
             View::ALL.into_iter().filter(|v| *v != View::Overrides || self.header.parent.is_some()).collect();
         let labels = views
@@ -248,9 +248,12 @@ impl AssetEditor {
                 .kind(ButtonKind::Ghost)
                 .on_click(move |_, window, cx| super::picker::open(this.clone(), window, cx))
         });
+        // A relayout redraws the header's own view: nothing else reads the widths.
         let relayout = {
-            let this = cx.entity();
-            move |_: &mut Window, cx: &mut App| this.update(cx, |_, cx| cx.notify())
+            let piece = piece.clone();
+            move |_: &mut Window, cx: &mut App| {
+                piece.update(cx, |_, cx| cx.notify()).ok();
+            }
         };
         let row = self.row_w.get();
         let room = row - self.tabs_w.get() - FILTER_GAP;
@@ -291,9 +294,26 @@ impl AssetEditor {
             .pad_y(Space::S2)
             .align(Align::Center)
             .child(measured(&self.row_w, inner).fill().on_change({
-                let this = cx.entity();
-                move |_, cx| this.update(cx, |_, cx| cx.notify())
+                let piece = piece.clone();
+                move |_, cx| {
+                    piece.update(cx, |_, cx| cx.notify()).ok();
+                }
             }))
+    }
+
+    /// The header and the toolbar, drawn by the header's view (views.rs).
+    pub(super) fn header_piece(&self, piece: WeakEntity<super::views::PieceView>, cx: &mut Context<Self>) -> AnyElement {
+        let header = self.header_element(cx);
+        let toolbar = self.toolbar(&piece, cx);
+        vstack().child(header).child(toolbar).into_any_element()
+    }
+
+    /// The section rail and the form, drawn by the form's cached view (views.rs). A scroll of the form notifies that
+    /// view, so the rail's current section follows it.
+    pub(super) fn form_piece(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let rail = self.rail(cx);
+        let form = self.form_element(cx);
+        hstack().fill().child(rail).child(vstack().grow().child(form)).into_any_element()
     }
 
     /// The section rail (AP-EDT-23): the sections the deffile shows something in for the asset now (a row, or a button
@@ -789,13 +809,13 @@ impl Render for AssetEditor {
         let mut split = (contents != Right::Hidden).then(|| right_splitter(fit, preview_layout, cx));
         // ── end Layout ──
         // ── The xanim editor (anim_panel/): the preview over the notetracks dock, the panel on the right ──
-        let anim_header = self.header_element(cx);
-        let panel_at = (contents == Right::Properties).then(|| (fit.right, split.take()));
-        let anim = self.anim_layout(anim_header, panel_at, window, cx);
-        let header = self.header_element(cx);
-        let toolbar = self.toolbar(cx);
-        let rail = self.rail(cx);
-        let form = self.form_element(cx);
+        let anim = if self.is_anim_tab() {
+            let anim_header = self.header_element(cx);
+            let panel_at = (contents == Right::Properties).then(|| (fit.right, split.take()));
+            self.anim_layout(anim_header, panel_at, window, cx)
+        } else {
+            None
+        };
         // The keyboard moved into another row (Tab, a click in its editor): that row is the selected one, and the
         // Inspector follows (AP-EDT-24).
         let focused = self.focused_prop(window, cx);
@@ -805,12 +825,7 @@ impl Render for AssetEditor {
                 self.selected = focused;
             }
         }
-        // The Inspector redraws only when what it shows moved (the store, the selection, the view).
-        let key = (self.document.read(cx).store.revision(), self.selected, self.view);
-        if self.inspector_key != Some(key) {
-            self.inspector_key = Some(key);
-            self.inspector_view.update(cx, |_, cx| cx.notify());
-        }
+        // The Inspector redraws only when what it shows moved (the store, the selection, the view): inspector.rs.
         // ── Preview (preview/): docked above the Inspector, or compact beside an xanim's form; the Preview layout
         // tucks the Inspector away and gives the preview the room. ──
         let docked = crate::preview::docked(self.id, cx);
@@ -914,7 +929,7 @@ impl Render for AssetEditor {
             hstack()
                 .fill()
                 .children(compact)
-                .child(form_card.child(header).child(toolbar).child(hstack().grow().child(rail).child(vstack().grow().child(form))))
+                .child(form_card.child(self.header_view.clone()).child(cached_grow(&self.form_view)))
                 .children(split.filter(|_| right.is_some()))
                 .children(right)
                 .children(body),

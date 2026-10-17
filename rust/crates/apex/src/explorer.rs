@@ -22,6 +22,7 @@ use crate::document::Document;
 
 pub(crate) mod bulk;
 pub(crate) mod filters;
+pub(crate) mod pane;
 mod rows;
 pub(crate) mod search_menu;
 pub(crate) mod view;

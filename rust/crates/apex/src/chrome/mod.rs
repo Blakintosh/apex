@@ -362,7 +362,8 @@ impl Workbench {
         let (min, max) = layout::explorer_limits(window_width, fit.right);
         let (drag, reset) = (cx.entity(), cx.entity());
         // The Explorer sits on the window, 8 px in from its edge and 2 px short of the gutter.
-        let pane = hstack().fill().child(gap(8.)).child(vstack().grow().child(self.render_explorer(cx))).child(gap(2.));
+        // The Explorer is a cached view of its own (explorer/pane.rs): a frame that changes only the editor reuses it.
+        let pane = hstack().fill().child(gap(8.)).child(cached_grow(&self.explorer_pane)).child(gap(2.));
         hstack()
             .child(SizedPane::new(fit.sidebar).child(pane).handle(
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)

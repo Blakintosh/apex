@@ -35,6 +35,8 @@ pub(super) struct AnimUi {
     /// The dock's height while its handle is dragged.
     dragging: Option<f32>,
     panel_focus: titanium::actions::FocusHandle,
+    /// The dock is a cached view (views.rs): it redraws whenever the editor is notified.
+    _dock_follows: Subscription,
 }
 
 fn settings_update(cx: &mut App, f: impl FnOnce(&mut ap_files::settings::UiSettings)) {
@@ -105,6 +107,8 @@ impl AssetEditor {
             let weak = cx.entity().downgrade();
             let id = self.id;
             let dock = cx.new(|cx| Dock::new(weak, id, cx));
+            let me = cx.entity();
+            let dock_follows = dock.update(cx, |_, cx| cx.observe(&me, |_, _, cx| cx.notify()));
             let folded = (0..self.form.sections.len()).filter(|&s| cards::starts_folded(&self.form, &self.states, s)).collect();
             self.anim = Some(AnimUi {
                 dock: dock.clone(),
@@ -114,6 +118,7 @@ impl AssetEditor {
                 list: FlowListState::new(0),
                 dragging: None,
                 panel_focus: cx.focus_handle(),
+                _dock_follows: dock_follows,
             });
             window.defer(cx, move |window, cx| dock.update(cx, |d, cx| d.sync(window, cx)));
         }
@@ -156,21 +161,19 @@ impl AssetEditor {
                     .on_double_click(move |_, cx| double.update(cx, |e, cx| e.toggle_dock_folded(cx)));
                 let dock_height = if folded && ui.dragging.is_none() { DOCK_FOLDED } else { height };
                 // The preview keeps at least 140 px: a tall dock gives way (AP-ANIM-11).
-                KeepRoom::new(Card::new().flat().holed().grow().child(preview), Card::new().flat().grow().child(dock), dock_height)
+                KeepRoom::new(Card::new().flat().holed().grow().child(preview), Card::new().flat().grow().child(cached_grow(&dock)), dock_height)
                     .middle(splitter)
                     .top_min(PREVIEW_MIN)
                     .bottom_min(DOCK_FOLDED)
                     .into_any_element()
             }
-            None if folded => vstack().grow().child(Card::new().flat().height(DOCK_FOLDED).child(dock)).into_any_element(),
-            None => vstack().grow().child(Card::new().flat().grow().child(dock)).into_any_element(),
+            None if folded => vstack().grow().child(Card::new().flat().height(DOCK_FOLDED).child(cached_grow(&dock))).into_any_element(),
+            None => vstack().grow().child(Card::new().flat().grow().child(cached_grow(&dock))).into_any_element(),
         };
         // The properties panel is the right column (AP-SHELL-26): hidden in the Preview layout, which gives the editor
         // the room, and otherwise as wide as the column is fitted, behind its hairline splitter.
-        let panel = panel_at.map(|(width, split)| {
-            let panel = self.panel(window, cx);
-            (width, split, panel)
-        });
+        // The panel is a cached view of its own (views.rs): a press in the dock or a frame of the preview reuses it.
+        let panel = panel_at.map(|(width, split)| (width, split, cached_grow(&self.panel_view)));
         let (split, panel) = match panel {
             Some((width, split, panel)) => (split, Some(titanium::prelude::SizedPane::new(width).child(Card::new().flat().grow().child(panel)))),
             None => (None, None),
@@ -201,6 +204,14 @@ impl AssetEditor {
     }
 
     // ── The panel ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// The panel, drawn by its cached view (views.rs).
+    pub(in crate::editor) fn panel_piece(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if !self.is_anim() || self.anim.is_none() {
+            return vstack().into_any_element();
+        }
+        self.panel(window, cx)
+    }
 
     fn panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Focus in a card's row makes it the Inspector's subject (AP-ANIM-08).

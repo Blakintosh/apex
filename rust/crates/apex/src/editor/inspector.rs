@@ -28,16 +28,39 @@ pub(super) struct Link {
     stock: Option<crate::stock::panel::UseTarget>,
 }
 
-/// The Inspector as a view of its own, drawn from the last frame until what it shows changes, so the form scrolls
-/// without laying it out again.
+/// What the Inspector shows depends on: the store's revision, the selected property, the view, and a count the editor
+/// bumps for anything else (a stock asset's panel).
+type InspectorKey = (u64, Option<usize>, View, u64);
+
+/// The Inspector as a view of its own (cached), drawn from the last frame until what it shows changes, so the form
+/// scrolls and its fields take keystrokes without laying it out again. It follows the editor: an editor notify that
+/// moves its key redraws it. (The key was compared in the editor's `render` before; a notify made while a frame draws
+/// reaches only the next frame, so that redrew one frame late.)
 pub(super) struct InspectorView {
-    pub(super) editor: WeakEntity<AssetEditor>,
+    editor: WeakEntity<AssetEditor>,
+    shown: Option<InspectorKey>,
+    _follow: Subscription,
+}
+
+impl InspectorView {
+    pub(super) fn new(editor: &Entity<AssetEditor>, cx: &mut Context<Self>) -> Self {
+        let follow = cx.observe(editor, |this: &mut Self, editor, cx| {
+            let key = editor.read(cx).inspector_key(cx);
+            if this.shown != Some(key) {
+                cx.notify();
+            }
+        });
+        InspectorView { editor: editor.downgrade(), shown: None, _follow: follow }
+    }
 }
 
 impl Render for InspectorView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.editor.upgrade() {
-            Some(editor) => editor.update(cx, |e, cx| e.inspector_element(cx)),
+            Some(editor) => {
+                self.shown = Some(editor.read(cx).inspector_key(cx));
+                editor.update(cx, |e, cx| e.inspector_element(cx))
+            }
             None => vstack().into_any_element(),
         }
     }
@@ -51,6 +74,10 @@ pub(super) struct Links {
 }
 
 impl AssetEditor {
+    fn inspector_key(&self, cx: &App) -> InspectorKey {
+        (self.document.read(cx).store.revision(), self.selected, self.view, self.inspector_gen)
+    }
+
     fn links_now(&mut self, cx: &App) -> std::rc::Rc<Links> {
         let revision = self.document.read(cx).store.revision();
         if let Some((at, links)) = &self.links
