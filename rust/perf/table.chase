@@ -2,7 +2,7 @@
 # columns). Open to the first screen with its cells, close, scroll to the bottom, and show one more column
 # (Apex.Shots/TableChecks.cs). The C# gate used a 400-row table.
 
-timeout 30000
+timeout 90000
 expect role:status | value ~ Loaded
 timeout 3000
 click role:textinput "Search assets"

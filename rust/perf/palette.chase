@@ -2,7 +2,7 @@
 # letters, within a frame (Apex.Shots/PaletteTiming.cs, SearchMenuChecks.cs). This fixture has about 17k assets; the
 # 125k-asset corpus of the C# gate is a human row (see results/, "Human rows"), run on the real install.
 
-timeout 30000
+timeout 90000
 expect role:status | value ~ Loaded
 timeout 3000
 

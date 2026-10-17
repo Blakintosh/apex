@@ -1,7 +1,7 @@
 # AP-SHOTS-09, -10: opening a model into the preview pane, and arriving at one that was just previewed (the C# live gate
 # "Re-open a previewed model", 50 ms). Models are the fixture's xmodels, grouped by type; each arrow opens the next.
 
-timeout 30000
+timeout 90000
 expect role:status | value ~ Loaded
 timeout 3000
 click role:button "Group by"

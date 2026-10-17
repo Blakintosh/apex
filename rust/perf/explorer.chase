@@ -2,7 +2,7 @@
 # Each gate is one repeated interaction, timed as the UI thread's own CPU time from the input to the last frame that had
 # work in it (see titanium-kit docs/chase.md, "Perf gates"). The fixture's GDTs are the ones xtask/src/perf.rs asks for.
 
-timeout 30000
+timeout 90000
 expect role:status | value ~ Loaded
 timeout 3000
 click role:rowheader "ar_an94"

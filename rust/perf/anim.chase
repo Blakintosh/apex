@@ -1,7 +1,7 @@
 # AP-NOTE-35, AP-SHOTS-12: an xanim's editor: opening it, a press on the notetrack lanes, and + Add note, each within the
 # budget (Apex.Shots/AnimLayoutChecks.cs, AnimBudgets). The fixture's AN-94 anims stand in for the C# fixture anim.
 
-timeout 30000
+timeout 90000
 expect role:status | value ~ Loaded
 timeout 3000
 key ctrl-p

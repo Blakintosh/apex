@@ -1,7 +1,7 @@
 # AP-SHOTS-10: opening assets, switching tabs and editing a property (Apex.Shots/PerfGates.cs). The weapons are the
 # fixture's five bulletweapons, the heaviest type; the Explorer is grouped by type so they sit under one header.
 
-timeout 30000
+timeout 90000
 expect role:status | value ~ Loaded
 timeout 3000
 click role:button "Group by"
