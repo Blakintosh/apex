@@ -45,9 +45,9 @@ impl Workbench {
             PersistEvent::OpenTabs { tabs, active } => {
                 // One tab per dispatcher turn (AP-SESS-12): a long list never holds the window up, and each tab
                 // draws before the next opens. The active one is chosen after the last.
-                let (mut rest, active) = (tabs.clone().into_iter(), *active);
+                let (rest, active) = (tabs.clone(), *active);
                 cx.spawn_in(window, async move |this, cx| {
-                    while let Some((id, preview)) = rest.next() {
+                    for (id, preview) in rest {
                         let opened = this.update_in(cx, |this, window, cx| {
                             this.open_asset(id, preview, window, cx);
                             cx.notify();

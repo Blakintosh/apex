@@ -229,8 +229,8 @@ fn ap_save_28_past_the_limit_the_journal_is_rewritten_compactly() {
     assert_eq!(did, Flush::Rewritten);
     assert!(journal.flush(Duration::from_secs(3)));
     assert!(journal.length() < before, "{} !< {before}", journal.length());
-    let sets: Vec<_> = read(&dir).entries.into_iter().filter(|e| e.op == OP_SET).collect();
-    assert_eq!(sets.len(), 1, "one set per asset after a rewrite");
+    let sets = read(&dir).entries.into_iter().filter(|e| e.op == OP_SET).count();
+    assert_eq!(sets, 1, "one set per asset after a rewrite");
     drop(journal);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -331,7 +331,10 @@ fn ap_sess_13_an_unkeepable_session_asks_and_names_the_count_and_the_save_key() 
                 .into()
         )
     );
-    let CloseVerdict::LoseEdits(text) = close_verdict(false, false, 1234, false) else { panic!() };
+    let text = match close_verdict(false, false, 1234, false) {
+        CloseVerdict::LoseEdits(t) => t,
+        other => format!("{other:?}"),
+    };
     assert!(text.contains("1,234 unsaved changes") && text.contains("Ctrl+S"), "{text}");
     assert_eq!((LOSE_TITLE, LOSE_VERB), ("Close and lose this session's edits?", "Close and lose them"));
     assert_eq!(close_verdict(true, false, 3, false), CloseVerdict::Close, "after the user chose to lose them");
