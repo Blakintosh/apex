@@ -32,6 +32,16 @@ behaviour is inventoried here; the interop isn't.
   map into it; their commands keep their keys.
 - **Bugs found while porting are fixed, not copied (16 Oct 2026).** Each fix is listed here with the test that pins
   it (named `ap_<area>_fix_…`); the row it changes keeps describing what 0.4.4 did, so the difference stays visible.
+- **Window chrome above the card (17 Oct 2026):** the menu bar, Undo/Redo and the caption buttons sit in a 40 px strip
+  above the card rather than in 0.4.4's sidebar and card rows (AP-SHELL-04, -05, -13). It is the Titanium layout that
+  came with the menu bar, not a gap. Mica is not used: the 3D preview's holes need an opaque base (AP-SHELL-03).
+- **Explorer search-menu button out of the Tab order (17 Oct 2026):** in 0.4.4 the button is a tab stop placed before the
+  search box (`AssetBrowserView.axaml:38`), so Shift+Tab from the box reaches it. In the port it trails the box inside
+  the field, so it is not a tab stop (Tab from the box goes straight to the tree, as in 0.4.4); Ctrl+Shift+F opens the
+  same menu from the keyboard (AP-WIN-04).
+- **Performance budgets are regression guards (17 Oct 2026):** the `rust/budgets.toml` numbers come from 0.4.4's test
+  suite, which 0.4.4 itself did not always meet. The port meets or beats them almost everywhere; the few editor frames
+  at 15–26 ms are tracked as baselines, not as failures (see `docs/rust/postmortem.md`).
 
 ### Fixed from 0.4.4
 
