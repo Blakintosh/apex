@@ -61,25 +61,30 @@ impl<T: 'static> Pending<T> {
 mod tests {
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     use super::*;
 
-    fn wait_for_it<T: 'static>(p: &Pending<T>) -> std::result::Result<T, String> {
-        let start = Instant::now();
-        loop {
-            if let Some(r) = p.take() {
-                return r;
-            }
-            assert!(start.elapsed() < Duration::from_secs(20), "the worker never finished");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+    /// A waker that signals `rx`, so a test waits on the worker's own wake instead of polling.
+    fn waker() -> (Waker, mpsc::Receiver<()>) {
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        (Arc::new(move || {
+            let _ = tx.lock().unwrap_or_else(PoisonError::into_inner).send(());
+        }), rx)
+    }
+
+    fn wait_for_it<T: 'static>(p: &Pending<T>, rx: &mpsc::Receiver<()>) -> std::result::Result<T, String> {
+        rx.recv_timeout(Duration::from_secs(20)).expect("the worker never finished");
+        p.take().expect("woken with a result")
     }
 
     #[test]
     fn ap_rnd_36_a_value_made_on_a_worker_arrives_on_this_thread_and_wakes_it() {
         let woken = Arc::new(AtomicBool::new(false));
         let w = woken.clone();
+        let (wake, rx) = waker();
         let here = std::thread::current().id();
         // An `Rc` value: not `Send`, as a GPU model isn't.
         let p = Pending::spawn(
@@ -87,9 +92,12 @@ mod tests {
                 assert_ne!(std::thread::current().id(), here, "made on a worker");
                 Ok(Rc::new(7))
             },
-            Some(Arc::new(move || w.store(true, Ordering::SeqCst))),
+            Some(Arc::new(move || {
+                w.store(true, Ordering::SeqCst);
+                wake();
+            })),
         );
-        let made = wait_for_it(&p).expect("made");
+        let made = wait_for_it(&p, &rx).expect("made");
         assert_eq!(*made, 7);
         assert!(woken.load(Ordering::SeqCst));
         assert!(p.take().is_none(), "taken once");
@@ -97,9 +105,11 @@ mod tests {
 
     #[test]
     fn ap_rnd_36_a_failure_or_a_panic_on_the_worker_comes_back_as_text() {
-        let p: Pending<u8> = Pending::spawn(|| anyhow::bail!("no shader"), None);
-        assert_eq!(wait_for_it(&p).err().as_deref(), Some("no shader"));
-        let p: Pending<u8> = Pending::spawn(|| panic!("boom"), None);
-        assert!(wait_for_it(&p).is_err());
+        let (wake, rx) = waker();
+        let p: Pending<u8> = Pending::spawn(|| anyhow::bail!("no shader"), Some(wake));
+        assert_eq!(wait_for_it(&p, &rx).err().as_deref(), Some("no shader"));
+        let (wake, rx) = waker();
+        let p: Pending<u8> = Pending::spawn(|| std::panic::resume_unwind(Box::new("boom")), Some(wake));
+        assert!(wait_for_it(&p, &rx).is_err());
     }
 }

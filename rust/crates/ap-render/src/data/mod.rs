@@ -20,7 +20,8 @@ use ap_render_data::assets::gdt::{GdtEntry, GdtLookup};
 use ap_render_data::assets::{
     BuiltinImages, CacheDirs, CachedImage, ImageCache, ImageClass, Lz4Files, ModelCacheLocator, PayloadReader, StockCache, ToolsGfxBackend,
 };
-use ap_render_data::conversion::images::{self as conv, ImageConversionSettings, ImageType};
+use ap_render_data::conversion::images::{self as conv, ImageConversionSettings, ImageType, IspcCompressor, IspcFormat};
+use ap_render_data::io::{DataError, DataResult};
 use ap_render_data::conversion::{ApexToolsGfxCache, CacheOrigin, CachePolicy, ConversionLog};
 use ap_render_data::hashing::Signatures;
 use ap_render_data::shaders::{ShaderCache, ShaderCachePaths, ShaderCachePolicy};
@@ -304,17 +305,12 @@ impl RenderData {
             if !self.policy.convert_missing {
                 return None;
             }
-            let ispc = match self.ispc() {
-                Ok(ispc) => ispc,
-                Err(reason) => {
-                    let _ = blocked.set(reason.to_owned());
-                    return None;
-                }
-            };
+            // The DLL is loaded when a block format needs it, as the C# does (BC4/BC5 and uncompressed never ask).
+            let ispc = LazyIspc { data: self, blocked };
             let label = format!("{} ({})", src.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), settings.settings_directory());
             let r = self
                 .apex_cache
-                .get_or_convert(&apex, &label, || conv::convert_face(&src, &settings, face, ispc), !self.policy.use_apex_cache, &ConversionLog::new())
+                .get_or_convert(&apex, &label, || conv::convert_face(&src, &settings, face, &ispc), !self.policy.use_apex_cache, &ConversionLog::new())
                 .ok()?;
             if r.origin == CacheOrigin::ApexConverted {
                 // A new cache file: the folder index no longer matches the folders (AP-DATA-82).
@@ -385,6 +381,25 @@ impl RenderData {
     }
 }
 
+/// The converter as the image conversion sees it: the install's DLL, loaded on the first BC1/BC3/BC6H/BC7 level. When it
+/// can't be, the reason goes to `blocked` and the level fails, so only images that need the DLL fail.
+struct LazyIspc<'a> {
+    data: &'a RenderData,
+    blocked: &'a OnceLock<String>,
+}
+
+impl IspcCompressor for LazyIspc<'_> {
+    fn compress(&self, format: IspcFormat, src: &[u8], width: usize, height: usize, bytes_per_pixel: usize, dst: &mut [u8]) -> DataResult<()> {
+        match self.data.ispc() {
+            Ok(dll) => dll.compress(format, src, width, height, bytes_per_pixel, dst),
+            Err(reason) => {
+                let _ = self.blocked.set(reason.to_owned());
+                Err(DataError::Unsupported(reason.to_owned()))
+            }
+        }
+    }
+}
+
 /// The stock caches' manifests as a lookup, made on first use.
 struct StockManifests(PathBuf, OnceLock<ap_render_data::assets::StockManifestLookup>);
 
@@ -440,6 +455,23 @@ mod tests {
         v
     }
 
+    /// A 4x4 RGBA PNG: the smallest source the block formats accept.
+    fn png4() -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, 4, 4);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let pixels: Vec<u8> = (0..16u8).flat_map(|i| [i * 16, 255 - i * 8, 40, 255]).collect();
+        enc.write_header().unwrap().write_image_data(&pixels).unwrap();
+        out
+    }
+
+    fn image_asset_with(name: &str, base_image: &str, extra: &[(&str, &str)]) -> GdtEntry {
+        let mut e = image_asset(name, base_image);
+        e.fields.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        e
+    }
+
     fn image_asset(name: &str, base_image: &str) -> GdtEntry {
         let fields = HashMap::from([("baseImage".to_string(), base_image.to_string())]);
         GdtEntry { name: name.into(), gdf: Some("image.gdf".into()), parent: None, fields, source_file: "test.gdt".into() }
@@ -484,7 +516,7 @@ mod tests {
     fn ap_data_83_an_image_resolves_from_its_first_comma_part_through_apes_cache_then_apexs() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let source = put(&root.join("textures\\rock_c.png"), b"pixels");
+        let source = put(&root.join("textures\\rock_c.png"), &png4());
         let base = "textures\\rock_c.png,ignored options";
         let data = open(root, vec![image_asset("rock_c", base)]);
         // The settings and the cache path APE and Apex both use for this source and face.
@@ -535,8 +567,8 @@ mod tests {
     fn ap_convmsg_fix_a_converter_that_is_not_installed_is_one_message_naming_the_dll() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        put(&root.join("textures\\rock_c.png"), b"pixels");
-        put(&root.join("textures\\stone_c.png"), b"pixels");
+        put(&root.join("textures\\rock_c.png"), &png4());
+        put(&root.join("textures\\stone_c.png"), &png4());
         let data = open(root, vec![image_asset("rock_c", "textures\\rock_c.png"), image_asset("stone_c", "textures\\stone_c.png")]);
         let want = format!("Apex can't convert images: {} not found", root.join("bin").join(crate::ispc::DLL_NAME).display());
         for name in ["rock_c", "stone_c"] {
@@ -553,7 +585,7 @@ mod tests {
     fn ap_convmsg_fix_a_dll_without_the_export_names_the_export_and_the_dll() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        put(&root.join("textures\\rock_c.png"), b"pixels");
+        put(&root.join("textures\\rock_c.png"), &png4());
         let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
         let dll = put(&root.join("bin\\ispc_texcomp64r.dll"), &std::fs::read(system.join("System32").join("version.dll")).unwrap());
         let data = open(root, vec![image_asset("rock_c", "textures\\rock_c.png")]);
@@ -561,5 +593,28 @@ mod tests {
         let want = format!("Apex can't convert images: {} has no export CompressBlocksBC1", dll.display());
         assert_eq!(r.error.as_deref(), Some(want.as_str()));
         assert!(r.converter_blocked);
+    }
+
+    /// C# loads ispc_texcomp64r.dll only when a BC1/BC3/BC6H/BC7 level is compressed; BC4/BC5 and uncompressed images
+    /// never ask for it.
+    #[test]
+    fn ap_data_83_only_the_formats_that_need_the_dll_fail_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(&root.join("textures\\a.png"), &png4());
+        let uncomp = image_asset_with("uncomp", "textures\\a.png", &[("semantic", "colorMap"), ("compressionMethod", "uncompressed"), ("noMipMaps", "1")]);
+        let bc5 = image_asset_with("bc5", "textures\\a.png", &[("semantic", "Two Channel"), ("noMipMaps", "1")]);
+        let bc4 = image_asset_with("bc4", "textures\\a.png", &[("semantic", "One Channel"), ("noMipMaps", "1")]);
+        let bc7 = image_asset_with("bc7", "textures\\a.png", &[("semantic", "colorMap"), ("noMipMaps", "1")]);
+        let data = open(root, vec![uncomp, bc5, bc4, bc7]);
+        for name in ["uncomp", "bc5", "bc4"] {
+            let r = data.resolve_image(&texture(name));
+            assert!(r.image.is_some() && r.error.is_none() && !r.converter_blocked, "{name}: {:?}", r.error);
+            assert_eq!(r.origin, CacheOrigin::ApexConverted, "{name}");
+        }
+        let want = format!("Apex can't convert images: {} not found", root.join("bin").join(crate::ispc::DLL_NAME).display());
+        let r = data.resolve_image(&texture("bc7"));
+        assert_eq!(r.error.as_deref(), Some(want.as_str()));
+        assert!(r.converter_blocked && r.image.is_none());
     }
 }
