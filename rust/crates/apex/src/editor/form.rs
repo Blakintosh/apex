@@ -448,6 +448,10 @@ pub enum Line {
     Matrix(usize),
     /// A deffile button group (AP-EDT-14): an index into the editor's groups.
     Buttons(usize),
+    /// An extension's off line with Turn on, leading the form (AP-EXT-08): an index into the editor's off lines.
+    Off(usize),
+    /// A notice under an extension section's header (AP-EXT-08): the form section and the notice's place in it.
+    Notice(usize, usize),
 }
 
 /// What decides which lines show.

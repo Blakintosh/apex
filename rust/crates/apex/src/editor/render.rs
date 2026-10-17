@@ -358,8 +358,35 @@ impl AssetEditor {
             Some(Line::Vector(parts)) => self.vector_row(&parts, window, cx),
             Some(Line::Matrix(s)) => self.matrix(s, window, cx),
             Some(Line::Buttons(g)) => self.buttons_row(g, window, cx),
+            Some(Line::Off(k)) => self.off_line(k, cx),
+            Some(Line::Notice(s, k)) => {
+                let notice = self.ext_decor.notices.get(&s).and_then(|n| n.get(k)).cloned().unwrap_or_default();
+                hstack()
+                    .pad_x(Space::S4)
+                    .pad_y(Space::S1)
+                    .child(text(Text::Body, notice).fg(Fg::Muted))
+                    .into_any_element()
+            }
             None => hstack().into_any_element(),
         }
+    }
+
+    /// An extension's off line: what the manifest says, with Turn on beside it (AP-EXT-08).
+    fn off_line(&self, k: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(off) = self.ext_decor.off.get(k) else { return hstack().into_any_element() };
+        let this = cx.entity();
+        hstack()
+            .pad_x(Space::S3)
+            .pad_y(Space::S2)
+            .gap(Space::S3)
+            .align(Align::Center)
+            .child(text(Text::Body, off.text.clone()).fg(Fg::Muted))
+            .child(
+                Button::new(("turn-on", k), "Turn on")
+                    .size(ControlSize::Compact)
+                    .on_click(move |_, window, cx| this.update(cx, |e, cx| e.turn_on(k, window, cx))),
+            )
+            .into_any_element()
     }
 
     fn section_heading(&self, s: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -382,7 +409,30 @@ impl AssetEditor {
         );
         // An extension's section says whose it is; one that folds while empty says how much it holds and opens from its
         // heading.
-        let tag = section.extension.clone().map(|id| text(Text::Mono, id).fg(Fg::Subtle));
+        let tip = section.extension.as_deref().and_then(|id| self.extension_tip_of(id, cx));
+        let tag = section.extension.clone().map(|id| {
+            let tag = text(Text::Mono, id).fg(Fg::Subtle);
+            match &tip {
+                Some(tip) => tag.tooltip(tip.clone()),
+                None => tag,
+            }
+        });
+        // The first section of an extension with an export, while it is on, offers the export (AP-EXT-16).
+        let export = section.extension.as_deref().and_then(|id| {
+            let first = self.form.sections.iter().position(|s| s.extension.as_deref() == Some(id)) == Some(s);
+            let (_, command) = self.ext_decor.exports.iter().find(|(x, _)| x == id).filter(|_| first)?;
+            let asset = self.header.name.to_string();
+            let manifest = &self.ext_schemas.iter().find(|x| x.id() == id)?.manifest;
+            let tip = ap_ext::export::export_tip(manifest.export.as_ref()?, &asset);
+            let (this, id) = (cx.entity(), id.to_owned());
+            Some(
+                Button::new(("export", s), command.clone())
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Compact)
+                    .tooltip(tip)
+                    .on_click(move |_, _, cx| this.update(cx, |e, cx| e.copy_export(&id, cx))),
+            )
+        });
         let title: AnyElement = if section.collapsible {
             let folded = self.folded.contains(&s);
             let own_of = |i: usize| self.own[i].clone();
@@ -402,7 +452,11 @@ impl AssetEditor {
                 .child(text(Text::Caption, held).fg(Fg::Subtle))
                 .into_any_element()
         } else {
-            text(Text::BodyStrong, section.name.clone()).into_any_element()
+            let name = text(Text::BodyStrong, section.name.clone());
+            match &tip {
+                Some(tip) => name.tooltip(tip.clone()).into_any_element(),
+                None => name.into_any_element(),
+            }
         };
         hstack()
             .pad_x(Space::S3)
@@ -412,6 +466,7 @@ impl AssetEditor {
             .child(title)
             .children(tag)
             .child(spacer())
+            .children(export)
             .children(toggle)
             .into_any_element()
     }
@@ -485,9 +540,12 @@ impl AssetEditor {
             Some(Widget::File(f)) => row.editor(f).no_strike(),
             Some(Widget::Suggest(f)) => row.editor(f),
             Some(Widget::Slots(f)) => row.editor(f).no_strike().tall().wide(),
-            Some(Widget::Toggle) | None => {
+            Some(Widget::Toggle(_)) | None => {
                 let this = cx.entity();
                 let mut toggle = Checkbox::new(("toggle", p), if on { "On" } else { "Off" }, on).mono();
+                if let Some(Widget::Toggle(handle)) = self.widgets.get(&p) {
+                    toggle = toggle.focus_handle(handle.clone());
+                }
                 if disabled {
                     toggle = toggle.disabled(self.disabled_reason(p));
                 } else {

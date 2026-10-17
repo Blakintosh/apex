@@ -445,7 +445,7 @@ impl Dock {
                 Widget::File(w) => w.clone().into_any_element(),
                 Widget::Suggest(w) => w.clone().into_any_element(),
                 Widget::Slots(w) => w.clone().into_any_element(),
-                Widget::Toggle => return None,
+                Widget::Toggle(_) => return None,
             })
         };
         let frame_cell = match (f.frame.is_some() && f.linked.is_none()).then(|| field(f.frame)).flatten() {

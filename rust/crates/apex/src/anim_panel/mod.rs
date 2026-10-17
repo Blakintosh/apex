@@ -315,7 +315,7 @@ impl AssetEditor {
                     Line::Subgroup(t) => rows = rows.child(text(Text::Caption, t).fg(Fg::Muted)),
                     // Deffile button groups show as their buttons (AP-ANIM-07).
                     Line::Buttons(g) => rows = rows.child(self.buttons_row(g, window, cx)),
-                    Line::Matrix(_) | Line::Section(_) => {}
+                    Line::Matrix(_) | Line::Section(_) | Line::Off(_) | Line::Notice(..) => {}
                 }
             }
             card = card.child(divider()).child(rows);
@@ -347,7 +347,7 @@ impl AssetEditor {
             Some(Widget::File(f)) => f.clone().into_any_element(),
             Some(Widget::Suggest(f)) => f.clone().into_any_element(),
             Some(Widget::Slots(f)) => f.clone().into_any_element(),
-            Some(Widget::Toggle) | None => {
+            Some(Widget::Toggle(_)) | None => {
                 let on = st.value == "1";
                 let this = cx.entity();
                 let mut toggle = Checkbox::new(("panel-toggle", p), def.label.clone(), on);

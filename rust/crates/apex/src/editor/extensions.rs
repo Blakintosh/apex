@@ -13,9 +13,55 @@ use ap_model::store::{AssetStore, EditOutcome};
 use ap_model::validate::Lookup;
 use titanium::prelude::*;
 
-use super::form::{ExtSlot, FormProp, PropState};
+use super::form::{ExtSlot, FormProp, Line, PropState, View};
 use super::{AssetEditor, EditorEvent};
 use crate::clock;
+
+/// One probe for the app: it reads a consumer's file again only when the file changes (AP-EXT-08).
+fn probe() -> &'static ap_ext::consumer::ConsumerProbe {
+    static PROBE: std::sync::OnceLock<ap_ext::consumer::ConsumerProbe> = std::sync::OnceLock::new();
+    PROBE.get_or_init(ap_ext::consumer::ConsumerProbe::new)
+}
+
+/// An extension that is off for the asset: the line that leads the form, and the switch Turn on sets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Off {
+    pub text: String,
+    /// The switch's row in the form.
+    pub switch: usize,
+}
+
+/// What the asset's extensions add around the deffile's lines (AP-EXT-08, -16).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Decor {
+    pub off: Vec<Off>,
+    /// The notice lines under each extension section's header (form section), while the extension is on.
+    pub notices: HashMap<usize, Vec<String>>,
+    /// The extensions with an export that are on: (id, the command's name).
+    pub exports: Vec<(String, String)>,
+}
+
+/// The form's lines with the off lines first (the plain form only) and each notice under its section's heading. A
+/// section with no rows under its heading (folded, emptied by a filter) shows no notice.
+pub(super) fn decorate(lines: Vec<Line>, decor: &Decor, view: View) -> Vec<Line> {
+    if decor.off.is_empty() && decor.notices.is_empty() {
+        return lines;
+    }
+    let mut out = Vec::with_capacity(lines.len() + decor.off.len());
+    if view == View::All {
+        out.extend((0..decor.off.len()).map(Line::Off));
+    }
+    for (k, line) in lines.iter().enumerate() {
+        out.push(line.clone());
+        if let Line::Section(s) = line
+            && lines.get(k + 1).is_some_and(|next| !matches!(next, Line::Section(_)))
+            && let Some(notices) = decor.notices.get(s)
+        {
+            out.extend((0..notices.len()).map(|n| Line::Notice(*s, n)));
+        }
+    }
+    out
+}
 
 /// An asset's extensions as the form reads them once per recompute.
 pub(super) struct Read {
@@ -37,6 +83,40 @@ impl Read {
             }
         }
         Read { ext, visible }
+    }
+
+    /// The off lines, notices and exports for the asset's form. `root` is the BO3 install the consumer check reads.
+    pub fn decor(&self, form: &super::form::Form, root: Option<&std::path::Path>) -> Decor {
+        let mut decor = Decor::default();
+        for (i, schema) in self.ext.schemas.iter().enumerate() {
+            let manifest = &schema.manifest;
+            if !self.ext.is_on(i) {
+                let switch = schema.enabled_by().and_then(|k| form.find(k)).filter(|&p| form.props[p].ext.is_some());
+                if let (Some(text), Some(switch)) = (manifest.off_notice.as_ref(), switch) {
+                    decor.off.push(Off { text: text.clone(), switch });
+                }
+                continue;
+            }
+            if let Some(export) = &manifest.export {
+                decor.exports.push((manifest.id.clone(), export.command.clone()));
+            }
+            let sections = form.sections.iter().enumerate().filter(|(_, s)| {
+                s.extension.as_deref().is_some_and(|id| ap_gdf::ci::eq_ignore_case(id, schema.id()))
+            });
+            for (k, ((s, _), section)) in sections.zip(&schema.sections).enumerate() {
+                let mut lines = Vec::new();
+                if k == 0
+                    && let Some(n) = probe().notice_for(manifest, root)
+                {
+                    lines.push(n.to_owned());
+                }
+                lines.extend(section.notice.clone());
+                if !lines.is_empty() {
+                    decor.notices.insert(s, lines);
+                }
+            }
+        }
+        decor
     }
 
     /// `prop`'s state, and the value the asset holds itself (for the Set view).
@@ -70,6 +150,42 @@ impl Read {
 }
 
 impl AssetEditor {
+    /// Turn on (an off line, AP-EXT-08): the switch goes on as if clicked, one undo step, and the keyboard lands on
+    /// the switch.
+    pub(super) fn turn_on(&mut self, off: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(switch) = self.ext_decor.off.get(off).map(|o| o.switch) else { return };
+        self.write_extension(switch, Some("1".to_owned()), false, window, cx);
+        let key = self.form.props[switch].def.key.clone();
+        self.go_to_property(&key, window, cx);
+    }
+
+    /// The export of extension `id` for the open asset, copied: the status says how many values went (AP-EXT-16).
+    pub fn copy_export(&mut self, id: &str, cx: &mut Context<Self>) {
+        let name = self.header.name.to_string();
+        let ext = AssetExtensions::read(&self.document.read(cx).store, self.id, self.ext_schemas.clone());
+        let Some(i) = ext.index_of(id).filter(|&i| ext.is_on(i)) else { return };
+        let Some(text) = ext.export_text(i, &name) else { return };
+        let manifest = ext.schemas[i].manifest.clone();
+        let Some(export) = manifest.export.as_ref() else { return };
+        let status = ap_ext::export::copied_status(export, manifest.display_title(), &name, &text);
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.emit(EditorEvent::Status(status.into()));
+    }
+
+    /// The extensions with an export that are on for the asset: (id, command name, tooltip) (the palette's `>` list).
+    pub fn palette_exports(&self) -> Vec<(String, String)> {
+        self.ext_decor.exports.clone()
+    }
+
+    /// The tooltip of an extension section's header: where it comes from, its version, the `.gdtx`, its notes (AP-EXT-09).
+    pub(super) fn extension_tip_of(&self, id: &str, cx: &App) -> Option<String> {
+        let schema = self.ext_schemas.iter().find(|s| ap_gdf::ci::eq_ignore_case(s.id(), id))?;
+        let store = &self.document.read(cx).store;
+        let sidecar = ap_model::sidecar::path_for(std::path::Path::new(store.gdt(store.record(self.id).gdt()).file_name()));
+        let name = sidecar.file_name()?.to_string_lossy().into_owned();
+        Some(ap_ext::asset::extension_tip(&schema.manifest, &name))
+    }
+
     /// Writes extension row `i` (`None` takes the asset's own value away, so it inherits): a field through
     /// `write_field`, a record table's rows (joined) through `write_records`, one undo step each (AP-UNDO-11).
     pub(super) fn write_extension(
@@ -168,7 +284,27 @@ pub(super) fn rows_text(undo: bool, label: &str, mut numbers: Vec<(u32, bool, bo
 
 #[cfg(test)]
 mod tests {
-    use super::rows_text;
+    use super::*;
+
+    #[test]
+    fn ap_ext_08_off_lines_lead_the_plain_form_and_notices_sit_under_a_shown_heading() {
+        let decor = Decor {
+            off: vec![Off { text: "off".into(), switch: 0 }],
+            notices: HashMap::from([(1, vec!["a".to_owned(), "b".to_owned()])]),
+            exports: Vec::new(),
+        };
+        let lines = vec![Line::Section(0), Line::Prop(0), Line::Section(1), Line::Prop(1)];
+        let plain = decorate(lines.clone(), &decor, View::All);
+        assert_eq!(
+            plain,
+            [Line::Off(0), Line::Section(0), Line::Prop(0), Line::Section(1), Line::Notice(1, 0), Line::Notice(1, 1), Line::Prop(1)]
+        );
+        assert_eq!(decorate(lines, &decor, View::Set)[0], Line::Section(0), "no off line outside the plain form");
+        let folded = decorate(vec![Line::Section(0), Line::Section(1)], &decor, View::All);
+        assert!(!folded.iter().any(|l| matches!(l, Line::Notice(..))), "a heading with nothing under it shows no notice");
+        let last = decorate(vec![Line::Section(1)], &decor, View::All);
+        assert!(!last.iter().any(|l| matches!(l, Line::Notice(..))));
+    }
 
     #[test]
     fn ap_undo_06_a_record_table_step_reads_by_its_rows() {

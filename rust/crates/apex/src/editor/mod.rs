@@ -128,6 +128,8 @@ pub struct AssetEditor {
     links: Option<(u64, std::rc::Rc<inspector::Links>)>,
     // ── Extensions (extensions.rs, records.rs): the type's extension schemas and each record table's view state ──
     ext_schemas: Arc<Vec<ap_ext::ExtensionSchema>>,
+    /// The off lines, notices and exports of the asset's extensions, worked out with its states.
+    ext_decor: extensions::Decor,
     records: HashMap<usize, records::Records>,
     /// Where the user came from when this tab was opened by following a reference (the header says so).
     opened_from: Option<SharedString>,
@@ -226,6 +228,7 @@ impl AssetEditor {
             browse: None,
             links: None,
             ext_schemas: Arc::default(),
+            ext_decor: Default::default(),
             records: HashMap::new(),
             inspector_view,
             inspector_key: None,
@@ -398,6 +401,7 @@ impl AssetEditor {
         };
         self.states = states;
         self.own = own;
+        self.ext_decor = ext.as_ref().map(|e| e.decor(&self.form, install.as_deref())).unwrap_or_default();
         let own_of = |i: usize| self.own[i].clone();
         // The deffile's rules showed or hid rows: the label column fits the labels shown now (AP-EDT-42).
         let shown = self.states.iter().filter(|s| !s.hidden).count();
@@ -472,7 +476,8 @@ impl AssetEditor {
             buttons: &places,
             folded: &self.folded,
         };
-        form::lines(&self.form, &self.states, &own_of, &filter)
+        let lines = form::lines(&self.form, &self.states, &own_of, &filter);
+        extensions::decorate(lines, &self.ext_decor, self.view)
     }
 
     /// The store changed (an edit here or elsewhere, undo): re-run the deffile if the asset's values moved what it

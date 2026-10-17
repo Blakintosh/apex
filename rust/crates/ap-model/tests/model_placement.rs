@@ -222,3 +222,36 @@ fn ap_undo_09_save_keeps_value_history_and_rebases() {
     assert_eq!(store.value(gun, "damage"), Some("30"));
     assert_eq!(store.change_count(gun), 1, "undoing past a save makes the value unsaved again");
 }
+
+fn with_block() -> Vec<(&'static str, String)> {
+    let mut files = two();
+    files.push(("source_data/a.gdtx", gdt(&block("gun", "weapon-tech", &[("k", "1")]))));
+    files
+}
+
+#[test]
+fn ap_ext_17_a_move_takes_the_block_along_and_its_undo_brings_it_back() {
+    let (mut store, _, g) = open(&with_block());
+    let gun = id(&store, "gun");
+    store.move_into(&[gun], g[1], t(0)).unwrap();
+    assert_eq!(store.extension_value(gun, "weapon-tech", "k").as_deref(), Some("1"), "the block follows the asset");
+    assert!(store.gdt(g[1]).sidecar().is_some(), "the new GDT holds it");
+    store.undo(None, false, t(1));
+    assert_eq!(store.record(gun).gdt(), g[0]);
+    assert_eq!(store.extension_value(gun, "weapon-tech", "k").as_deref(), Some("1"));
+}
+
+#[test]
+fn ap_ext_17_a_duplicate_carries_the_block_and_discard_all_removes_both() {
+    let (mut store, _, g) = open(&with_block());
+    let gun = id(&store, "gun");
+    let copy = store.duplicate(gun).unwrap();
+    assert_eq!(store.extension_value(copy, "weapon-tech", "k").as_deref(), Some("1"), "the copy has the block");
+    assert_eq!(store.extension_value(gun, "weapon-tech", "k").as_deref(), Some("1"));
+    store.move_into(&[gun], g[2], t(0)).unwrap();
+    store.discard_all();
+    assert!(store.find_in_gdt(g[0], "gun").is_some());
+    assert_eq!(store.record(gun).gdt(), g[0], "Discard all puts the asset back");
+    assert_eq!(store.extension_value(gun, "weapon-tech", "k").as_deref(), Some("1"));
+    assert!(store.gdt(g[2]).sidecar().is_none(), "nothing left in the GDT it moved to");
+}

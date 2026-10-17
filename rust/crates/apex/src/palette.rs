@@ -91,6 +91,8 @@ pub struct Snapshot {
     pub buttons: Vec<(usize, usize, String)>,
     /// "Turn on <extension> for N assets" over the selection (AP-BRW-45).
     pub bulk: Vec<crate::explorer::bulk::Offer>,
+    /// The open asset's extension exports while the extension is on: (extension id, command) (AP-EXT-16).
+    pub exports: Vec<(String, String)>,
 }
 
 impl Snapshot {
@@ -115,7 +117,9 @@ impl Snapshot {
         let explorer_gdt = bench.explorer.read(cx).paste_target(cx);
         let buttons = editor.as_ref().map(|e| e.read(cx).palette_buttons()).unwrap_or_default();
         let asset_name = active.zip(document).map(|(id, d)| d.store.record(id).name().to_owned()).unwrap_or_default();
+        let exports = editor.as_ref().map(|e| e.read(cx).palette_exports()).unwrap_or_default();
         Snapshot {
+            exports,
             bulk: bench.bulk_offers(cx),
             back: bench.history_target_name(Command::Back, cx),
             forward: bench.history_target_name(Command::Forward, cx),
@@ -140,6 +144,8 @@ enum Pick {
     Button(usize, usize),
     Property(String),
     Gdt(GdtId),
+    /// An extension's export of the open asset, copied: its place in the snapshot's exports.
+    Export(usize),
     /// An extension switched on or off for the selection: its place in the snapshot's offers.
     Bulk(usize),
 }
@@ -341,6 +347,18 @@ impl Palette {
                 glyph: Some(BUTTON_GLYPH.into()),
                 ..Default::default()
             });
+        }
+        // The open asset's extension exports (AP-EXT-16, AP-CMD-50).
+        for (i, (_, command)) in self.snap.exports.iter().enumerate() {
+            if text_score(command, q).is_some() {
+                self.rows.push(Pick::Export(i));
+                items.push(PaletteItem {
+                    title: command.clone().into(),
+                    detail: format!("{}, its own and inherited values", self.snap.asset_name).into(),
+                    glyph: Some("⧉".into()),
+                    ..Default::default()
+                });
+            }
         }
         // Extensions switched on or off for the selected assets (AP-BRW-45).
         for (i, offer) in self.snap.bulk.iter().enumerate() {
@@ -568,6 +586,13 @@ impl PaletteSource for Palette {
                 let (group, button) = (*group, *button);
                 if let Some(editor) = self.snap.editor.as_ref().and_then(WeakEntity::upgrade) {
                     editor.update(cx, |e, cx| e.press_button(group, button, window, cx));
+                }
+            }
+            Pick::Export(i) => {
+                if let Some((id, _)) = self.snap.exports.get(*i).cloned()
+                    && let Some(editor) = self.snap.editor.as_ref().and_then(WeakEntity::upgrade)
+                {
+                    editor.update(cx, |e, cx| e.copy_export(&id, cx));
                 }
             }
             Pick::Bulk(i) => {

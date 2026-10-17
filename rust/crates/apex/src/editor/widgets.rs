@@ -7,7 +7,7 @@ use std::rc::Rc;
 use ap_gdf::{PropertyDef, PropertyKind, PropertyTextEditor};
 use ap_model::lines::{self, LineShape};
 use ap_model::query;
-use titanium::actions::Focusable as _;
+use titanium::actions::{FocusHandle, Focusable as _};
 use titanium::prelude::*;
 
 use super::form::{self, PropState};
@@ -61,8 +61,8 @@ pub enum Widget {
     Lines(Entity<LineListEditor>, LineShape),
     /// A skinOverride list laid out by the model's surfaces (AP-PROP-21).
     Slots(Entity<SlotList>),
-    /// A checkbox, drawn fresh each frame.
-    Toggle,
+    /// A checkbox, drawn fresh each frame; the handle lets a Tab into it select its row (AP-EDT-24).
+    Toggle(FocusHandle),
 }
 
 /// The Asset kind's dot for a reference field: the type's family, or none (a grey dot) for a type without one.
@@ -96,7 +96,7 @@ impl AssetEditor {
         let st = self.states[i].clone();
         let widget = match kind_of(&def) {
             FieldKind::Number => self.make_number(i, &def, &st, window, cx),
-            FieldKind::Toggle => Widget::Toggle,
+            FieldKind::Toggle => Widget::Toggle(cx.focus_handle()),
             FieldKind::Choice => self.make_choice(i, &def, &st, window, cx),
             FieldKind::Ref => self.make_ref(i, &def, &st, window, cx),
             FieldKind::Lines => self.make_lines(i, &def, &st, window, cx),
@@ -456,7 +456,7 @@ impl AssetEditor {
                     }
                 });
             }
-            Some(Widget::Toggle) | None => {}
+            Some(Widget::Toggle(_)) | None => {}
         }
     }
 

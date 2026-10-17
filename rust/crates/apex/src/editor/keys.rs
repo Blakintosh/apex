@@ -22,7 +22,7 @@ impl AssetEditor {
             Widget::Color(f) => f.read(cx).focus_handle(cx),
             Widget::Lines(f, _) => f.read(cx).focus_handle(cx),
             Widget::Slots(f) => f.read(cx).focus_handle(cx),
-            Widget::Toggle => return None,
+            Widget::Toggle(_) => return None,
         })
     }
 
@@ -32,7 +32,7 @@ impl AssetEditor {
             let held = match w {
                 Widget::Lines(f, _) => f.read(cx).has_focus(window, cx),
                 Widget::Slots(f) => f.read(cx).has_focus(window, cx),
-                Widget::Toggle => false,
+                Widget::Toggle(h) => h.contains_focused(window, cx),
                 _ => self.widget_focus(i, cx).is_some_and(|h| h.contains_focused(window, cx)),
             };
             held.then_some(i)
