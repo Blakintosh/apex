@@ -6,5 +6,12 @@ key enter
 expect role:status | value ~ Opened h1_ak47_mp
 click role:textinput "Filter properties"
 type wtEnabled
+# AP-PROP-11: a toggle reads On or Off and a click flips it between 1 and 0 (the stored value).
+expect role:checkbox "On"
+click role:checkbox "On"
+expect role:checkbox "Off"
+click role:checkbox "Off"
+expect role:checkbox "On"
+
 hover role:label "Enabled"
 

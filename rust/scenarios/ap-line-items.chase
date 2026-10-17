@@ -1,4 +1,4 @@
-# AP-LINE-03/-06/-14/-15, AP-PROP-19/-22/-62/-72: tag items suggest the model's bones and commit on a pick; a slot's
+# AP-LINE-03/-06/-14/-15, AP-PROP-19/-22/-62/-70/-71/-72: tag items suggest the model's bones and commit on a pick; a slot's
 # Replace button is its tab stop and opens its menu from the keyboard; a line list in a table cell is a summary that
 # opens the list in a popup, closes on Esc (the keyboard back on the summary) and on a click outside.
 expect role:status | value ~ Loaded
@@ -18,6 +18,17 @@ key enter
 expect role:textinput "Hide Tags 2" | value ~ tag_other
 expect role:textinput "Add a tag" | focused
 key escape
+
+# AP-PROP-71, -70: Esc puts typing in an item back; an item cleared and committed with Enter goes away.
+click role:textinput "Hide Tags 1"
+type zz
+key escape
+expect role:textinput "Hide Tags 1" | value ~ tag_flash
+click role:textinput "Hide Tags 2"
+key ctrl-a
+key backspace
+key enter
+expect no role:textinput "Hide Tags 2"
 click role:button "Clear search"
 
 # A model's slots: Replace is the stop, Enter opens the menu, Esc gives the keyboard back, ↓ walks the slots.

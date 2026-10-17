@@ -242,7 +242,7 @@ impl AssetEditor {
         let field = cx.new(|cx| ChoiceField::new(def.label.clone(), options, at, window, cx));
         let sub = cx.subscribe_in(&field, window, move |this: &mut Self, _, ChoiceEvent::Pick(k), window, cx| {
             let picked = match this.widgets.get(&i) {
-                Some(Widget::Choice(_, values)) => values.get(*k).cloned(),
+                Some(Widget::Choice(_, values)) => picked_value(values, *k),
                 _ => None,
             };
             if let Some(value) = picked {
@@ -311,8 +311,8 @@ impl AssetEditor {
         let sub = cx.subscribe_in(&input, window, move |this: &mut Self, input, event: &TextInputEvent, window, cx| {
             if matches!(event, TextInputEvent::PressEnter { .. } | TextInputEvent::Blur) {
                 let typed = input.read(cx).value().to_string();
-                if typed != this.states[i].value {
-                    this.write(i, Some(typed), false, window, cx);
+                if let Some(value) = text_commit(&typed, &this.states[i].value) {
+                    this.write(i, Some(value), false, window, cx);
                 }
                 if matches!(event, TextInputEvent::PressEnter { .. }) {
                     input.update(cx, |input, cx| input.select_all(window, cx));
@@ -580,7 +580,7 @@ impl AssetEditor {
             .into_iter()
             .map(|t| winx::file_dialog::FileType { name: t.name, patterns: t.patterns })
             .collect();
-        let title = format!("Choose {}", def.label);
+        let title = browse_title(&def.label);
         let pick = cx.guarded_spawn(move || winx::file_dialog::open_file(&title, Some(&start), &types));
         self.browse = Some(cx.spawn_in(window, async move |this, cx| {
             match pick.await {
@@ -626,6 +626,22 @@ impl AssetEditor {
 /// What a disabled row's tooltip says (AP-PROP-42). Naming the enabler (AP-EDT-13) needs the speculative deffile
 /// search, which isn't wired yet.
 pub const DISABLED: &str = "Disabled by a rule in this type's deffile for the asset's current values.";
+
+/// What a text field commits on Enter or focus loss (AP-PROP-03): the typed text when it differs from the stored value,
+/// else nothing.
+pub(crate) fn text_commit(typed: &str, stored: &str) -> Option<String> {
+    (typed != stored).then(|| typed.to_owned())
+}
+
+/// The value a dropdown pick stores (AP-PROP-13): the option's stored value at the picked index, never its label.
+pub(crate) fn picked_value(values: &[String], index: usize) -> Option<String> {
+    values.get(index).cloned()
+}
+
+/// The system picker's title for a file field (AP-PROP-17).
+pub(crate) fn browse_title(label: &str) -> String {
+    format!("Choose {label}")
+}
 
 /// A reference field's suggestions (AP-PROP-64): typed, the best 50 by rank; all, every asset of the type by name.
 pub(crate) fn suggestions(store: &ap_model::store::AssetStore, ref_type: &str, q: &RefQuery) -> Vec<RefSuggestion> {
@@ -710,5 +726,55 @@ mod tests {
         let pairs = [LineItem::pair("mtl_a", "nodraw")];
         assert_eq!(lines_value(&pairs, "", LineShape::SkinOverride), "mtl_a nodraw\\r\\n");
         assert_eq!(line_items("mtl_a nodraw\\r\\nmtl_b mtl_c", LineShape::SkinOverride)[1], LineItem::pair("mtl_b", "mtl_c"));
+    }
+
+    #[test]
+    fn ap_prop_03_a_text_field_commits_only_what_changed() {
+        assert_eq!(text_commit("same", "same"), None);
+        assert_eq!(text_commit("", "x"), Some(String::new()), "clearing a field is a change");
+        assert_eq!(text_commit("new", "old"), Some("new".into()));
+    }
+
+    #[test]
+    fn ap_prop_13_a_pick_stores_the_value_at_its_index_not_the_label() {
+        let mut d = def(PropertyKind::Choice);
+        d.choices = vec!["0".into(), "1".into()];
+        d.choice_labels = Some(vec!["Off".into(), "On".into()]);
+        let st = PropState { value: "0".into(), ..Default::default() };
+        let (_, values, _) = AssetEditor::choice_items(&d, &st);
+        assert_eq!(picked_value(&values, 1).as_deref(), Some("1"));
+        assert_eq!(picked_value(&values, 9), None);
+    }
+
+    #[test]
+    fn ap_prop_17_the_picker_is_titled_with_the_field_label() {
+        assert_eq!(browse_title("Collision map"), "Choose Collision map");
+    }
+
+    #[test]
+    fn ap_prop_14_and_15_references_resolve_against_the_loaded_store() {
+        use crate::editor::ref_exists;
+        use crate::test_assets::{root, store};
+        let s = store(
+            &[
+                root("gun_a", "xmodel", &[]),
+                root("gun_ab", "xmodel", &[]),
+                root("h1_ak47_mp", "bulletweapon", &[]),
+                root("fx_boom", "fx", &[]),
+            ],
+            &[],
+        );
+        // The type must match (AP-PROP-14): gun_a is an xmodel, not an fx.
+        assert!(ref_exists(&s, "xmodel", "gun_a"));
+        assert!(!ref_exists(&s, "fx", "gun_a"));
+        assert!(!ref_exists(&s, "xmodel", "gun_b"));
+        // weapon takes any weapon type and no other (AP-PROP-15).
+        assert!(ref_exists(&s, "weapon", "h1_ak47_mp"));
+        assert!(!ref_exists(&s, "weapon", "gun_a"));
+        let names = |v: Vec<RefSuggestion>| v.iter().map(|x| x.name.to_string()).collect::<Vec<_>>();
+        assert_eq!(names(suggestions(&s, "weapon", &RefQuery::All)), ["h1_ak47_mp"]);
+        assert_eq!(names(suggestions(&s, "xmodel", &RefQuery::All)), ["gun_a", "gun_ab"]);
+        assert_eq!(names(suggestions(&s, "xmodel", &RefQuery::Typed("gun".into()))), ["gun_a", "gun_ab"]);
+        assert!(suggestions(&s, "fx", &RefQuery::Typed("gun".into())).is_empty());
     }
 }

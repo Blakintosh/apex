@@ -300,6 +300,71 @@ mod tests {
     }
 
     #[test]
+    fn ap_edt_02_a_preview_pins_on_an_edit_or_when_ctrl_tab_lands_on_it() {
+        let mut t = Tabs::default();
+        t.open(r(1), true);
+        assert!(t.open[0].preview);
+        // An edit, a deffile button or an anim edit pins the active tab.
+        t.pin_active();
+        assert!(!t.open[0].preview);
+        // Ctrl+Tab landing on a preview tab pins it when Ctrl is released.
+        let mut t = Tabs::default();
+        t.open(r(1), false);
+        t.open(r(2), true);
+        t.select(0);
+        t.cycle(true);
+        assert_eq!(t.active_id(), Some(r(2)));
+        assert!(t.open[1].preview, "still a preview while the walk runs");
+        t.end_cycle();
+        assert!(!t.open[1].preview);
+    }
+
+    #[test]
+    fn ap_edt_03_closing_a_tab_is_not_a_visit() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        // Back holds r1 and r2 (the visits that led to r3).
+        t.close(2);
+        assert_eq!(t.active_id(), Some(r(2)), "the left neighbour takes over");
+        assert!(!t.can_go_forward());
+        assert_eq!(t.back(|_| true), Some(r(2)));
+        assert_eq!(t.back(|_| true), Some(r(1)));
+        assert_eq!(t.back(|_| true), None);
+    }
+
+    #[test]
+    fn ap_edt_35_references_and_quick_open_are_previews_and_new_tabs_are_kept() {
+        let mut t = Tabs::default();
+        t.open(r(1), true);
+        assert!(t.open[0].preview);
+        t.open(r(2), true);
+        assert_eq!((t.open.len(), t.open[0].id, t.open[0].preview), (1, r(2), true), "replaced in place");
+        t.open(r(3), false);
+        assert_eq!(t.open.len(), 2);
+        assert!(!t.open[1].preview, "New tab opens kept");
+        assert!(t.open[0].preview, "a kept open leaves the preview alone");
+    }
+
+    #[test]
+    fn ap_edt_37_the_recency_order_is_newest_first_and_a_replaced_preview_leaves_it() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        assert_eq!(t.mru(), &[r(3), r(2), r(1)]);
+        t.select(0);
+        assert_eq!(t.mru(), &[r(1), r(3), r(2)]);
+        let mut t = Tabs::default();
+        t.open(r(1), false);
+        t.open(r(2), true);
+        assert_eq!(t.mru(), &[r(2), r(1)]);
+        t.open(r(3), true);
+        assert_eq!(t.mru(), &[r(3), r(1)], "the replaced preview's id is gone");
+    }
+
+    #[test]
     fn ap_edt_history_is_capped() {
         let mut t = Tabs::default();
         for i in 0..150 {

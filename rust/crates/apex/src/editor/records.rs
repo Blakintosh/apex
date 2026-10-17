@@ -78,6 +78,17 @@ fn paste_start(marked: Option<(usize, usize)>, row: usize, rows: usize) -> usize
 }
 
 /// The left edge and width of column `c` in the cells' pane, for scrolling it into view (AP-TBL-39).
+/// The row an arrow moves to from row `r` of `n` (AP-PROP-25): None at either end, where the key falls through to the
+/// form.
+pub(super) fn step_row(r: usize, n: usize, down: bool) -> Option<usize> {
+    if down { (r + 1 < n).then_some(r + 1) } else { r.checked_sub(1) }
+}
+
+/// The marked rows after a Shift+arrow to `to` (AP-PROP-26): the anchor stays where the marking began.
+pub(super) fn mark_to(marks: Option<(usize, usize)>, r: usize, to: usize) -> (usize, usize) {
+    (marks.map_or(r, |(anchor, _)| anchor), to)
+}
+
 fn column_span(widths: &[f32], c: usize) -> (f32, f32) {
     (widths.iter().take(c).sum(), widths.get(c).copied().unwrap_or(0.))
 }
@@ -388,8 +399,7 @@ impl AssetEditor {
         let n = rows.len();
         match key {
             RecordKey::Up | RecordKey::Down => {
-                let to = if key == RecordKey::Up { r.checked_sub(1) } else { (r + 1 < n).then_some(r + 1) };
-                let Some(to) = to else { return false };
+                let Some(to) = step_row(r, n, key == RecordKey::Down) else { return false };
                 let state = self.records.entry(p).or_default();
                 state.marks = None;
                 state.pending = Some((to, c));
@@ -397,11 +407,9 @@ impl AssetEditor {
                 true
             }
             RecordKey::MarkUp | RecordKey::MarkDown => {
-                let to = if key == RecordKey::MarkUp { r.checked_sub(1) } else { (r + 1 < n).then_some(r + 1) };
-                if let Some(to) = to {
+                if let Some(to) = step_row(r, n, key == RecordKey::MarkDown) {
                     let state = self.records.entry(p).or_default();
-                    let anchor = state.marks.map_or(r, |(a, _)| a);
-                    state.marks = Some((anchor, to));
+                    state.marks = Some(mark_to(state.marks, r, to));
                     state.pending = Some((to, c));
                     cx.notify();
                 }
@@ -537,6 +545,25 @@ mod tests {
         assert_eq!((removed[&(0, 0)], removed[&(1, 0)]), ("a0", "c0"));
         assert_eq!(removed.len(), 3);
         assert_eq!(reshape(cells.clone(), Reshape::Keep), cells);
+    }
+
+    #[test]
+    fn ap_prop_25_arrows_walk_rows_and_fall_through_at_the_ends() {
+        assert_eq!(step_row(0, 3, true), Some(1));
+        assert_eq!(step_row(1, 3, true), Some(2));
+        assert_eq!(step_row(2, 3, true), None, "past the last row the form takes the key");
+        assert_eq!(step_row(2, 3, false), Some(1));
+        assert_eq!(step_row(0, 3, false), None, "above the first row the form takes the key");
+        assert_eq!(step_row(0, 0, true), None);
+    }
+
+    #[test]
+    fn ap_prop_26_marks_extend_from_the_row_marking_began() {
+        // The first Shift+arrow anchors at the row it starts on; later ones keep that anchor.
+        assert_eq!(mark_to(None, 2, 3), (2, 3));
+        assert_eq!(mark_to(Some((2, 3)), 3, 4), (2, 4));
+        // Walking back up past the anchor keeps it too, so the marked run is the span between.
+        assert_eq!(mark_to(Some((2, 4)), 4, 1), (2, 1));
     }
 
     #[test]

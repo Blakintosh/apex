@@ -343,6 +343,14 @@ mod tests {
     }
 
     #[test]
+    fn ap_edt_31_go_to_reference_and_reveal_have_their_keys() {
+        assert!(Command::GoToReference.info().keys.contains(&"f12"));
+        assert!(Command::Reveal.info().keys.contains(&"alt-f1"));
+        assert_eq!(Command::GoToParent.info().name, "Open parent");
+        assert_eq!(Command::CopyName.info().name, "Copy name");
+    }
+
+    #[test]
     fn no_window_key_is_a_bare_letter() {
         // Bare keys in the window scope would fire while typing in a field (AP-CMD-03).
         for info in ALL.iter().filter(|i| i.scope == Scope::Window) {

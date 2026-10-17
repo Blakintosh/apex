@@ -318,6 +318,23 @@ mod tests {
         assert_eq!(tidy_surfaces(names), ["MTL_a", "mtl_b"]);
     }
 
+    #[test]
+    fn ap_prop_17_the_picker_opens_in_the_files_folder_else_the_field_root_else_the_install() {
+        use ap_gdf::PropertyKind;
+        let install = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut def = PropertyDef::new("path", "Path", "c", PropertyKind::Text, "");
+        // Nothing set: the field's folder when it exists.
+        def.relative_root = "src".into();
+        assert_eq!(start_dir(install, &def, ""), install.join("src"));
+        // A folder that doesn't exist falls back to the install.
+        def.relative_root = "no_such_folder".into();
+        assert_eq!(start_dir(install, &def, ""), install.to_path_buf());
+        // The current file's folder, when that exists.
+        def.relative_root = String::new();
+        assert_eq!(start_dir(install, &def, r"src\field_files.rs"), install.join("src"));
+        assert_eq!(start_dir(install, &def, r"no_such_folder\x.xmodel"), install.to_path_buf());
+    }
+
     /// The probe cache and the listings are process-wide: the tests that use them take turns.
     static TURNS: Mutex<()> = Mutex::new(());
 

@@ -525,7 +525,7 @@ impl AssetEditor {
                 .on_hint(move |window, cx| hint.update(cx, |e, cx| e.find_enabler(p, window, cx)));
         }
         // The value column is 360 px; compound rows 640 (AP-PROP-02).
-        if matches!(self.widgets.get(&p), Some(Widget::Lines(_, shape)) if *shape != ap_model::lines::LineShape::Plain) {
+        if matches!(self.widgets.get(&p), Some(Widget::Lines(_, shape)) if wide_for_lines(*shape)) {
             row = row.wide();
         }
         if let Some(was) = &st.was {
@@ -552,7 +552,7 @@ impl AssetEditor {
             Some(Widget::Slots(f)) => row.editor(f).no_strike().tall().wide(),
             Some(Widget::Toggle(_)) | None => {
                 let this = cx.entity();
-                let mut toggle = Checkbox::new(("toggle", p), if on { "On" } else { "Off" }, on).mono();
+                let mut toggle = Checkbox::new(("toggle", p), toggle_label(&st.value), on).mono();
                 if let Some(Widget::Toggle(handle)) = self.widgets.get(&p) {
                     toggle = toggle.focus_handle(handle.clone());
                 }
@@ -561,7 +561,7 @@ impl AssetEditor {
                 } else {
                     toggle = toggle.on_toggle(move |checked, window, cx| {
                         this.update(cx, |e, cx| {
-                            e.write(p, Some(if checked { "1" } else { "0" }.to_owned()), false, window, cx)
+                            e.write(p, Some(toggle_stored(checked).to_owned()), false, window, cx)
                         });
                     });
                 }
@@ -968,10 +968,25 @@ mod header_tests {
 /// `\` or `/` (the folder repeats down a column). The square clips it from the front when it is too long.
 pub(super) fn square_text(def: &PropertyDef, value: &str) -> String {
     match def.kind {
-        PropertyKind::Toggle => if value == "1" { "On" } else { "Off" }.to_owned(),
+        PropertyKind::Toggle => toggle_label(value).to_owned(),
         PropertyKind::Choice => def.choice_label(value),
         _ => value.rsplit(['\\', '/']).next().unwrap_or_default().to_owned(),
     }
+}
+
+/// A toggle's label (AP-PROP-11): "1" reads On, anything else Off, so "" and "true" read Off.
+pub(super) fn toggle_label(value: &str) -> &'static str {
+    if value == "1" { "On" } else { "Off" }
+}
+
+/// What a toggle stores (AP-PROP-11): 1 for On, 0 for Off.
+pub(super) fn toggle_stored(checked: bool) -> &'static str {
+    if checked { "1" } else { "0" }
+}
+
+/// Whether a line list's row takes the wide 640 px value column (AP-PROP-02): every shape but the plain list.
+pub(super) fn wide_for_lines(shape: ap_model::lines::LineShape) -> bool {
+    shape != ap_model::lines::LineShape::Plain
 }
 
 /// A square's state (AP-MTX-07): a problem wins over a change.
@@ -1001,6 +1016,25 @@ fn clearable(st: &form::PropState) -> bool {
 #[cfg(test)]
 mod matrix_tests {
     use super::*;
+
+    #[test]
+    fn ap_prop_11_a_toggle_reads_1_as_on_and_stores_1_or_0() {
+        for (value, label) in [("1", "On"), ("0", "Off"), ("", "Off"), ("true", "Off"), ("x", "Off")] {
+            assert_eq!(toggle_label(value), label, "{value:?}");
+        }
+        assert_eq!(toggle_stored(true), "1");
+        assert_eq!(toggle_stored(false), "0");
+        assert_eq!(square_text(&def(PropertyKind::Toggle), "true"), "Off");
+    }
+
+    #[test]
+    fn ap_prop_02_only_a_compound_line_list_takes_the_wide_value_column() {
+        use ap_model::lines::LineShape;
+        assert!(!wide_for_lines(LineShape::Plain));
+        for shape in [LineShape::Bone, LineShape::Material, LineShape::SkinOverride] {
+            assert!(wide_for_lines(shape), "{shape:?}");
+        }
+    }
 
     fn def(kind: PropertyKind) -> PropertyDef {
         PropertyDef::new("k", "K", "S", kind, "")
