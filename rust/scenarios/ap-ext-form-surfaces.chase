@@ -1,0 +1,25 @@
+# AP-EXT-08, -16, AP-EDT-24, AP-CMD-50: the form leads with weapon-tech's off line and Turn on; turning it on is one undo
+# step that puts the keyboard on the switch and offers the export in the section header and the palette's > list; the
+# keyboard going into a toggle row (Tab) selects it.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type ar_an94
+key enter
+expect role:status | value ~ Opened ar_an94
+expect role:button "Turn on"
+expect no role:button "Copy as weapon_tech.cfg"
+click role:button "Turn on"
+expect no role:button "Turn on"
+expect role:row "Enabled" | selected
+expect role:button "Copy as weapon_tech.cfg"
+click role:button "Copy as weapon_tech.cfg"
+expect role:status | value ~ Copied [weapon:ar_an94_zm]
+click role:button "Go to asset or command"
+type >copy as
+expect role:listitem "Copy as weapon_tech.cfg"
+key escape
+click role:spinbutton "turret_fire_power_loss"
+key tab
+expect role:row "Change Lens When Active" | selected
+click #title-undo
+expect no role:button "Copy as weapon_tech.cfg"
