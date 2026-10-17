@@ -35,7 +35,7 @@ pub const LOADING_DELAY_MS: u64 = 150;
 pub const SETTLE_MS: u64 = 150;
 
 /// What the camera was framed on: nothing yet, the bind bounds, or the first pose (which reframes once).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Framed {
     Not,
     Bounds,
@@ -1142,6 +1142,8 @@ impl Pane {
     /// The view is gone from every window: playback stops and the notetracks go quiet (AP-PREV-32), unless
     /// a view takes the pane over within the grace.
     pub fn detached(&mut self, cx: &mut Context<Self>) {
+        // A held trigger lets go with the view (AP-PREV-63), even if a view takes the pane over after.
+        self.release_trigger();
         let drawn = self.drawn;
         self.grace = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(anim::TAKEOVER_GRACE_MS)).await;

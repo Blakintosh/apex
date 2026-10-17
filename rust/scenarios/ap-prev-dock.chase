@@ -1,0 +1,60 @@
+# AP-PREV-35, -40, -49, -53, -54, -56, -57: the docked preview of a model (the AN-94 view model): its header and overlay,
+# the corner grip, Lock and Unlock, and Maximize to the Preview layout and back. Chase has no double-click, so the grip's
+# reset and the saved sizes are in ap-prev-state.sh; the pop-out and its dock-back are ap-anim-popout.chase.
+
+timeout 90000
+expect role:status | value ~ Loaded
+key ctrl-p
+type wpn_t7_loot_ar_an94_view_meme
+key enter
+expect role:tab "wpn_t7_loot_ar_an94_view_meme"
+
+# The header's buttons and the overlay a model's render has: lighting, Frame, the stats (no First person or Joints:
+# those are an anim's), no pop-out chip (that is for the compact preview).
+expect #preview-lock
+expect #preview-maximize
+expect #preview-popout
+expect #preview-lighting
+expect #preview-frame
+expect #preview-stats
+expect no #preview-fp-toggle
+expect no #preview-joints
+expect no #preview-popout-chip
+expect role:button "Maximize preview"
+
+# The corner grip resizes the column and the preview's height together (AP-PREV-57); the saved sizes: ap-prev-state.sh.
+expect role:splitter "Resize the preview"
+mark role:splitter "Resize the preview"
+drag -60 40 role:splitter "Resize the preview"
+expect role:splitter "Resize the preview" | moved -60 40
+drag 60 -40 role:splitter "Resize the preview"
+expect role:splitter "Resize the preview" | moved 0 0
+
+# Lock: the preview stays on this model while another opens, and Unlock follows the active asset again (AP-PREV-54).
+expect role:button "Lock the preview to what it shows now, even when you change assets"
+click #preview-lock
+expect role:button "Locked to wpn_t7_loot_ar_an94_view_meme. Click to follow the active asset again"
+key ctrl-p
+type mtl_fan_palm_tree_bark_01
+key enter
+expect role:tab "mtl_fan_palm_tree_bark_01"
+expect role:button "Locked to wpn_t7_loot_ar_an94_view_meme. Click to follow the active asset again"
+expect role:label "35,469 tris  ·  1 LOD  ·  17 bones  ·  10 materials (1 missing)"
+click #preview-lock
+expect role:button "Lock the preview to what it shows now, even when you change assets"
+expect no role:label "35,469 tris  ·  1 LOD  ·  17 bones  ·  10 materials (1 missing)"
+
+# Maximize: the Preview layout hides the Explorer, and the button says what it will do now; Ctrl+B goes back to Edit
+# (AP-PREV-56).
+expect role:tree "Explorer"
+click #preview-maximize
+expect no role:tree "Explorer"
+expect role:button "Restore preview"
+expect #preview-frame
+key ctrl-b
+expect role:tree "Explorer"
+expect role:button "Maximize preview"
+key ctrl-shift-m
+expect no role:tree "Explorer"
+key ctrl-shift-m
+expect role:tree "Explorer"

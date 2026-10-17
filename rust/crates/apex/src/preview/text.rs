@@ -202,4 +202,12 @@ mod tests {
         assert_eq!(warnings(3), "3 warnings");
         assert_eq!(warnings_tip(&["a".into(), "b".into(), "a".into()]), "a\nb");
     }
+
+    #[test]
+    fn ap_prev_40_the_frame_chip_tip_is_the_command_then_the_camera_controls() {
+        let tip = frame_tip();
+        let (first, rest) = tip.split_once('\n').expect("two parts");
+        assert!(first.starts_with("Frame"), "{first}");
+        assert_eq!(rest, "Drag to orbit · right or middle drag to pan · wheel or Alt+right drag to zoom · Shift+drag to move the sun · double-click to frame");
+    }
 }

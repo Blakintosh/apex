@@ -72,7 +72,9 @@ impl Hub {
         } else {
             self.sims().host.request(extension, Waiter::Bounded(waiter))
         };
-        self.drive(extension.clone(), next, cx)
+        // The caller applies this answer itself; telling every preview again would call it back, and a declined module
+        // (nothing to create) would ask again for ever.
+        self.drive(extension.clone(), next, false, cx)
     }
 
     /// A simulation from a loaded module.
@@ -80,7 +82,9 @@ impl Hub {
         self.sims().host.create(module, values)
     }
 
-    fn drive(&mut self, extension: Arc<Manifest>, next: Next, cx: &mut Context<Self>) -> Option<ModuleResult> {
+    /// `announce`: when it settles, every recoil preview hears of it (an answer that comes back by itself; not one handed
+    /// straight to the preview that asked).
+    fn drive(&mut self, extension: Arc<Manifest>, next: Next, announce: bool, cx: &mut Context<Self>) -> Option<ModuleResult> {
         match next {
             Next::Hash(job) => {
                 let work = cx.guarded_spawn(move || job.run());
@@ -88,7 +92,7 @@ impl Hub {
                     let result = work.await.unwrap_or_else(|| Err("couldn't be read".into()));
                     hub.update(cx, |h, cx| {
                         let next = h.sims().host.hashed(&extension, result);
-                        h.drive(extension, next, cx);
+                        h.drive(extension, next, true, cx);
                     })
                     .ok();
                 })
@@ -101,7 +105,7 @@ impl Hub {
                     let result = work.await.unwrap_or_else(|| Err("couldn't be opened".into()));
                     hub.update(cx, |h, cx| {
                         let next = h.sims().host.opened(&extension, result);
-                        h.drive(extension, next, cx);
+                        h.drive(extension, next, true, cx);
                     })
                     .ok();
                 })
@@ -118,7 +122,9 @@ impl Hub {
             }
             Next::Waiting => None,
             Next::Done(result) => {
-                self.weapon_panes_changed(Some(extension.id.clone()), cx);
+                if announce {
+                    self.weapon_panes_changed(Some(extension.id.clone()), cx);
+                }
                 Some(result)
             }
         }
@@ -144,7 +150,7 @@ impl Hub {
         // Off the screen before the answer runs the load: a question never outlives its answer.
         self.weapon_panes_changed(None, cx);
         let next = self.sims().host.answer(&q.extension, q.id, answer);
-        self.drive(q.extension, next, cx);
+        self.drive(q.extension, next, true, cx);
     }
 
     /// A recoil preview closed: it stops waiting, and a question nobody waits for any more goes.
@@ -152,7 +158,7 @@ impl Hub {
         let Some(sims) = self.sims.as_mut() else { return };
         if let Some(next) = sims.host.withdraw(extension, waiter) {
             sims.questions.retain(|q| !q.extension.id.eq_ignore_ascii_case(&extension.id));
-            self.drive(extension.clone(), next, cx);
+            self.drive(extension.clone(), next, true, cx);
         }
     }
 

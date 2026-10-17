@@ -1,0 +1,76 @@
+# AP-PREV-35, -42, -49, -58, -59: the preview's chrome on the AN-94 reload anim (the xanim editor, so the compact
+# preview). The overlay's chips and pills, the Lighting menu and the state it keeps, looking through the tag (the Frame
+# chip goes, the FOV flyout's slider is for it), and the keyboard going to the preview when its render is clicked. The
+# 3D itself is read by `chase capture` (ap-prev-capture.sh); the menu's check marks and the chips' tooltips are not in the
+# semantic tree (the kit gives menu items no state, and a tooltip needs a hover to be drawn).
+
+timeout 90000
+expect role:status | value ~ Loaded
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+
+# The overlay: lighting top left, the view chips top right (First person with its options, Joints, Frame, and the
+# pop-out chip in compact mode), the caption, stats and warnings along the bottom, all on the render (AP-PREV-49, -58).
+expect #preview-lighting
+expect #preview-fp-toggle
+expect #preview-fp-options
+expect #preview-joints
+expect #preview-frame
+expect #preview-popout-chip
+expect #preview-caption
+expect #preview-stats
+expect #preview-warnings
+expect role:button "Morning"
+
+# The Lighting chip's menu: the four states, and the chip then names the one picked (AP-PREV-42).
+click #preview-lighting
+expect role:menuitem "Morning"
+expect role:menuitem "Day"
+expect role:menuitem "Sunset"
+expect role:menuitem "Night"
+click role:menuitem "Night"
+expect role:button "Night"
+expect no role:menuitem "Sunset"
+click #preview-lighting
+click role:menuitem "Sunset"
+expect role:button "Sunset"
+# Esc closes the menu without a pick.
+click #preview-lighting
+expect role:menuitem "Day"
+key escape
+expect no role:menuitem "Day"
+expect role:button "Sunset"
+click #preview-lighting
+click role:menuitem "Morning"
+expect role:button "Morning"
+
+# Looking through the tag turns orbit off: the Frame chip is hidden, the FOV flyout's slider is there to use (AP-PREV-35).
+click #preview-fp-toggle
+expect no #preview-frame
+expect #preview-joints
+click #preview-fp-options
+expect role:slider "First-person field of view"
+expect role:textinput "Viewhands xmodel"
+expect role:textinput "Gun xmodel"
+key escape
+expect no role:slider "First-person field of view"
+click #preview-fp-toggle
+expect #preview-frame
+
+# Joints toggles on its own, and leaves the Frame chip be.
+click #preview-joints
+expect #preview-frame
+click #preview-joints
+
+# A click on the render focuses the anim preview, so its keys work there (AP-PREV-59): Space plays and stops, Home goes
+# to the first frame (it frames only in the other previews).
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+drag 0 0 740,420
+key space
+expect #note-lanes | not value ~ Frame 0 of 79
+key space
+key home
+expect #note-lanes | value ~ Frame 0 of 79

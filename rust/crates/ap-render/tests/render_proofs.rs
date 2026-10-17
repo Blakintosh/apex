@@ -74,10 +74,15 @@ struct Rig {
     data: Arc<RenderData>,
     env: Arc<Environment>,
     _cache: tempfile::TempDir,
+    /// One proof at a time: each loads the install's data and a device, which a parallel run would multiply.
+    _serial: std::sync::MutexGuard<'static, ()>,
 }
+
+static SERIAL: Mutex<()> = Mutex::new(());
 
 fn rig() -> Option<Rig> {
     let root = PathBuf::from(std::env::var_os("APEX_TEST_BO3")?);
+    let serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let cache = tempfile::tempdir().expect("temp cache");
     let data = Arc::new(
         RenderData::open(&root, DataOptions { apex_cache_root: Some(cache.path().to_path_buf()), policy: CachePolicy::from_env_value(Some("ape-only")), ..DataOptions::default() })
@@ -89,7 +94,7 @@ fn rig() -> Option<Rig> {
     r.time_override = Some(Duration::ZERO);
     r.camera = Shooter::sphere_camera();
     r.device_created(&gpu).expect("device");
-    Some(Rig { gpu, r, data, env, _cache: cache })
+    Some(Rig { gpu, r, data, env, _cache: cache, _serial: serial })
 }
 
 impl Rig {
