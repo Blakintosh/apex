@@ -25,14 +25,13 @@ impl Workbench {
     }
 
     fn bench_state(&self, cx: &App) -> BenchState {
-        BenchState {
-            // A shipped asset's tab is not part of the session: the journal knows only GDT assets.
-            tabs: self.tabs.open.iter().filter(|t| !self.is_stock_id(t.id, cx)).map(|t| (t.id, t.preview)).collect(),
-            active: self.tabs.active_id().filter(|&id| !self.is_stock_id(id, cx)).and_then(|id| {
-                self.tabs.open.iter().filter(|t| !self.is_stock_id(t.id, cx)).position(|t| t.id == id)
-            }),
-            inspector: self.inspector,
-        }
+        // A shipped asset's tab is not part of the session: the journal knows only GDT assets.
+        BenchState::of_tabs(
+            self.tabs.open.iter().map(|t| (t.id, t.preview)),
+            self.tabs.active_id(),
+            self.inspector,
+            |id| self.is_stock_id(id, cx),
+        )
     }
 
     fn on_persist(&mut self, event: &PersistEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -44,13 +43,29 @@ impl Workbench {
                 cx.notify();
             }
             PersistEvent::OpenTabs { tabs, active } => {
-                for (id, preview) in tabs {
-                    self.open_asset(*id, *preview, window, cx);
-                }
-                if let Some(i) = active.and_then(|a| self.tabs.open.iter().position(|t| t.id == a)) {
-                    self.tabs.select(i);
-                    cx.notify();
-                }
+                // One tab per dispatcher turn (AP-SESS-12): a long list never holds the window up, and each tab
+                // draws before the next opens. The active one is chosen after the last.
+                let (mut rest, active) = (tabs.clone().into_iter(), *active);
+                cx.spawn_in(window, async move |this, cx| {
+                    while let Some((id, preview)) = rest.next() {
+                        let opened = this.update_in(cx, |this, window, cx| {
+                            this.open_asset(id, preview, window, cx);
+                            cx.notify();
+                        });
+                        if opened.is_err() {
+                            return;
+                        }
+                        cx.background_executor().timer(std::time::Duration::ZERO).await;
+                    }
+                    this.update(cx, |this, cx| {
+                        if let Some(i) = active.and_then(|a| this.tabs.open.iter().position(|t| t.id == a)) {
+                            this.tabs.select(i);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
             }
             PersistEvent::Close(ids) => self.close_records(ids),
             PersistEvent::ShowChanged => {

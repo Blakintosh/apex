@@ -4,12 +4,12 @@
 //! the choices and saves again without checking the kept ones; Cancel writes nothing.
 
 use ap_files::{FileResult, SaveResult};
-use ap_gdt::edits::AssetConflictKind;
 use ap_model::plan::{EditTag, FileTarget, SavePlan};
 use ap_model::record::GdtId;
 use titanium::prelude::*;
 
 use super::save_text::{self, ConflictItem, NOT_SAVED};
+use super::flow;
 use super::Persist;
 
 pub struct ConflictState {
@@ -82,35 +82,12 @@ impl Persist {
     fn resolve_conflicts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.conflicts.take().filter(|c| c.can_resolve) else { return };
         let Some(document) = self.document.clone() else { return };
-        let mut keep: Vec<EditTag> = Vec::new();
-        let (mut took, mut undeleted, mut take_file) = (Vec::new(), Vec::new(), Vec::new());
-        document.update(cx, |d, cx| {
-            for item in &state.items {
-                let Some(tag) = item.tag else { continue };
-                if item.keep_mine {
-                    keep.push(tag);
-                    if item.kind == AssetConflictKind::MissingOnDisk
-                        && let EditTag::Record(id) = tag
-                    {
-                        d.store.forget_disk(id); // written back as a new asset
-                    }
-                } else if item.kind == AssetConflictKind::ChangedBeforeDelete {
-                    if let EditTag::Record(id) = tag
-                        && d.store.undo_delete(id)
-                    {
-                        undeleted.push(item.asset.clone());
-                    }
-                } else {
-                    took.push(item.asset.clone());
-                    if item.kind == AssetConflictKind::ValuesChanged
-                        && let EditTag::Record(id) = tag
-                    {
-                        take_file.push(id);
-                    }
-                }
-            }
+        let choices = document.update(cx, |d, cx| {
+            let c = flow::apply_choices(&mut d.store, &state.items);
             cx.notify();
+            c
         });
+        let flow::Choices { keep, took, undeleted, take_file } = choices;
         self.save.resolution = save_text::resolution(&took, &undeleted);
         let changed: Vec<GdtId> = state.files.iter().filter(|(f, _)| f.changed_on_disk).map(|(_, g)| *g).collect();
         titanium::overlay::close_dialog(window, cx);

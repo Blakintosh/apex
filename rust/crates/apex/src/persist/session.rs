@@ -11,6 +11,7 @@ use futures::StreamExt as _;
 use titanium::prelude::*;
 
 use super::alerts::AlertAction;
+use super::flow::{self, FlushTimer};
 use super::journal_map::{self, Journaled};
 use super::{Persist, PersistEvent, restore};
 use crate::guard::GuardedSpawn as _;
@@ -23,7 +24,7 @@ pub struct SessionState {
     pub unapplied: Vec<JournalEntry>,
     journaled: Journaled,
     /// A flush is waiting for its 250 ms.
-    scheduled: bool,
+    scheduled: FlushTimer,
     timer: Option<Task<()>>,
     opening: Option<Task<()>>,
     said: Option<Task<()>>,
@@ -37,6 +38,12 @@ pub fn open_failure_text(e: &OpenError) -> String {
         OpenError::InUse(_) => e.to_string(),
         OpenError::Io(_) => "Apex couldn't open its session file, so changes made here aren't kept after closing.".to_owned(),
     }
+}
+
+/// The notice for a journal that wouldn't open: its text and its detail (the reason). Informational, not an error
+/// (AP-SESS-03).
+pub fn open_failure_alert(e: &OpenError) -> (String, String) {
+    (open_failure_text(e), e.io_error().to_string())
 }
 
 pub const WRITE_FAILED: &str = "Apex couldn't write its session file, so changes from now on aren't kept after closing.";
@@ -59,14 +66,17 @@ impl Persist {
     }
 
     /// Opens this install's journal off the UI thread, then puts last session back (AP-SESS-01, 03, 09).
-    pub(super) fn open_session(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        let key = key_for(Some(&root));
+    pub(super) fn open_session(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let key = key_for(root.as_deref());
         self.session.key = key.clone();
         let work = cx.guarded_spawn(move || {
             let Some(sessions) = SessionEnv::from_system().root() else { return Opened::None };
             match SessionJournal::open(&journal_dir(&sessions, &key)) {
                 Ok((journal, previous)) => Opened::Journal(journal, previous),
-                Err(e) => Opened::Failed(open_failure_text(&e), e.io_error().to_string()),
+                Err(e) => {
+                    let (text, detail) = open_failure_alert(&e);
+                    Opened::Failed(text, detail)
+                }
             }
         });
         self.session.opening = Some(cx.spawn(async move |this, cx| {
@@ -121,19 +131,7 @@ impl Persist {
         self.drain_store_events(cx);
         self.rewrite_journal(cx);
         if let Some(tabs) = &restored.tabs {
-            let store = &document.read(cx).store;
-            let mut open: Vec<(ap_model::record::RecordId, bool)> = Vec::new();
-            for t in tabs.tabs.iter().flatten() {
-                let found = store.find_gdt(&t.gdt).and_then(|g| store.find_in_gdt(g, &t.name));
-                if let Some(id) = found.filter(|id| !open.iter().any(|(o, _)| o == id)) {
-                    open.push((id, t.preview));
-                }
-            }
-            let active = tabs
-                .active
-                .and_then(|a| usize::try_from(a).ok())
-                .and_then(|a| tabs.tabs.as_ref()?.get(a))
-                .and_then(|t| store.find_gdt(&t.gdt).and_then(|g| store.find_in_gdt(g, &t.name)));
+            let (open, active) = flow::resolve_tabs(&document.read(cx).store, tabs);
             if !open.is_empty() {
                 cx.emit(PersistEvent::OpenTabs { tabs: open, active });
             }
@@ -153,10 +151,9 @@ impl Persist {
 
     /// The store changed: journal it within 250 ms of now (not restarted by later changes).
     pub(super) fn schedule_flush(&mut self, cx: &mut Context<Self>) {
-        if self.session.journal.is_none() || self.session.scheduled {
+        if self.session.journal.is_none() || !self.session.scheduled.request() {
             return;
         }
-        self.session.scheduled = true;
         self.session.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(WRITE_DELAY).await;
             this.update(cx, |p, cx| p.guard(cx, |p, cx| p.flush_journal(cx))).ok();
@@ -165,30 +162,20 @@ impl Persist {
 
     /// Queues everything not yet journaled (the disk write is the journal's writer's).
     pub(super) fn flush_journal(&mut self, cx: &mut Context<Self>) {
-        self.session.scheduled = false;
+        self.session.scheduled.fired();
         let (Some(journal), Some(document)) = (self.session.journal.clone(), self.document.clone()) else { return };
         let tabs = self.tabs_entry(cx);
-        let diff = self.session.journaled.diff(&document.read(cx).store, tabs);
-        match diff {
-            Some(entries) if !entries.is_empty() => {
-                journal.append(entries);
-            }
-            Some(_) => {}
-            None => return self.rewrite_journal(cx),
-        }
-        if journal.length() > COMPACT_ABOVE {
-            self.rewrite_journal(cx);
-        }
+        let (head, store) = (self.head(), &document.read(cx).store);
+        flow::flush_step(&journal, &mut self.session.journaled, store, head, &self.session.unapplied, tabs, COMPACT_ABOVE);
     }
 
     /// Rewrites the journal as the session stands (after a restore, a save, a discard, an undone op, or past 8 MiB).
     pub(super) fn rewrite_journal(&mut self, cx: &mut Context<Self>) {
-        self.session.scheduled = false;
+        self.session.scheduled.fired();
         let (Some(journal), Some(document)) = (self.session.journal.clone(), self.document.clone()) else { return };
         let tabs = self.tabs_entry(cx);
-        let store = &document.read(cx).store;
-        journal.rewrite(journal_map::compact(store, self.head(), &self.session.unapplied, tabs.clone()));
-        self.session.journaled.reset(store, tabs);
+        let (head, store) = (self.head(), &document.read(cx).store);
+        flow::rewrite(&journal, &mut self.session.journaled, store, head, &self.session.unapplied, tabs);
     }
 
     fn tabs_entry(&self, cx: &App) -> JournalEntry {
@@ -200,10 +187,11 @@ impl Persist {
 
     /// A clean close: what's waiting, then `bye`, waiting up to 3 s for the disk (AP-SESS-08).
     pub(super) fn close_session(&mut self, cx: &mut Context<Self>) {
-        self.flush_journal(cx);
-        if let Some(journal) = self.session.journal.take() {
-            journal.close();
-        }
+        self.session.scheduled.fired();
+        let (Some(journal), Some(document)) = (self.session.journal.take(), self.document.clone()) else { return };
+        let tabs = self.tabs_entry(cx);
+        let (head, store) = (self.head(), &document.read(cx).store);
+        flow::finish(&journal, &mut self.session.journaled, store, head, &self.session.unapplied, tabs);
     }
 }
 
@@ -223,6 +211,22 @@ fn crash_flush(journal: &Arc<SessionJournal>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_sess_03_another_window_notice_carries_the_reason_as_its_detail() {
+        let e = OpenError::InUse(std::io::Error::other("sharing violation"));
+        let (text, detail) = open_failure_alert(&e);
+        assert!(text.starts_with("Another Apex window has this install's session open"));
+        assert_eq!(detail, "sharing violation");
+    }
+
+    #[test]
+    fn ap_sess_10_a_write_failure_says_changes_are_no_longer_kept() {
+        assert_eq!(
+            WRITE_FAILED,
+            "Apex couldn't write its session file, so changes from now on aren't kept after closing."
+        );
+    }
 
     #[test]
     fn ap_sess_fix_a_folder_apex_cannot_write_is_not_called_another_window() {

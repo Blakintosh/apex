@@ -13,7 +13,8 @@ use ap_model::plan::{EditTag, FileOutcome, FileStatus, SavePlan};
 use titanium::prelude::*;
 
 use super::alerts::AlertAction;
-use super::save_text::{self, COULD_NOT_SAVE, NOT_SAVED, SAMPLE_DATA};
+use super::flow::{self, PlanVerdict, SaveStart};
+use super::save_text::{self, COULD_NOT_SAVE, NOT_SAVED};
 use super::{Persist, PersistEvent};
 use crate::guard::GuardedSpawn as _;
 
@@ -85,7 +86,7 @@ impl Persist {
     /// Save all (Ctrl+S): commits the typing in the focused field (by taking focus from it for a frame, which is when
     /// a field commits), then plans and saves. A no-op while a save runs.
     pub fn save_all(&mut self, skip: Vec<EditTag>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_save_running() {
+        if !flow::save_may_begin(self.save.busy, self.save.committing) {
             return;
         }
         self.save.committing = true;
@@ -112,24 +113,25 @@ impl Persist {
 
     fn save_planned(&mut self, skip: Vec<EditTag>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.document.clone() else { return };
-        let Some(root) = document.read(cx).root.clone() else {
-            self.note(SAMPLE_DATA, cx);
-            return;
-        };
-        let Some(service) = self.save.service.clone() else {
-            self.alert(COULD_NOT_SAVE.into(), "There is no folder to keep backups in.".into(), true, None, cx);
-            return;
-        };
+        let root = document.read(cx).root.clone();
+        match flow::save_start(root.is_some(), self.save.service.is_some()) {
+            SaveStart::Go => {}
+            SaveStart::Sample(line) => return self.note(line, cx),
+            SaveStart::NoBackups => {
+                self.alert(COULD_NOT_SAVE.into(), "There is no folder to keep backups in.".into(), true, None, cx);
+                return;
+            }
+        }
+        let (Some(root), Some(service)) = (root, self.save.service.clone()) else { return };
         self.flush_journal(cx);
         let plan = document.read(cx).store.plan_save(Some(&root), &skip);
-        if let Some(first) = plan.problems.first() {
-            self.alert(first.clone(), plan.problems.join("\n"), true, None, cx);
-            return;
-        }
-        if plan.is_empty() {
-            let line = save_text::with_resolution(self.save.resolution.take(), None);
-            self.note(line, cx);
-            return;
+        match flow::plan_verdict(&plan) {
+            PlanVerdict::Problem { text, detail } => return self.alert(text, detail, true, None, cx),
+            PlanVerdict::Nothing => {
+                let line = save_text::with_resolution(self.save.resolution.take(), None);
+                return self.note(line, cx);
+            }
+            PlanVerdict::Write => {}
         }
         let requests: Vec<SaveRequest> = plan
             .files
@@ -233,13 +235,8 @@ impl Persist {
         let gdt = store.gdt(gdt_id);
         let (Some(path), Some(stamp)) = (gdt.path().map(Path::to_path_buf), gdt.stamp()) else { return };
         let name = gdt.file_name().to_owned();
-        let unsaved = gdt.assets().iter().any(|&a| {
-            let r = store.record(a);
-            r.has_session_edits() || r.disk().is_none_or(|d| d.name != r.name())
-        }) || super::journal_map::ops_touch_gdt(store, gdt.name());
-        if unsaved {
-            let text = format!("{name} has unsaved changes. Save or discard them before restoring its previous version.");
-            self.alert(text, String::new(), false, None, cx);
+        if flow::gdt_has_unsaved(store, gdt_id) {
+            self.alert(flow::restore_unsaved_text(&name), String::new(), false, None, cx);
             return;
         }
         let expected = GdtStamp {
@@ -273,14 +270,11 @@ impl Persist {
         let (when, result) = match result {
             Some(Ok(Some(done))) => done,
             Some(Ok(None)) => {
-                let text = format!(
-                    "There is no earlier version of {name} to go back to: Apex keeps one each time it saves the file."
-                );
-                self.alert(text, String::new(), false, None, cx);
+                self.alert(flow::restore_no_backup_text(name), String::new(), false, None, cx);
                 return;
             }
-            Some(Err(detail)) => return self.alert(format!("Apex couldn't restore {name}."), detail, true, None, cx),
-            None => return self.alert(format!("Apex couldn't restore {name}."), String::new(), true, None, cx),
+            Some(Err(detail)) => return self.alert(flow::restore_failed_text(name), detail, true, None, cx),
+            None => return self.alert(flow::restore_failed_text(name), String::new(), true, None, cx),
         };
         self.after_save(cx);
         let Some(file) = result.files.first() else { return };
@@ -290,8 +284,7 @@ impl Persist {
         }
         // Apex's own write, so the watcher doesn't reload it again over this line (0.4.4 did: AP-SAVE-19).
         self.own_writes(&result);
-        let line =
-            format!("Restored {name} to how it was before the save at {when}. The version it replaced is backed up too.");
+        let line = flow::restored_status(name, &when);
         let reload = self.reload_task(vec![gdt], cx);
         self.watch_reload(cx.spawn(async move |this, cx| {
             let reread = reload.await;

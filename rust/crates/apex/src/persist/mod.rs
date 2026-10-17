@@ -10,6 +10,7 @@
 mod alerts;
 mod conflicts;
 mod extensions;
+mod flow;
 mod journal_map;
 mod radiant;
 mod restore;
@@ -140,7 +141,11 @@ impl Persist {
         self.save.service = save::service(enc);
         // The extensions' startup banners (AP-EXT-03, AP-EXT-17, AP-SAVE-17).
         self.report_extensions(cx);
-        let Some(root) = root else { return };
+        let Some(root) = root else {
+            // Sample data keeps its session under the `mock` key (AP-SESS-01); there are no GDTs to watch or save.
+            self.open_session(None, cx);
+            return;
+        };
         // The stamps a save expects carry each file's last-write time, as the load saw it.
         let times = crate::guard::GuardedSpawn::guarded_spawn(&**cx, move || ap_files::sources::last_writes(&paths));
         self.save.running = Some(cx.spawn(async move |this, cx| {
@@ -155,7 +160,7 @@ impl Persist {
         }));
         self.start_radiant(&root, cx);
         self.start_watcher(root.clone(), enc, cx);
-        self.open_session(root, cx);
+        self.open_session(Some(root), cx);
     }
 
     fn document_changed(&mut self, cx: &mut Context<Self>) {
@@ -322,11 +327,7 @@ impl Persist {
         let p = this.read(cx);
         let count = p.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
         let kept = p.is_session_kept();
-        let tip = if kept {
-            "Changes not saved to the GDTs yet (Ctrl+S saves them). Apex keeps them across restarts until then. Click to list the changed assets."
-        } else {
-            "Changes not saved to the GDTs yet (Ctrl+S saves them). They are held in memory only. Click to list the changed assets."
-        };
+        let tip = flow::chip_tip(kept);
         let label = if count == 0 { "No changes".to_owned() } else { format!("{} unsaved", ap_model::query::group_thousands(count)) };
         let intent = (count > 0).then_some(Intent::Caution);
         let show = this.clone();
@@ -356,45 +357,43 @@ impl Persist {
     /// otherwise it asks first.
     pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.flush_journal(cx);
-        // A Stock Library copy that hasn't finished asks first (AP-SHELL-32): the helper finishes it in the background.
-        if !self.allow_close && crate::stock::Stock::get(cx).is_some_and(|s| s.read(cx).library.is_writing()) {
-            let this = cx.entity().downgrade();
-            titanium::overlay::confirm(
-                window,
-                cx,
-                "Stock files are still being written",
-                "A copy from the Stock Library hasn't finished. If you close now, the helper finishes it in the background, but Apex can't show the result or offer Undo for it.",
-                Verb::new("Close anyway"),
-                false,
-                move |window, cx| {
-                    this.update(cx, |p, _| p.allow_close = true).ok();
-                    window.remove_window();
-                },
-            );
-            return false;
-        }
+        let stock_writing = crate::stock::Stock::get(cx).is_some_and(|s| s.read(cx).library.is_writing());
         let count = self.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
-        if self.allow_close || count == 0 || self.is_session_kept() {
-            return true;
+        match flow::close_verdict(self.allow_close, stock_writing, count, self.is_session_kept()) {
+            flow::CloseVerdict::Close => true,
+            flow::CloseVerdict::StockWriting => {
+                let this = cx.entity().downgrade();
+                titanium::overlay::confirm(
+                    window,
+                    cx,
+                    flow::STOCK_TITLE,
+                    flow::STOCK_BODY,
+                    Verb::new(flow::STOCK_VERB),
+                    false,
+                    move |window, cx| {
+                        this.update(cx, |p, _| p.allow_close = true).ok();
+                        window.remove_window();
+                    },
+                );
+                false
+            }
+            flow::CloseVerdict::LoseEdits(body) => {
+                let this = cx.entity().downgrade();
+                titanium::overlay::confirm(
+                    window,
+                    cx,
+                    flow::LOSE_TITLE,
+                    body,
+                    Verb::new(flow::LOSE_VERB),
+                    true,
+                    move |window, cx| {
+                        this.update(cx, |p, _| p.allow_close = true).ok();
+                        window.remove_window();
+                    },
+                );
+                false
+            }
         }
-        let this = cx.entity().downgrade();
-        let plural = if count == 1 { "" } else { "s" };
-        titanium::overlay::confirm(
-            window,
-            cx,
-            "Close and lose this session's edits?",
-            format!(
-                "Apex couldn't keep this session on disk, so closing loses the {} unsaved change{plural}. Save them to the GDTs first with Ctrl+S.",
-                ap_model::query::group_thousands(count)
-            ),
-            Verb::new("Close and lose them"),
-            true,
-            move |window, cx| {
-                this.update(cx, |p, _| p.allow_close = true).ok();
-                window.remove_window();
-            },
-        );
-        false
     }
 
     /// Apex is quitting: settings flushed, the journal closed with `bye`.
