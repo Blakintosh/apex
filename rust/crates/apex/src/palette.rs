@@ -13,6 +13,7 @@ use std::time::Duration;
 use ap_model::query::{self, Matcher, TopAssets};
 use ap_model::record::{GdtId, RecordId};
 use ap_model::store::ScanAsset;
+use ap_model::view::RecordView;
 use titanium::prelude::*;
 
 use crate::commands::{self, Command, Scope};
@@ -38,6 +39,13 @@ const GDT_GLYPH: &str = "▣";
 
 const ASSET_HINT: &str = "↑↓ navigate · ⏎ open · > commands · @ property · Esc dismiss";
 const NEW_TAB_HINT: &str = "New tab · type to search · ⏎ opens it in its own tab";
+const RECENT_HINT: &str = "Recently opened · type to search · > commands · @ property";
+const TABS_HINT: &str = "Open tabs · type to search · > commands · @ property";
+const COMMAND_HINT: &str = "↑↓ navigate · ⏎ run · Esc dismiss";
+const PROPERTY_HINT: &str = "↑↓ navigate · ⏎ jump to property · Esc dismiss";
+const NO_ASSET_HINT: &str = "Open an asset first to jump to one of its properties";
+/// The box's sentence in a GDT picker.
+const GDT_PLACEHOLDER: &str = "Type a GDT name";
 
 /// What opens the palette.
 pub enum Kind {
@@ -247,29 +255,15 @@ impl Palette {
             return self.start_scan(tokens, cx);
         }
         let doc = self.document.read(cx);
-        self.hint = if self.keeps_tab {
-            NEW_TAB_HINT.into()
-        } else if !text.is_empty() {
-            ASSET_HINT.into()
-        } else if self.recent {
-            "Recently opened · type to search · > commands · @ property".into()
-        } else {
-            "Open tabs · type to search · > commands · @ property".into()
-        };
+        self.hint = assets_hint(self.keeps_tab, !text.is_empty(), self.recent).into();
         let ids: Vec<RecordId> = if tokens.is_empty() {
             self.narrow = None;
-            let seed: Vec<RecordId> = if self.recent {
-                doc.nav
-                    .recent
-                    .iter()
-                    .filter_map(|n| doc.store.find(n))
-                    .filter(|id| Some(*id) != self.snap.active)
-                    .collect()
+            if self.recent {
+                let resolved = doc.nav.recent.iter().filter_map(|n| doc.store.find(n));
+                seed_rows(resolved, self.snap.active)
             } else {
-                self.snap.tabs.clone()
-            };
-            let mut seen = HashSet::new();
-            seed.into_iter().filter(|id| seen.insert(*id)).take(LIMIT).collect()
+                seed_rows(self.snap.tabs.clone(), None)
+            }
         } else {
             self.search(doc, text, &tokens)
         };
@@ -279,30 +273,21 @@ impl Palette {
 
     fn search(&mut self, doc: &Document, text: &str, tokens: &[query::QueryToken]) -> Vec<RecordId> {
         // Name words only narrow: `is:chang` turning into `is:changed` is a new question.
-        let narrowable = !text.contains('"') && tokens.iter().all(|t| t.kind == query::TokenKind::Name);
+        let narrowable = narrowable(text, tokens);
         let count = doc.store.len();
         let source: Vec<RecordId> = match &self.narrow {
-            Some(n) if narrowable && n.count == count && text.to_lowercase().starts_with(&n.text) => n.matches.clone(),
+            Some(n) if narrowable && narrows(n, text, count) => n.matches.clone(),
             _ => doc.store.records().map(|(id, _)| id).collect(),
         };
         let views: Vec<_> = source.iter().map(|&id| doc.view(id)).collect();
-        let word = query::first_name_word(tokens);
-        let mut matcher = Matcher::new(tokens);
-        let mut top = TopAssets::new(word, LIMIT);
-        let mut kept = Vec::new();
-        for view in &views {
-            if matcher.matches(view) {
-                kept.push(view.id);
-                top.offer(view);
-            }
-        }
+        let (top, kept) = match_views(&views, tokens, LIMIT);
         self.narrow = narrowable.then(|| Narrow { text: text.to_lowercase(), matches: kept, count });
-        top.into_result().into_iter().map(|v| v.id).collect()
+        top
     }
 
     /// Every command that applies, ranked by "Category: Name" then keywords (AP-PAL-12).
     fn commands(&mut self, q: &str, cx: &App) -> Vec<PaletteItem> {
-        self.hint = "↑↓ navigate · ⏎ run · Esc dismiss".into();
+        self.hint = COMMAND_HINT.into();
         let mut ranked: Vec<(usize, usize, &'static commands::Info)> = Vec::new();
         for (order, info) in commands::ALL.iter().enumerate() {
             if !self.snap.available.contains(&info.command) || !wired(info.command) {
@@ -460,31 +445,20 @@ impl Palette {
 
     /// The open asset's properties, by label or key (AP-PAL-13).
     fn properties(&mut self, q: &str) -> Vec<PaletteItem> {
-        self.hint = if self.snap.active.is_none() {
-            "Open an asset first to jump to one of its properties".into()
-        } else {
-            "↑↓ navigate · ⏎ jump to property · Esc dismiss".into()
-        };
-        let mut ranked: Vec<(usize, usize, &PropertyChoice)> = Vec::new();
-        for (order, p) in self.snap.properties.iter().enumerate() {
-            let score = match (text_score(&p.label, q), text_score(&p.key, q)) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            if let Some(s) = score {
-                ranked.push((s, order, p));
-            }
-        }
-        ranked.sort_by_key(|r| (r.0, r.1));
-        ranked.truncate(PROPERTY_LIMIT);
-        self.rows = ranked.iter().map(|r| Pick::Property(r.2.key.clone())).collect();
-        ranked
+        self.hint = properties_hint(self.snap.active.is_some()).into();
+        let labels: Vec<(&str, &str)> = self.snap.properties.iter().map(|p| (p.label.as_str(), p.key.as_str())).collect();
+        let order = rank_properties(&labels, q);
+        self.rows = order.iter().map(|&i| Pick::Property(self.snap.properties[i].key.clone())).collect();
+        order
             .iter()
-            .map(|(_, _, p)| PaletteItem {
-                title: p.label.clone().into(),
-                detail: format!("{} · {}", p.key, p.section).into(),
-                glyph: Some(PROPERTY_GLYPH.into()),
-                ..Default::default()
+            .map(|&i| {
+                let p = &self.snap.properties[i];
+                PaletteItem {
+                    title: p.label.clone().into(),
+                    detail: format!("{} · {}", p.key, p.section).into(),
+                    glyph: Some(PROPERTY_GLYPH.into()),
+                    ..Default::default()
+                }
             })
             .collect()
     }
@@ -501,34 +475,13 @@ impl Palette {
             .collect();
         let last = doc.nav.last_gdt.as_deref().and_then(|n| store.find_gdt(n));
         let first = [last, self.snap.explorer_gdt, self.snap.active_gdt];
-        let top: Vec<GdtId> = if q.is_empty() {
-            let mut out: Vec<GdtId> = Vec::new();
-            for g in first.into_iter().flatten() {
-                if candidates.iter().any(|(id, _)| *id == g) && !out.contains(&g) {
-                    out.push(g);
-                }
-            }
-            let mut rest: Vec<&(GdtId, String)> = candidates.iter().filter(|(id, _)| !out.contains(id)).collect();
-            rest.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(&a.1, &b.1));
-            out.extend(rest.into_iter().map(|(id, _)| *id));
-            out.truncate(LIMIT);
-            out
-        } else {
-            let mut ranked = rank_gdts(&candidates, q);
-            ranked.truncate(LIMIT);
-            ranked
-        };
-        self.hint = if top.is_empty() {
-            format!("{}… · no GDT matches · Esc dismiss", pick.title).into()
-        } else {
-            format!("{}… · ↑↓ navigate · ⏎ {} · Esc dismiss", pick.title, pick.verb).into()
-        };
+        let top = gdt_order(&candidates, q, &first);
+        self.hint = gdt_hint(&pick.title, pick.verb, top.is_empty()).into();
         self.rows = top.iter().map(|&g| Pick::Gdt(g)).collect();
         top.iter()
             .map(|&g| {
                 let n = store.gdt(g).assets().len();
-                let count = if n == 1 { "1 asset".to_owned() } else { format!("{} assets", query::group_thousands(n)) };
-                let detail = if Some(g) == last { format!("last used · {count}") } else { count };
+                let detail = gdt_detail(n, Some(g) == last);
                 PaletteItem {
                     title: query::short_gdt(store.gdt(g).name()).to_owned().into(),
                     detail: detail.into(),
@@ -629,7 +582,7 @@ impl PaletteSource for Palette {
     }
 
     fn placeholder(&self) -> SharedString {
-        if self.picker.is_some() { "Type a GDT name".into() } else { commands::PALETTE_SENTENCE.into() }
+        if self.picker.is_some() { GDT_PLACEHOLDER.into() } else { commands::PALETTE_SENTENCE.into() }
     }
 
     fn label(&self) -> SharedString {
@@ -728,6 +681,112 @@ pub fn text_score(text: &str, query: &str) -> Option<usize> {
     (qi == q.len()).then(|| 3 + gaps.min(1000))
 }
 
+/// The hint line for an asset query (AP-PAL-06).
+fn assets_hint(keeps_tab: bool, typed: bool, recent: bool) -> &'static str {
+    if keeps_tab {
+        NEW_TAB_HINT
+    } else if typed {
+        ASSET_HINT
+    } else if recent {
+        RECENT_HINT
+    } else {
+        TABS_HINT
+    }
+}
+
+/// The hint line of the `@` list (AP-PAL-13, AP-CMD-10): it asks for an asset first when none is open.
+fn properties_hint(has_active: bool) -> &'static str {
+    if has_active { PROPERTY_HINT } else { NO_ASSET_HINT }
+}
+
+/// The hint line of a GDT picker (AP-PAL-14).
+fn gdt_hint(title: &str, verb: &str, none: bool) -> String {
+    if none {
+        format!("{title}… · no GDT matches · Esc dismiss")
+    } else {
+        format!("{title}… · ↑↓ navigate · ⏎ {verb} · Esc dismiss")
+    }
+}
+
+/// The rows an empty asset query lists (AP-PAL-07): the recents that still resolve, without `exclude` (the active
+/// asset), or the open tabs; each once, at most [`LIMIT`].
+fn seed_rows(ids: impl IntoIterator<Item = RecordId>, exclude: Option<RecordId>) -> Vec<RecordId> {
+    let mut seen = HashSet::new();
+    ids.into_iter().filter(|id| Some(*id) != exclude).filter(|id| seen.insert(*id)).take(LIMIT).collect()
+}
+
+/// Whether a query is only name words (no quotes, no `type:` or `is:`), so a longer one can search the last matches
+/// (AP-PAL-09).
+fn narrowable(text: &str, tokens: &[query::QueryToken]) -> bool {
+    !text.contains('"') && tokens.iter().all(|t| t.kind == query::TokenKind::Name)
+}
+
+/// Whether the last matches can answer `text` now: the same asset count, and `text` extends the last query (AP-PAL-09).
+/// Backspacing, or a store that changed, searches everything again.
+fn narrows(last: &Narrow, text: &str, count: usize) -> bool {
+    last.count == count && text.to_lowercase().starts_with(&last.text)
+}
+
+/// The best `limit` assets for `tokens`, ranked as the Explorer's search menu ranks them, and every match (what a
+/// narrowing query searches next) (AP-PAL-08).
+fn match_views(views: &[RecordView<'_>], tokens: &[query::QueryToken], limit: usize) -> (Vec<RecordId>, Vec<RecordId>) {
+    let mut matcher = Matcher::new(tokens);
+    let mut top = TopAssets::new(query::first_name_word(tokens), limit);
+    let mut kept = Vec::new();
+    for view in views {
+        if matcher.matches(view) {
+            kept.push(view.id);
+            top.offer(view);
+        }
+    }
+    (top.into_result().into_iter().map(|v| v.id).collect(), kept)
+}
+
+/// The `@` list's rows: the properties whose label or key scores (the better of the two, lower is better), best first,
+/// ties in form order, at most [`PROPERTY_LIMIT`]. `props` is (label, key) per property, in form order (AP-PAL-13).
+fn rank_properties(props: &[(&str, &str)], q: &str) -> Vec<usize> {
+    let mut ranked: Vec<(usize, usize)> = Vec::new();
+    for (order, (label, key)) in props.iter().enumerate() {
+        let score = match (text_score(label, q), text_score(key, q)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(s) = score {
+            ranked.push((s, order));
+        }
+    }
+    ranked.sort_by_key(|r| (r.0, r.1));
+    ranked.truncate(PROPERTY_LIMIT);
+    ranked.into_iter().map(|r| r.1).collect()
+}
+
+/// The GDT picker's rows (AP-PAL-14). With nothing typed: the GDTs in `first` that exist (in that order, once each),
+/// then the rest by name. Typed: [`rank_gdts`]. At most [`LIMIT`].
+fn gdt_order<T: Copy + PartialEq>(candidates: &[(T, String)], q: &str, first: &[Option<T>]) -> Vec<T> {
+    if !q.is_empty() {
+        let mut ranked = rank_gdts(candidates, q);
+        ranked.truncate(LIMIT);
+        return ranked;
+    }
+    let mut out: Vec<T> = Vec::new();
+    for g in first.iter().flatten() {
+        if candidates.iter().any(|(id, _)| id == g) && !out.contains(g) {
+            out.push(*g);
+        }
+    }
+    let mut rest: Vec<&(T, String)> = candidates.iter().filter(|(id, _)| !out.contains(id)).collect();
+    rest.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(&a.1, &b.1));
+    out.extend(rest.into_iter().map(|(id, _)| *id));
+    out.truncate(LIMIT);
+    out
+}
+
+/// A GDT row's detail: its asset count, led by "last used" when it was the last GDT used (AP-PAL-14).
+fn gdt_detail(assets: usize, last_used: bool) -> String {
+    let count = if assets == 1 { "1 asset".to_owned() } else { format!("{} assets", query::group_thousands(assets)) };
+    if last_used { format!("last used · {count}") } else { count }
+}
+
 /// A candidate with its rank.
 type Ranked<'a, T> = ((u8, usize), &'a (T, String));
 
@@ -742,7 +801,10 @@ pub fn rank_gdts<T: Copy>(candidates: &[(T, String)], q: &str) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+    use ap_model::store::AssetStore;
+
     use super::*;
+    use crate::test_assets::{id, root, store};
 
     fn gdts(names: &[&str]) -> Vec<(usize, String)> {
         names.iter().enumerate().map(|(i, n)| (i, (*n).to_owned())).collect()
@@ -834,5 +896,128 @@ mod tests {
         let names: Vec<&str> = rank_gdts(&list, "weapons").iter().map(|&g| list[g].1.as_str()).collect();
         assert_eq!(names, vec!["weapons", "weapons_zm", "zm_weapons", "t7_weapons_extra"]);
         assert!(rank_gdts(&list, "nothing").is_empty());
+    }
+
+    fn names(s: &AssetStore, ids: &[RecordId]) -> Vec<String> {
+        ids.iter().map(|&i| s.record(i).name().to_owned()).collect()
+    }
+
+    fn views(s: &AssetStore) -> Vec<RecordView<'_>> {
+        s.records().map(|(id, _)| RecordView { store: s, id, problems: false }).collect()
+    }
+
+    #[test]
+    fn ap_pal_06_each_list_says_what_it_holds_and_how_to_use_it() {
+        assert_eq!(assets_hint(true, false, false), NEW_TAB_HINT);
+        // Typing wins over the list it started from.
+        assert_eq!(assets_hint(false, true, true), ASSET_HINT);
+        assert_eq!(assets_hint(false, false, true), "Recently opened · type to search · > commands · @ property");
+        assert_eq!(assets_hint(false, false, false), "Open tabs · type to search · > commands · @ property");
+        assert_eq!(COMMAND_HINT, "↑↓ navigate · ⏎ run · Esc dismiss");
+        assert_eq!(properties_hint(true), "↑↓ navigate · ⏎ jump to property · Esc dismiss");
+        assert_eq!(properties_hint(false), "Open an asset first to jump to one of its properties");
+        assert_eq!(
+            gdt_hint("Duplicate gun", "duplicate", false),
+            "Duplicate gun… · ↑↓ navigate · ⏎ duplicate · Esc dismiss"
+        );
+        assert_eq!(gdt_hint("Move gun", "move", true), "Move gun… · no GDT matches · Esc dismiss");
+        assert_eq!(ASSET_HINT, "↑↓ navigate · ⏎ open · > commands · @ property · Esc dismiss");
+    }
+
+    #[test]
+    fn ap_pal_02_the_box_says_what_it_is_for() {
+        assert_eq!(commands::PALETTE_SENTENCE, "Go to asset, or type > for commands, @ for a property");
+        assert_eq!(GDT_PLACEHOLDER, "Type a GDT name");
+        assert_eq!(commands::PALETTE_BOX_TEXT, "Go to asset or command");
+    }
+
+    #[test]
+    fn ap_pal_07_and_cmd_09_ctrl_e_recents_leave_out_the_active_asset_once_each_at_most_12() {
+        let names: Vec<String> = (0..14).map(|i| format!("gun{i:02}")).collect();
+        let blocks: Vec<String> = names.iter().map(|n| root(n, "bulletweapon", &[])).collect();
+        let s = store(&blocks, &[]);
+        let ids: Vec<RecordId> = names.iter().map(|n| id(&s, n)).collect();
+        // gun00 is the active asset; gun01 is recent twice.
+        let mut resolved = vec![ids[0], ids[1], ids[1]];
+        resolved.extend(ids[2..].iter().copied());
+        let rows = seed_rows(resolved, Some(ids[0]));
+        assert_eq!(rows.len(), LIMIT);
+        assert_eq!(rows[0], ids[1]);
+        assert!(!rows.contains(&ids[0]));
+        // Open tabs keep their order, the active one included.
+        assert_eq!(seed_rows(vec![ids[3], ids[0], ids[3]], None), vec![ids[3], ids[0]]);
+    }
+
+    #[test]
+    fn ap_pal_08_the_query_ranks_the_best_and_keeps_every_match_of_the_type_asked_for() {
+        let s = store(
+            &[
+                root("gun", "bulletweapon", &[]),
+                root("gunner", "bulletweapon", &[]),
+                root("big_gun", "bulletweapon", &[]),
+                root("gun_fx", "fx", &[]),
+                root("rifle", "bulletweapon", &[]),
+            ],
+            &[],
+        );
+        let all = views(&s);
+        let (top, kept) = match_views(&all, &query::parse("gun"), LIMIT);
+        assert_eq!(names(&s, &top)[0], "gun", "an exact name ranks first");
+        assert_eq!(names(&s, &kept).len(), 4, "every asset containing the word is a match");
+        assert!(!names(&s, &kept).contains(&"rifle".to_owned()));
+        let (typed, _) = match_views(&all, &query::parse("gun type:bulletweapon"), LIMIT);
+        assert_eq!(names(&s, &typed).len(), 3, "type: leaves the fx asset out");
+        let (few, _) = match_views(&all, &query::parse("gun"), 2);
+        assert_eq!(few.len(), 2, "the best two only");
+    }
+
+    #[test]
+    fn ap_pal_09_a_name_query_narrows_only_while_it_extends_and_the_store_holds() {
+        assert!(narrowable("gun", &query::parse("gun")));
+        assert!(narrowable("gun zm", &query::parse("gun zm")));
+        assert!(!narrowable("\"gun", &query::parse("\"gun")), "a quoted phrase searches everything");
+        assert!(!narrowable("is:changed", &query::parse("is:changed")));
+        assert!(!narrowable("type:fx", &query::parse("type:fx")));
+        let last = Narrow { text: "gu".to_owned(), matches: Vec::new(), count: 9 };
+        assert!(narrows(&last, "gun", 9));
+        assert!(narrows(&last, "GUN", 9), "case does not matter");
+        assert!(!narrows(&last, "gun", 10), "the store changed: search everything");
+        assert!(!narrows(&last, "g", 9), "backspacing searches everything again");
+    }
+
+    #[test]
+    fn ap_pal_13_the_at_list_ranks_by_the_better_of_label_or_key_in_form_order_at_most_40() {
+        let props = [
+            ("Clip Size", "clipSize"),
+            ("Damage", "damage"),
+            ("Fire Type", "fireType"),
+            ("Burst Damage", "burstDamage"),
+        ];
+        // "Damage" starts with it; "Burst Damage" has it at a word start (its key only inside a word).
+        assert_eq!(rank_properties(&props, "damage"), vec![1, 3]);
+        // The key alone matches when the label doesn't.
+        assert_eq!(rank_properties(&props, "clipsize"), vec![0]);
+        assert_eq!(rank_properties(&props, "zz"), Vec::<usize>::new());
+        assert_eq!(rank_properties(&props, ""), vec![0, 1, 2, 3], "nothing typed keeps form order");
+        let many: Vec<(String, String)> = (0..50).map(|i| (format!("Prop {i}"), format!("k{i}"))).collect();
+        let refs: Vec<(&str, &str)> = many.iter().map(|(l, k)| (l.as_str(), k.as_str())).collect();
+        assert_eq!(rank_properties(&refs, "prop").len(), PROPERTY_LIMIT);
+    }
+
+    #[test]
+    fn ap_pal_14_an_empty_picker_lists_last_used_then_the_ones_in_play_then_az() {
+        let list = gdts(&["alpha", "beta", "gamma", "delta"]);
+        // gamma was used last and is also the active asset's: once, first. Then the rest A to Z.
+        assert_eq!(gdt_order(&list, "", &[Some(2), Some(2), None]), vec![2, 0, 1, 3]);
+        // A GDT that doesn't exist is skipped.
+        assert_eq!(gdt_order(&list, "", &[Some(9)]), vec![0, 1, 3, 2], "alpha, beta, delta, gamma");
+        // Typed text ranks, and the lists in play don't lead.
+        assert_eq!(gdt_order(&list, "ta", &[Some(2)]), vec![1, 3]);
+        let long: Vec<String> = (0..20).map(|i| format!("g{i:02}")).collect();
+        let many: Vec<(usize, String)> = long.iter().enumerate().map(|(i, n)| (i, n.clone())).collect();
+        assert_eq!(gdt_order(&many, "", &[]).len(), LIMIT);
+        assert_eq!(gdt_detail(1, false), "1 asset");
+        assert_eq!(gdt_detail(1234, true), "last used · 1,234 assets");
+        assert_eq!(gdt_detail(0, false), "0 assets");
     }
 }
