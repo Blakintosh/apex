@@ -1,7 +1,7 @@
 //! Drawing the editor: the header (AP-EDT-08, -41), the view tabs and filter (AP-EDT-18, -20), the section rail
 //! (AP-EDT-23), the form's lines (AP-EDT-15..17, AP-PROP-29, -40..42) and the key matrix (AP-MTX).
 
-use ap_gdf::PropertyKind;
+use ap_gdf::{PropertyDef, PropertyKind};
 use titanium::actions::{Focusable as _, InputEscape, InputMoveDown, InputMoveUp, InputRedo, InputUndo};
 use titanium::prelude::*;
 
@@ -576,31 +576,17 @@ impl AssetEditor {
                     ..Default::default()
                 };
             }
-            let shown = match def.kind {
-                PropertyKind::Toggle => if st.value == "1" { "On" } else { "Off" }.to_owned(),
-                PropertyKind::Choice => def.choice_label(&st.value),
-                _ => st.value.rsplit(['\\', '/']).next().unwrap_or_default().to_owned(),
-            };
-            let state = if st.problem.is_some() {
-                MatrixCellState::Problem
-            } else if st.was.is_some() {
-                MatrixCellState::Changed
-            } else {
-                MatrixCellState::Value
-            };
+            let shown = square_text(def, &st.value);
+            let state = square_state(st);
             MatrixCell { text: shown.into(), tip: format!("{}\n{}", def.key, st.value).into(), state }
         };
         let cells: Vec<MatrixCell> = props.iter().map(|p| cell(*p)).collect();
         let columns = grid.columns.len();
-        let at = *self.matrix_at.entry(s).or_insert_with(|| {
-            let first_valued = cells.iter().position(|c| c.state != MatrixCellState::None && !c.text.is_empty());
-            let first =
-                first_valued.or_else(|| cells.iter().position(|c| c.state != MatrixCellState::None)).unwrap_or(0);
-            (first / columns.max(1), first % columns.max(1))
-        });
+        let at = *self.matrix_at.entry(s).or_insert_with(|| initial_square(&cells, columns));
         let selected = props.get(at.0 * columns + at.1).copied().flatten();
         let this = cx.entity();
-        let clear_target = selected;
+        // Delete clears a value only when the square has one (AP-MTX-10).
+        let clear_target = selected.filter(|&p| clearable(&self.states[p]));
         let matrix = KeyMatrix::new(
             ("matrix", s),
             self.form.sections[s].name.clone(),
@@ -631,18 +617,18 @@ impl AssetEditor {
                 this.update(cx, |e, cx| e.focus_widget(p, window, cx));
             }
         });
-        let bar = match selected {
+        let (label, editor) = match selected {
             Some(p) if !self.states[p].hidden => {
-                let label = format!("{} · {}", grid.rows[at.0], grid.columns[at.1]);
-                let row = self.prop_row(p, window, cx);
-                vstack().child(text(Text::Caption, label).fg(Fg::Muted)).child(row).into_any_element()
+                (format!("{} · {}", grid.rows[at.0], grid.columns[at.1]), self.prop_row(p, window, cx))
             }
-            _ => text(Text::Body, "The deffile has no property for this square").fg(Fg::Subtle).into_any_element(),
+            _ => (String::new(), text(Text::Body, "The deffile has no property for this square").fg(Fg::Subtle).into_any_element()),
         };
-        vstack().gap(Space::S2).pad_x(Space::S3).pad_y(Space::S2).child(matrix).child(bar).into_any_element()
+        let matrix = matrix.editor(label, editor);
+        vstack().pad_x(Space::S3).pad_y(Space::S2_5).child(matrix).into_any_element()
     }
 
     fn form_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.reserve_heights();
         let this = cx.entity();
         let hidden_matches = if self.query.is_empty() {
             0
@@ -809,5 +795,92 @@ mod header_tests {
         ] {
             assert_eq!(header_reason(c, &all), None, "{c:?}");
         }
+    }
+}
+
+/// What a matrix square shows (AP-MTX-06): a toggle On/Off, a choice its label, anything else the part after the last
+/// `\` or `/` (the folder repeats down a column). The square clips it from the front when it is too long.
+pub(super) fn square_text(def: &PropertyDef, value: &str) -> String {
+    match def.kind {
+        PropertyKind::Toggle => if value == "1" { "On" } else { "Off" }.to_owned(),
+        PropertyKind::Choice => def.choice_label(value),
+        _ => value.rsplit(['\\', '/']).next().unwrap_or_default().to_owned(),
+    }
+}
+
+/// A square's state (AP-MTX-07): a problem wins over a change.
+fn square_state(st: &form::PropState) -> MatrixCellState {
+    if st.problem.is_some() {
+        MatrixCellState::Problem
+    } else if st.was.is_some() {
+        MatrixCellState::Changed
+    } else {
+        MatrixCellState::Value
+    }
+}
+
+/// The square selected first (AP-MTX-08): the first holding a value that no rule hides, else the first that is not
+/// none.
+fn initial_square(cells: &[MatrixCell], columns: usize) -> (usize, usize) {
+    let first_valued = cells.iter().position(|c| c.state != MatrixCellState::None && !c.text.is_empty());
+    let first = first_valued.or_else(|| cells.iter().position(|c| c.state != MatrixCellState::None)).unwrap_or(0);
+    (first / columns.max(1), first % columns.max(1))
+}
+
+/// Delete and Backspace clear a square only when it has a value (AP-MTX-10).
+fn clearable(st: &form::PropState) -> bool {
+    !st.hidden && !st.value.is_empty()
+}
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+
+    fn def(kind: PropertyKind) -> PropertyDef {
+        PropertyDef::new("k", "K", "S", kind, "")
+    }
+
+    #[test]
+    fn ap_mtx_06_a_square_shows_on_off_a_choice_label_or_the_file_part_of_a_path() {
+        assert_eq!(square_text(&def(PropertyKind::Toggle), "1"), "On");
+        assert_eq!(square_text(&def(PropertyKind::Toggle), "0"), "Off");
+        let mut choice = def(PropertyKind::Choice);
+        choice.choices = vec!["a".into(), "b".into()];
+        choice.choice_labels = Some(vec!["Alpha".into(), "Beta".into()]);
+        assert_eq!(square_text(&choice, "b"), "Beta");
+        assert_eq!(square_text(&def(PropertyKind::Text), r"sound\zm\aliases\kick"), "kick");
+        assert_eq!(square_text(&def(PropertyKind::AssetRef), "fx/muzzle/flash"), "flash");
+        assert_eq!(square_text(&def(PropertyKind::Text), ""), "");
+    }
+
+    fn cell(state: MatrixCellState, text: &str) -> MatrixCell {
+        MatrixCell { text: text.into(), tip: "".into(), state }
+    }
+
+    #[test]
+    fn ap_mtx_07_a_problem_square_overrides_a_changed_one() {
+        let mut st = form::PropState { was: Some("1".into()), ..Default::default() };
+        assert_eq!(square_state(&st), MatrixCellState::Changed);
+        st.problem = Some("bad".into());
+        assert_eq!(square_state(&st), MatrixCellState::Problem);
+        assert_eq!(square_state(&form::PropState::default()), MatrixCellState::Value);
+    }
+
+    #[test]
+    fn ap_mtx_08_the_first_valued_square_is_selected_else_the_first_that_exists() {
+        use MatrixCellState::{None as Nothing, Value};
+        let cells = [cell(Nothing, ""), cell(Value, ""), cell(Value, "x"), cell(Value, "y")];
+        assert_eq!(initial_square(&cells, 2), (1, 0));
+        let empty = [cell(Nothing, ""), cell(Value, ""), cell(Value, "")];
+        assert_eq!(initial_square(&empty, 3), (0, 1));
+        assert_eq!(initial_square(&[], 3), (0, 0));
+    }
+
+    #[test]
+    fn ap_mtx_10_delete_clears_only_a_square_that_has_a_value() {
+        let valued = form::PropState { value: "3".into(), ..Default::default() };
+        assert!(clearable(&valued));
+        assert!(!clearable(&form::PropState::default()));
+        assert!(!clearable(&form::PropState { value: "3".into(), hidden: true, ..Default::default() }));
     }
 }

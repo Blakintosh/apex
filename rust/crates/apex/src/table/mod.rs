@@ -222,7 +222,7 @@ impl TableView {
             });
             self.built.insert((id, column), Built { cell, _sub: sub, shown: None });
         }
-        let look = Look { inherited, disabled: None, can_follow: !value.is_empty() };
+        let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), ..Look::default() };
         let Some(built) = self.built.get_mut(&(id, column)) else { return text(Text::Body, "").into_any_element() };
         if built.shown.as_ref() != Some(&(value.clone(), inherited)) {
             cells::sync(&built.cell, &def, &value, &look, window, cx);

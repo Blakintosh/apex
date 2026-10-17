@@ -3,7 +3,9 @@
 //! or pasted row is one write through `write_extension`: one undo step, one journal entry. ap-ext's `table` and
 //! `records` hold the rules (new rows, pasting, problems, words); this is the keyboard and the drawing.
 
+use std::cell::Cell as Shared;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use ap_ext::manifest::{DisplayColumn, RecordList};
 use ap_ext::{records, table};
@@ -22,12 +24,71 @@ pub(super) struct Records {
     marks: Option<(usize, usize)>,
     /// The keyboard goes to this cell once it is drawn (after a row was added, moved or removed).
     pending: Option<(usize, usize)>,
+    /// The keyboard goes to + Add row once it is drawn (the last row was removed, AP-TBL-43).
+    focus_add: bool,
+    /// The cell last scrolled into view, so a Tab into a hidden cell reveals it once (AP-TBL-39).
+    revealed: Option<(usize, usize)>,
 }
 
 struct Built {
     cell: Cell,
     _sub: Option<Subscription>,
     shown: Option<String>,
+    /// The row this cell is in now; its callbacks read it, so a cell that moved with its row reports the new one.
+    row: Rc<Shared<usize>>,
+}
+
+/// How a write changed the table's rows, so each cell's editor moves with its row's values instead of being rebuilt
+/// (AP-TBL-44).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reshape {
+    /// Same rows (a cell edit, a paste over them): the cells are brought to the new values as they are drawn.
+    Keep,
+    /// A row was added at this index.
+    Insert(usize),
+    /// The row at this index was removed.
+    Remove(usize),
+    /// Two rows swapped places.
+    Swap(usize, usize),
+}
+
+/// `cells` keyed by (row, column), moved to where `how` put their rows.
+fn reshape<V>(cells: HashMap<(usize, usize), V>, how: Reshape) -> HashMap<(usize, usize), V> {
+    cells
+        .into_iter()
+        .filter_map(|((r, c), v)| {
+            let to = match how {
+                Reshape::Keep => r,
+                Reshape::Insert(at) => r + usize::from(r >= at),
+                Reshape::Remove(at) if r == at => return None,
+                Reshape::Remove(at) => r - usize::from(r > at),
+                Reshape::Swap(a, b) if r == a => b,
+                Reshape::Swap(a, b) if r == b => a,
+                Reshape::Swap(..) => r,
+            };
+            Some(((to, c), v))
+        })
+        .collect()
+}
+
+/// Where Ctrl+V starts (AP-TBL-50): on + Add row (`row` past the last) always at the end; else at the first marked
+/// row, else at the focused one.
+fn paste_start(marked: Option<(usize, usize)>, row: usize, rows: usize) -> usize {
+    if row >= rows { rows } else { marked.map_or(row, |(first, _)| first).min(rows) }
+}
+
+/// The left edge and width of column `c` in the cells' pane, for scrolling it into view (AP-TBL-39).
+fn column_span(widths: &[f32], c: usize) -> (f32, f32) {
+    (widths.iter().take(c).sum(), widths.get(c).copied().unwrap_or(0.))
+}
+
+/// The value typed in a cell and not yet committed, as the record's field would take it: a number must read as one
+/// (AP-TBL-42). `stored` is what the cell shows now.
+fn committed_text(kind: cells::CellKind, stored: &str, typed: &str) -> Option<String> {
+    match kind {
+        cells::CellKind::Number => crate::editor::number::committed(stored, typed).ok().flatten(),
+        _ => Some(typed.to_owned()),
+    }
 }
 
 impl Records {
@@ -69,7 +130,7 @@ fn unread(has_text: bool) -> &'static str {
 
 impl AssetEditor {
     /// The record list form row `p` is, when it is one.
-    fn list_of(&self, p: usize) -> Option<RecordList> {
+    pub(super) fn list_of(&self, p: usize) -> Option<RecordList> {
         let prop = self.form.props.get(p)?;
         let slot = prop.ext.filter(|s| s.list)?;
         self.ext_schemas.get(slot.schema)?.list(&prop.def.key).cloned()
@@ -108,8 +169,11 @@ impl AssetEditor {
             .collect();
 
         let document = self.document.clone();
+        let widths: Vec<f32> = headers.iter().map(|h| h.width).collect();
         let state = self.records.entry(p).or_default();
+        state.cells.retain(|&(r, _), _| r < rows.len());
         let marked = state.marked();
+        let mut keyboard_in = None;
         let mut table_rows = Vec::with_capacity(rows.len());
         let mut focus_now = None;
         for r in 0..rows.len() {
@@ -119,19 +183,27 @@ impl AssetEditor {
                 let def = list.display_def(col).clone();
                 let value = values[c][r].clone();
                 let built = state.cells.entry((r, c)).or_insert_with(|| {
+                    let row = Rc::new(Shared::new(r));
+                    let at = row.clone();
                     let (cell, sub) = cells::make(&def, &value, &document, window, cx, move |this: &mut Self, outcome, window, cx| {
-                        this.record_cell_edited(p, r, c, outcome, window, cx);
+                        this.record_cell_edited(p, at.get(), c, outcome, window, cx);
                     });
-                    Built { cell, _sub: sub, shown: None }
+                    Built { cell, _sub: sub, shown: None, row }
                 });
-                let look = Look { inherited: !st.own && st.parent.is_some(), disabled: None, can_follow: !value.is_empty() };
+                built.row.set(r);
+                let look =
+                    Look { inherited: !st.own && st.parent.is_some(), disabled: None, can_follow: !value.is_empty(), switch: true };
                 if built.shown.as_deref() != Some(value.as_str()) {
                     cells::sync(&built.cell, &def, &value, &look, window, cx);
                     built.shown = Some(value.clone());
                 }
-                active |= cells::has_focus(&built.cell, window, cx);
+                if cells::has_focus(&built.cell, window, cx) {
+                    active = true;
+                    keyboard_in = Some((r, c));
+                }
                 if state.pending == Some((r, c)) {
                     focus_now = cells::focus_handle(&built.cell, cx);
+                    keyboard_in = Some((r, c));
                 }
                 let this = cx.entity();
                 cells_out.push(cells::element(&built.cell, ("record-toggle", p * 100_000 + r * 100 + c), &value, &look, move |on, window, cx| {
@@ -150,6 +222,15 @@ impl AssetEditor {
         if focus_now.is_some() || state.pending.is_some_and(|(r, _)| r >= rows.len()) {
             state.pending = None;
         }
+        // A cell the keyboard is in (a Tab, an arrow, a new row) is scrolled into view once (AP-TBL-39).
+        if keyboard_in != state.revealed {
+            state.revealed = keyboard_in;
+            if let Some((_, c)) = keyboard_in {
+                let (left, width) = column_span(&widths, c);
+                state.scroll.reveal(left, width);
+            }
+        }
+        let focus_add = std::mem::take(&mut state.focus_add);
         if let Some(handle) = focus_now {
             window.defer(cx, move |window, cx| handle.focus(window, cx));
         }
@@ -164,6 +245,7 @@ impl AssetEditor {
         let table_el = RecordTable::new(("records", p), list.def.label.clone(), &scroll, headers, table_rows)
             .empty("No rows. Add row adds the first.")
             .add_tip(add)
+            .focus_add(focus_add)
             .on_key(move |key, r, c, window, cx| k.update(cx, |e, cx| e.record_key(p, key, r, c, window, cx)))
             .on_action(move |action, window, cx| a.update(cx, |e, cx| e.record_action(p, action, window, cx)))
             .on_press(move |r, shift, _, cx| {
@@ -223,14 +305,41 @@ impl AssetEditor {
         }
     }
 
-    /// The table's rows are now `rows` (added, removed, moved, pasted): one write; the cells are made again and the
-    /// keyboard goes to `focus`.
-    fn set_records(&mut self, p: usize, rows: &[String], focus: Option<(usize, usize)>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The table's rows are now `rows` (added, removed, moved, pasted): one write; the cells' editors move with their
+    /// rows (`how`) and the keyboard goes to `focus`, or to + Add row when the table is empty.
+    fn set_records(
+        &mut self,
+        p: usize,
+        rows: &[String],
+        how: Reshape,
+        focus: Option<(usize, usize)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.write(p, Some(records::join(rows)), false, window, cx);
         let state = self.records.entry(p).or_default();
-        state.cells.clear();
+        state.cells = reshape(std::mem::take(&mut state.cells), how);
         state.pending = focus;
+        state.focus_add = rows.is_empty() && matches!(how, Reshape::Remove(_));
         cx.notify();
+    }
+
+    /// The heights the form reserves for its table and matrix lines, so a jump to a row below them lands
+    /// (AP-TBL-57, AP-MTX-05). Said on every frame; the list ignores what it already knows.
+    pub(super) fn reserve_heights(&self) {
+        for (i, line) in self.lines.iter().enumerate() {
+            match line {
+                super::form::Line::Prop(p) if self.list_of(*p).is_some() => {
+                    self.list.hint_height(i, table::reserved_height(self.rows_of(*p).len()));
+                }
+                super::form::Line::Matrix(s) => {
+                    if let Some(grid) = &self.form.sections[*s].grid {
+                        self.list.hint_height(i, KeyMatrix::row_height(grid.rows.len()));
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// ↑ ↓ ✕ and + Add row (AP-TBL-41, -43, -44).
@@ -240,23 +349,34 @@ impl AssetEditor {
         match action {
             RecordAction::Add => {
                 if let Some(next) = table::insert(&list, &rows, rows.len()) {
-                    self.set_records(p, &next, Some((rows.len(), 0)), window, cx);
+                    self.set_records(p, &next, Reshape::Insert(rows.len()), Some((rows.len(), 0)), window, cx);
                 }
             }
             RecordAction::Up(r) | RecordAction::Down(r) => {
                 let delta = if matches!(action, RecordAction::Up(_)) { -1 } else { 1 };
                 if let Some(next) = table::move_row(&rows, r, delta) {
-                    self.set_records(p, &next, None, window, cx);
+                    self.set_records(p, &next, Reshape::Swap(r, r.saturating_add_signed(delta)), None, window, cx);
                 }
             }
             RecordAction::Remove(r) => {
                 let mut next = rows.clone();
                 if r < next.len() {
                     next.remove(r);
-                    self.set_records(p, &next, None, window, cx);
+                    self.set_records(p, &next, Reshape::Remove(r), None, window, cx);
                 }
             }
         }
+    }
+
+    /// Row `r` with what is typed in its cell `c` committed, when something is (AP-TBL-42).
+    fn pending_row(&self, p: usize, list: &RecordList, rows: &[String], r: usize, c: usize, cx: &App) -> Option<String> {
+        let built = self.records.get(&p)?.cells.get(&(r, c))?;
+        let column = *list.display_columns().get(c)?;
+        let record = rows.get(r)?;
+        let stored = records::display_cell(list, &records::parse(list, record), column);
+        let typed = cells::pending_edit(&built.cell, &stored, cx)?;
+        let value = committed_text(cells::kind_of(list.display_def(column)), &stored, &typed)?;
+        table::edit_cell(list, record, column, &value)
     }
 
     /// The table's keys (AP-TBL-42..50); returns whether the key was used.
@@ -289,7 +409,8 @@ impl AssetEditor {
             RecordKey::MoveUp | RecordKey::MoveDown => {
                 let delta = if key == RecordKey::MoveUp { -1 } else { 1 };
                 if let Some(next) = table::move_row(&rows, r, delta) {
-                    self.set_records(p, &next, Some((r.saturating_add_signed(delta), c)), window, cx);
+                    let to = r.saturating_add_signed(delta);
+                    self.set_records(p, &next, Reshape::Swap(r, to), Some((to, c)), window, cx);
                 }
                 true
             }
@@ -298,13 +419,18 @@ impl AssetEditor {
                     let mut next = rows.clone();
                     next.remove(r);
                     let focus = (!next.is_empty()).then(|| (r.min(next.len() - 1), c));
-                    self.set_records(p, &next, focus, window, cx);
+                    self.set_records(p, &next, Reshape::Remove(r), focus, window, cx);
                 }
                 true
             }
             RecordKey::InsertBelow => {
+                // Typing not yet committed is part of the row that gets copied, and of the same undo step.
+                let mut rows = rows;
+                if let Some(next) = self.pending_row(p, &list, &rows, r, c, cx) {
+                    rows[r] = next;
+                }
                 match table::insert(&list, &rows, r + 1) {
-                    Some(next) => self.set_records(p, &next, Some((r + 1, c)), window, cx),
+                    Some(next) => self.set_records(p, &next, Reshape::Insert(r + 1), Some((r + 1, c)), window, cx),
                     None => cx.emit(EditorEvent::Status(table::add_tip(&list, n).into())),
                 }
                 true
@@ -341,7 +467,7 @@ impl AssetEditor {
                     return true;
                 }
                 let pasted_records = records::parse_rows(&list, &text);
-                let at = self.records.get(&p).and_then(Records::marked).map_or(r, |(a, _)| a).min(n);
+                let at = paste_start(self.records.get(&p).and_then(Records::marked), r, n);
                 let pasted = table::paste(&list, &rows, at, &pasted_records);
                 let count = pasted.replaced + pasted.added;
                 if count > 0 {
@@ -353,7 +479,14 @@ impl AssetEditor {
                     let bad = validation.rows[at..at + count].iter().filter(|p| p.is_some()).count();
                     let undo = crate::commands::Command::Undo.gesture_text();
                     let status = table::paste_status(&list, at, &pasted, bad, &undo);
-                    self.set_records(p, &pasted.rows, Some((at, c.min(list.display_columns().len().saturating_sub(1)))), window, cx);
+                    self.set_records(
+                        p,
+                        &pasted.rows,
+                        Reshape::Keep,
+                        Some((at, c.min(list.display_columns().len().saturating_sub(1)))),
+                        window,
+                        cx,
+                    );
                     self.records.entry(p).or_default().marks = Some((at, at + count - 1));
                     cx.emit(EditorEvent::Status(status.into()));
                 } else {
@@ -384,6 +517,56 @@ mod tests {
     fn ap_win_19_a_clipboard_held_open_says_it_couldnt_be_read() {
         assert_eq!(unread(true), CLIPBOARD_HELD);
         assert_eq!(unread(false), CLIPBOARD_EMPTY);
+    }
+
+    #[test]
+    fn ap_tbl_44_a_moved_row_takes_its_cells_editors_with_it() {
+        let cells: HashMap<(usize, usize), &str> = HashMap::from([((0, 0), "a0"), ((0, 1), "a1"), ((1, 0), "b0"), ((2, 0), "c0")]);
+        let swapped = reshape(cells.clone(), Reshape::Swap(0, 1));
+        assert_eq!(swapped[&(1, 0)], "a0");
+        assert_eq!(swapped[&(1, 1)], "a1");
+        assert_eq!(swapped[&(0, 0)], "b0");
+        assert_eq!(swapped[&(2, 0)], "c0");
+        // A row added at 1: the rows from 1 on move down; the new row has no cells yet.
+        let inserted = reshape(cells.clone(), Reshape::Insert(1));
+        assert_eq!((inserted[&(0, 0)], inserted[&(2, 0)], inserted[&(3, 0)]), ("a0", "b0", "c0"));
+        assert!(!inserted.contains_key(&(1, 0)));
+        // Row 1 removed: its cells go, the rows after it move up.
+        let removed = reshape(cells.clone(), Reshape::Remove(1));
+        assert_eq!((removed[&(0, 0)], removed[&(1, 0)]), ("a0", "c0"));
+        assert_eq!(removed.len(), 3);
+        assert_eq!(reshape(cells.clone(), Reshape::Keep), cells);
+    }
+
+    #[test]
+    fn ap_tbl_50_paste_on_add_row_always_appends_otherwise_from_the_marks_or_the_focused_row() {
+        assert_eq!(paste_start(Some((1, 2)), 4, 4), 4, "on + Add row the marks are ignored");
+        assert_eq!(paste_start(None, 4, 4), 4);
+        assert_eq!(paste_start(Some((1, 2)), 3, 5), 1);
+        assert_eq!(paste_start(None, 3, 5), 3);
+    }
+
+    #[test]
+    fn ap_tbl_39_a_column_scrolls_into_view_by_its_span() {
+        let widths = [80., 100., 64.];
+        assert_eq!(column_span(&widths, 0), (0., 80.));
+        assert_eq!(column_span(&widths, 2), (180., 64.));
+        let scroll = HScroll::new();
+        assert!(!scroll.reveal(180., 64.), "a pane not yet measured scrolls nothing");
+    }
+
+    #[test]
+    fn ap_tbl_42_typing_not_yet_committed_is_read_as_the_field_would_take_it() {
+        assert_eq!(committed_text(cells::CellKind::Number, "1", " 2.5 ").as_deref(), Some("2.5"));
+        assert_eq!(committed_text(cells::CellKind::Number, "1", "x"), None);
+        assert_eq!(committed_text(cells::CellKind::Number, "1", "1"), None);
+        assert_eq!(committed_text(cells::CellKind::Text, "a", "ab").as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn ap_tbl_57_the_form_reserves_a_tables_row_height() {
+        assert!((table::reserved_height(0) - (30. + 20. + 28. + 26. + 6.)).abs() < 0.01);
+        assert!((table::reserved_height(24) - (30. + 20. + 24. * 28. + 26. + 6.)).abs() < 0.01);
     }
 
     fn def(kind: PropertyKind) -> PropertyDef {

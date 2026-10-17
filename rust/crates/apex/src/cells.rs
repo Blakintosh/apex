@@ -40,8 +40,8 @@ pub enum Cell {
     Choice(Entity<ChoiceField>, Rc<RefCell<Vec<String>>>),
     Ref(Entity<RefField>),
     Text(Entity<TextInput>),
-    /// A checkbox, drawn fresh each frame.
-    Toggle,
+    /// A checkbox or switch, drawn fresh each frame; the handle is where the keyboard goes.
+    Toggle(FocusHandle),
 }
 
 /// What the user did in a cell.
@@ -78,7 +78,7 @@ pub fn make<T: 'static>(
     on: impl Fn(&mut T, CellOutcome, &mut Window, &mut Context<T>) + 'static,
 ) -> (Cell, Option<Subscription>) {
     match kind_of(def) {
-        CellKind::Toggle => (Cell::Toggle, None),
+        CellKind::Toggle => (Cell::Toggle(cx.focus_handle().tab_index(0).tab_stop(true)), None),
         CellKind::Number => {
             let field = cx.new(|cx| {
                 let mut f = ScrubNumber::new(def.label.clone(), value.to_owned(), window, cx);
@@ -112,6 +112,10 @@ pub fn make<T: 'static>(
             let (options, values, at) = choice_items(def, value);
             let values = Rc::new(RefCell::new(values));
             let field = cx.new(|cx| ChoiceField::new(def.label.clone(), options, at, window, cx));
+            // An empty optional field shows what empty means (AP-TBL-54).
+            if !def.default.is_empty() {
+                field.update(cx, |f, cx| f.set_unlisted(def.default.clone(), cx));
+            }
             let held = values.clone();
             let sub = cx.subscribe_in(&field, window, move |this: &mut T, _, ChoiceEvent::Pick(k), window, cx| {
                 let picked = held.borrow().get(*k).cloned();
@@ -172,6 +176,8 @@ pub struct Look {
     pub inherited: bool,
     pub disabled: Option<SharedString>,
     pub can_follow: bool,
+    /// A toggle is drawn as a small switch rather than a checkbox (a record table's cells).
+    pub switch: bool,
 }
 
 /// Brings a cell's editor to `value`. Typing in progress in a text cell is left alone.
@@ -207,7 +213,7 @@ pub fn sync(cell: &Cell, def: &PropertyDef, value: &str, look: &Look, window: &m
                 input.update(cx, |input, cx| input.set_value(value.to_owned(), window, cx));
             }
         }
-        Cell::Toggle => {}
+        Cell::Toggle(_) => {}
     }
 }
 
@@ -224,9 +230,12 @@ pub fn element(
         Cell::Choice(f, _) => f.clone().into_any_element(),
         Cell::Ref(f) => f.clone().into_any_element(),
         Cell::Text(input) => TextField::new(input).mono().into_any_element(),
-        Cell::Toggle => {
+        Cell::Toggle(handle) => {
             let on = value == "1";
-            let mut toggle = Checkbox::new(id, if on { "On" } else { "Off" }, on).mono();
+            let mut toggle = Checkbox::new(id, if on { "On" } else { "Off" }, on).mono().focus_handle(handle.clone());
+            if look.switch {
+                toggle = toggle.switch();
+            }
             toggle = match &look.disabled {
                 Some(reason) => toggle.disabled(reason.clone()),
                 None => toggle.on_toggle(on_toggle),
@@ -236,14 +245,14 @@ pub fn element(
     }
 }
 
-/// The keyboard target of a cell's editor (`None` for a switch).
+/// The keyboard target of a cell's editor.
 pub fn focus_handle(cell: &Cell, cx: &App) -> Option<FocusHandle> {
     match cell {
         Cell::Number(f) => Some(f.read(cx).focus_handle(cx)),
         Cell::Choice(f, _) => Some(f.read(cx).focus_handle(cx)),
         Cell::Ref(f) => Some(f.read(cx).focus_handle(cx)),
         Cell::Text(f) => Some(f.read(cx).focus_handle(cx)),
-        Cell::Toggle => None,
+        Cell::Toggle(handle) => Some(handle.clone()),
     }
 }
 
@@ -266,5 +275,19 @@ pub fn has_selection(cell: &Cell, cx: &App) -> bool {
     match cell {
         Cell::Text(input) => !input.read(cx).selected_range().is_empty(),
         _ => false,
+    }
+}
+
+/// What is typed in the cell and not yet committed, when it differs from the stored `value` (Ctrl+Enter commits it
+/// before adding a row, AP-TBL-42).
+pub fn pending_edit(cell: &Cell, value: &str, cx: &App) -> Option<String> {
+    match cell {
+        Cell::Number(f) => f.read(cx).typed_text(cx),
+        Cell::Ref(f) => f.read(cx).typed_text(cx),
+        Cell::Text(input) => {
+            let typed = input.read(cx).value().to_string();
+            (typed != value).then_some(typed)
+        }
+        _ => None,
     }
 }
