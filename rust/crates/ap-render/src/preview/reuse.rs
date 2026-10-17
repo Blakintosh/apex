@@ -92,6 +92,8 @@ impl PreparedCache {
                 paths.extend(source_files(data, &e));
             }
         }
+        // The custom shader sources (with their includes) its materials were compiled from: an edit rebuilds it.
+        paths.extend(shader_sources(&model));
         paths.sort();
         paths.dedup();
         let files = paths.into_iter().map(|p| {
@@ -119,6 +121,22 @@ impl PreparedCache {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// The source files (full paths, includes too) of the custom shaders a model's materials were built with: none for the
+/// install's core shaders.
+pub fn shader_sources(model: &PreparedModel) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = model
+        .materials
+        .values()
+        .flatten()
+        .flat_map(|passes| passes.values())
+        .flat_map(|pass| pass.stages.iter())
+        .flat_map(|stage| stage.binary.sources.iter().cloned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// The files an entry's model is read from: an xmodel's LOD exports, an image's source.
@@ -174,5 +192,124 @@ mod tests {
             Some("converted by Apex (2 files, 120 ms)")
         );
         assert_eq!(conversion_summary(&[event(CacheOrigin::ApexCache, 0.0, None)]).as_deref(), Some("converted by Apex (cached, 1 file)"));
+    }
+
+    use std::collections::{HashMap, HashSet};
+
+    use crate::data::{DataOptions, RenderData};
+
+    fn empty_model(name: &str) -> PreparedModel {
+        PreparedModel {
+            name: name.into(),
+            options: ModelOptions::default(),
+            lods: Vec::new(),
+            overrides: HashMap::new(),
+            materials: HashMap::new(),
+            defaulted: HashSet::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Data over an empty install folder: enough for the cache, which only asks which records a preparation read.
+    struct Rig {
+        data: RenderData,
+        lookup: OverlayLookup,
+        cache: PreparedCache,
+        dir: tempfile::TempDir,
+        _apex: tempfile::TempDir,
+    }
+
+    fn rig() -> Rig {
+        let dir = tempfile::tempdir().expect("install folder");
+        let apex = tempfile::tempdir().expect("apex cache");
+        let data = RenderData::open(dir.path(), DataOptions { apex_cache_root: Some(apex.path().to_path_buf()), ..DataOptions::default() }).expect("data");
+        Rig { lookup: OverlayLookup::for_install(dir.path()), data, cache: PreparedCache::default(), dir, _apex: apex }
+    }
+
+    impl Rig {
+        fn get(&self, key: &str, options: &ModelOptions, files: &[PathBuf], made: &std::cell::Cell<usize>) -> Prepared {
+            self.cache
+                .reuse(&self.data, &self.lookup, key, options, files, || {
+                    made.set(made.get() + 1);
+                    Ok(empty_model(key))
+                })
+                .expect("prepared")
+        }
+    }
+
+    #[test]
+    fn ap_prev_50_the_same_key_and_options_hand_back_the_same_instance() {
+        let rig = rig();
+        let made = std::cell::Cell::new(0);
+        let a = rig.get("k", &ModelOptions::default(), &[], &made);
+        let b = rig.get("K", &ModelOptions::default(), &[], &made);
+        assert!(Arc::ptr_eq(&a.model, &b.model), "a hit is the very instance, so the GPU copy is kept");
+        assert_eq!(made.get(), 1);
+        // The options are part of the key.
+        let other = ModelOptions { skip_broken_materials: true, ..ModelOptions::default() };
+        let c = rig.get("k", &other, &[], &made);
+        assert!(!Arc::ptr_eq(&a.model, &c.model));
+        assert_eq!(made.get(), 2);
+    }
+
+    #[test]
+    fn ap_prev_50_six_prepared_models_are_kept_and_the_least_recently_used_goes() {
+        let rig = rig();
+        let made = std::cell::Cell::new(0);
+        let o = ModelOptions::default();
+        let first = rig.get("m0", &o, &[], &made);
+        for i in 1..PREPARED_CAPACITY {
+            rig.get(&format!("m{i}"), &o, &[], &made);
+        }
+        assert_eq!(rig.cache.len(), PREPARED_CAPACITY);
+        // Using m0 makes it the newest, so the seventh model pushes out m1, not m0.
+        assert!(Arc::ptr_eq(&rig.get("m0", &o, &[], &made).model, &first.model));
+        rig.get("m6", &o, &[], &made);
+        assert_eq!(rig.cache.len(), PREPARED_CAPACITY);
+        let before = made.get();
+        assert!(Arc::ptr_eq(&rig.get("m0", &o, &[], &made).model, &first.model));
+        assert_eq!(made.get(), before, "m0 is still cached");
+        rig.get("m1", &o, &[], &made);
+        assert_eq!(made.get(), before + 1, "m1 was evicted and is prepared again");
+    }
+
+    #[test]
+    fn ap_prev_50_a_changed_source_file_prepares_again_and_an_unchanged_one_does_not() {
+        let rig = rig();
+        let made = std::cell::Cell::new(0);
+        let o = ModelOptions::default();
+        // The LOD exports and image sources of a model are files named to the cache the same way.
+        let lod = rig.dir.path().join("model_export").join("lod0.xmodel_bin");
+        std::fs::create_dir_all(lod.parent().expect("parent")).expect("folder");
+        std::fs::write(&lod, b"a").expect("write");
+        let files = [lod.clone()];
+        let a = rig.get("k", &o, &files, &made);
+        assert!(Arc::ptr_eq(&a.model, &rig.get("k", &o, &files, &made).model));
+        assert_eq!(made.get(), 1);
+        // A later modification time: reused no more.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&lod).expect("open").set_modified(later).expect("touch");
+        let b = rig.get("k", &o, &files, &made);
+        assert!(!Arc::ptr_eq(&a.model, &b.model));
+        assert_eq!(made.get(), 2);
+        // A missing file counts as a change too (and is stable once it is gone).
+        std::fs::remove_file(&lod).expect("remove");
+        rig.get("k", &o, &files, &made);
+        assert_eq!(made.get(), 3);
+        rig.get("k", &o, &files, &made);
+        assert_eq!(made.get(), 3);
+    }
+
+    #[test]
+    fn ap_prev_50_forget_drops_a_key_and_a_model_without_custom_shaders_has_no_shader_sources() {
+        let rig = rig();
+        let made = std::cell::Cell::new(0);
+        let o = ModelOptions::default();
+        let a = rig.get("k", &o, &[], &made);
+        assert!(shader_sources(&a.model).is_empty());
+        rig.cache.forget("K");
+        assert!(rig.cache.is_empty());
+        rig.get("k", &o, &[], &made);
+        assert_eq!(made.get(), 2);
     }
 }

@@ -266,3 +266,47 @@ impl MaterialFactory<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use ap_render_data::assets::{CachedImage, ImageLevel};
+    use viewport::{Gpu, GpuOptions};
+
+    use super::*;
+
+    fn image(path: &str) -> CachedImage {
+        CachedImage {
+            dxgi_format: 28,
+            alpha_type: 0,
+            faces: vec![vec![ImageLevel { width: 4, height: 4, bits_per_pixel: 32, data: vec![200; 64] }]],
+            is_cube: false,
+            cache_paths: vec![PathBuf::from(path)],
+        }
+    }
+
+    #[test]
+    fn ap_rnd_23_images_are_shared_by_cache_file_and_go_with_the_last_user() {
+        let gpu = Gpu::create(GpuOptions { force_warp: true, ..GpuOptions::default() }).expect("a WARP device");
+        let images = DeviceImages::default();
+        let a = images.get(gpu.device(), &image("C:/cache/a.lz4"), "a").expect("a");
+        // The same cache file (any case) is the same texture, however many materials ask.
+        let again = images.get(gpu.device(), &image("c:/CACHE/a.lz4"), "other name").expect("again");
+        assert!(Rc::ptr_eq(&a, &again));
+        let b = images.get(gpu.device(), &image("C:/cache/b.lz4"), "b").expect("b");
+        assert!(!Rc::ptr_eq(&a, &b));
+        assert_eq!(images.len(), 2);
+        // A texture goes with its last user; the other stays.
+        drop(a);
+        assert_eq!(images.len(), 2, "one user is left");
+        drop(again);
+        assert_eq!(images.len(), 1);
+        drop(b);
+        assert!(images.is_empty());
+        // Asking again after the release uploads afresh.
+        let c = images.get(gpu.device(), &image("C:/cache/a.lz4"), "a").expect("c");
+        assert_eq!(images.len(), 1);
+        drop(c);
+    }
+}

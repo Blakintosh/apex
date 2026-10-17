@@ -278,10 +278,7 @@ impl PreviewRenderer {
         if let (Some(fov), true) = (self.first_person_fov, pose_applies)
             && let Some(tag) = self.pose.as_mut().and_then(|p| p.view_tag())
         {
-            // Tag axes: X forward, Y left, Z up.
-            let forward = normalize([tag[0][0], tag[0][1], tag[0][2]]);
-            let left = normalize([tag[1][0], tag[1][1], tag[1][2]]);
-            camera = PreviewCamera::from_axes([tag[3][0], tag[3][1], tag[3][2]], forward, [-left[0], -left[1], -left[2]], fov);
+            camera = first_person_camera(&tag, fov);
         }
         let kick = self.kick.filter(|k| !k.is_zero());
         if let Some(k) = kick.filter(Kick::moves_view) {
@@ -404,6 +401,14 @@ impl PreviewRenderer {
     }
 }
 
+/// The camera looking out of a view tag (AP-PREV-36): at the tag's origin, its X axis forward, its Y axis left (so
+/// right is −Y) and Z up, with `fov` (the renderer's, see `camera::preview_fov`).
+pub fn first_person_camera(tag: &M4, fov: f32) -> PreviewCamera {
+    let forward = normalize([tag[0][0], tag[0][1], tag[0][2]]);
+    let left = normalize([tag[1][0], tag[1][1], tag[1][2]]);
+    PreviewCamera::from_axes([tag[3][0], tag[3][1], tag[3][2]], forward, [-left[0], -left[1], -left[2]], fov)
+}
+
 fn normalize(v: [f32; 3]) -> [f32; 3] {
     let l = ((v[0] * v[0] + v[1] * v[1]) + v[2] * v[2]).sqrt();
     [v[0] / l, v[1] / l, v[2] / l]
@@ -473,7 +478,8 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
-    use super::siege_time;
+    use super::{first_person_camera, kicked, siege_time};
+    use crate::assets::kick::transform;
     use crate::assets::{ModelOptions, PreparedModel, PreviewPose};
     use crate::scene::builder::tests::morning;
     use crate::scene::{PreviewCamera, SceneConstantsBuilder};
@@ -522,5 +528,56 @@ mod tests {
         let mut b = SceneConstantsBuilder::new(PreviewCamera::default(), 64, 64, morning());
         b.siege_time = siege_time(Some(&pose), true);
         assert_eq!(b.build().0.siege_time, 1.5);
+    }
+
+    /// A tag whose X axis is the engine's `forward` for these angles, at `origin`.
+    fn tag(angles: [f32; 3], origin: [f32; 3]) -> crate::constants::M4 {
+        transform(angles, origin)
+    }
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    #[test]
+    fn ap_prev_36_the_first_person_camera_sits_on_the_tag_and_looks_along_its_x_axis() {
+        // Yaw 90 turns +X to +Y; the camera is at the tag's origin and faces +Y, whatever the framing camera was.
+        let c = first_person_camera(&tag([0.0, 90.0, 0.0], [10.0, 20.0, 30.0]), 80.0);
+        assert!(near(c.position, [10.0, 20.0, 30.0]));
+        let (forward, right, up) = c.axes();
+        assert!(near(forward, [0.0, 1.0, 0.0]), "{forward:?}");
+        // Looking along +Y, the tag's left (Y axis of the tag = -X here) is the camera's left: right is +X.
+        assert!(near(right, [1.0, 0.0, 0.0]), "{right:?}");
+        assert!(near(up, [0.0, 0.0, 1.0]), "{up:?}");
+        assert_eq!(c.fov, 80.0);
+    }
+
+    #[test]
+    fn ap_prev_36_pitch_and_roll_of_the_tag_come_through_the_camera() {
+        // Pitch -30 looks 30 degrees up (the camera's pitch is + down), and the tag's Z axis stays its up.
+        let t = tag([-30.0, 0.0, 15.0], [0.0; 3]);
+        let c = first_person_camera(&t, 65.0);
+        assert!((c.pitch + 30.0).abs() < 1e-3 && c.yaw.abs() < 1e-3, "{c:?}");
+        let (forward, right, up) = c.axes();
+        assert!(near(forward, [t[0][0], t[0][1], t[0][2]]));
+        assert!(near(right, [-t[1][0], -t[1][1], -t[1][2]]), "{right:?}");
+        assert!(near(up, [t[2][0], t[2][1], t[2][2]]), "{up:?}");
+    }
+
+    #[test]
+    fn ap_prev_67_a_view_kick_turns_the_camera_with_the_viewmodel_and_a_pure_origin_kick_slides_it() {
+        let cam = PreviewCamera::new([0.0; 3], 0.0, 0.0);
+        // The same transform for camera and viewmodel keeps the model where it was in the view: a point 10 ahead stays
+        // 10 ahead of the kicked camera.
+        let view = transform([-5.0, 3.0, 0.0], [1.0, 2.0, 3.0]);
+        let kicked_cam = kicked(&cam, &view);
+        let (forward, _, _) = kicked_cam.axes();
+        let p = crate::scene::matrix::transform_point([10.0, 0.0, 0.0], &view);
+        let to_point = [p[0] - kicked_cam.position[0], p[1] - kicked_cam.position[1], p[2] - kicked_cam.position[2]];
+        let len = (to_point[0] * to_point[0] + to_point[1] * to_point[1] + to_point[2] * to_point[2]).sqrt();
+        assert!((len - 10.0).abs() < 1e-3);
+        assert!(near([to_point[0] / len, to_point[1] / len, to_point[2] / len], forward), "{to_point:?} {forward:?}");
+        let slid = kicked(&cam, &transform([0.0; 3], [4.0, 0.0, 0.0]));
+        assert!(near(slid.position, [4.0, 0.0, 0.0]) && slid.pitch == 0.0 && slid.yaw == 0.0);
     }
 }

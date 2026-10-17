@@ -42,6 +42,22 @@ enum Framed {
     Pose,
 }
 
+/// Whether a model arriving frames the camera: only the first thing a pane shows (a reload of the same asset keeps the
+/// camera the user moved; a new asset is a new pane, which starts as [`Framed::Not`]) (AP-PREV-38).
+fn model_framing(framed: Framed) -> bool {
+    framed == Framed::Not
+}
+
+/// What an anim arriving frames on: the first pose's bounds once (also after the bind bounds it was framed on while the
+/// pose was still coming), the bind bounds when it has no pose bounds, and nothing for a reload (AP-PREV-38).
+fn anim_framing(framed: Framed, has_pose_bounds: bool) -> Option<Framed> {
+    match (framed, has_pose_bounds) {
+        (Framed::Not | Framed::Bounds, true) => Some(Framed::Pose),
+        (Framed::Not, false) => Some(Framed::Bounds),
+        _ => None,
+    }
+}
+
 /// The render.
 pub(super) struct View {
     pub handle: ViewportHandle<PreviewRenderer>,
@@ -773,7 +789,7 @@ impl Pane {
             r.model = Some(model);
             r.pose = None;
         });
-        if self.framed == Framed::Not {
+        if model_framing(self.framed) {
             let (min, max) = m.bounds();
             self.frame_on((min, max));
             self.framed = Framed::Bounds;
@@ -817,12 +833,12 @@ impl Pane {
             r.pose = Some(Box::new(PlaybackPose::new(pose, pose_clock)));
         });
         // A new asset frames; the first pose reframes once; a reload of the same asset keeps the camera.
-        match (self.framed, ready.framing) {
-            (Framed::Not | Framed::Bounds, Some(b)) => {
+        match (anim_framing(self.framed, ready.framing.is_some()), ready.framing) {
+            (Some(Framed::Pose), Some(b)) => {
                 self.frame_on(b);
                 self.framed = Framed::Pose;
             }
-            (Framed::Not, None) => {
+            (Some(Framed::Bounds), _) => {
                 self.frame_on(model.bounds());
                 self.framed = Framed::Bounds;
             }
@@ -1216,5 +1232,20 @@ mod tests {
             assert!(depends(Kind::Anim, None, k), "{k}");
         }
         assert!(!depends(Kind::Anim, None, "customnote0action"));
+    }
+
+    #[test]
+    fn ap_prev_38_a_reload_keeps_the_camera_a_new_asset_reframes_and_the_first_pose_reframes_once() {
+        // A pane is made per asset, so a new asset always starts unframed and frames on what it first shows.
+        assert!(model_framing(Framed::Not));
+        assert_eq!(anim_framing(Framed::Not, true), Some(Framed::Pose));
+        assert_eq!(anim_framing(Framed::Not, false), Some(Framed::Bounds));
+        // Framed on the bind bounds, then the first pose arrives: reframes, once.
+        assert_eq!(anim_framing(Framed::Bounds, true), Some(Framed::Pose));
+        assert_eq!(anim_framing(Framed::Pose, true), None);
+        // A reload of the same asset (a model or an anim again) keeps whatever camera the user left.
+        assert!(!model_framing(Framed::Bounds) && !model_framing(Framed::Pose));
+        assert_eq!(anim_framing(Framed::Bounds, false), None);
+        assert_eq!(anim_framing(Framed::Pose, false), None);
     }
 }
