@@ -15,7 +15,67 @@ const FILTER_MAX: f32 = 220.;
 const FILTER_MIN: f32 = 140.;
 const FILTER_GAP: f32 = 8.;
 
+/// `<gdt>  /  <type>`, the header's breadcrumb (AP-EDT-08).
+pub(super) fn crumb_text(gdt: &str, kind: &str) -> String {
+    format!("{gdt}  /  {kind}")
+}
+
+pub(super) fn crumb_tip(gdt: &str, kind: &str) -> String {
+    format!("{kind} in {gdt}")
+}
+
+/// What follows a parent the loaded GDTs don't hold.
+pub(super) const MISSING_PARENT: &str = ", which isn't in any loaded GDT";
+
+pub(super) fn overrides_text(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "override" } else { "overrides" })
+}
+
+/// The header's mark of a tab opened by following a reference (AP-EDT-09).
+pub(super) fn opened_from_text(from: &str) -> String {
+    format!("· opened from {from}")
+}
+
+/// What the header menu's greying depends on (AP-EDT-41).
+#[derive(Clone, Debug, Default)]
+pub(super) struct MenuFacts {
+    pub changes: usize,
+    pub parent_loaded: bool,
+    pub weapon: bool,
+    /// The GDT is a file Apex read (a path and a stamp).
+    pub gdt_read: bool,
+    pub pinned: bool,
+}
+
+/// Why a header menu item can't run, in the words the command palette uses; `None` when it can.
+pub(super) fn header_reason(command: Command, f: &MenuFacts) -> Option<&'static str> {
+    match command {
+        Command::GoToParent => (!f.parent_loaded).then_some("No parent to open"),
+        Command::Underive => (!f.parent_loaded).then_some("Not derived from an asset that is loaded"),
+        Command::ChangeWeaponClass => (!f.weapon).then_some("Only a weapon has a class"),
+        Command::UndoAllChanges => (f.changes == 0).then_some("Nothing changed on this asset"),
+        Command::RestorePrevious => (!f.gdt_read).then_some("This GDT is not a file Apex read"),
+        _ => None,
+    }
+}
+
 impl AssetEditor {
+    fn menu_facts(&self, cx: &App) -> MenuFacts {
+        let doc = self.document.read(cx);
+        let store = &doc.store;
+        let rec = store.record(self.id);
+        let gdt = store.gdt(rec.gdt());
+        MenuFacts {
+            changes: store.change_count(self.id),
+            
+            parent_loaded: rec.parent().is_some_and(|p| store.find_typed(rec.type_name(), p).is_some()),
+            weapon: ap_model::store::is_weapon_type(rec.type_name())
+                && !rec.type_name().eq_ignore_ascii_case(ap_model::store::UNKNOWN_TYPE),
+            gdt_read: gdt.path().is_some() && gdt.stamp().is_some(),
+            pinned: doc.nav.is_pinned(rec.name()),
+        }
+    }
+
     pub(super) fn header_element(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.stock {
             Some(panel) => self.stock_header(panel, cx),
@@ -42,10 +102,6 @@ impl AssetEditor {
             actions = actions.child(button("use-in-map", "Use in map…", ButtonKind::Primary, Command::UseInMap));
         }
         actions = actions.child(button("create-local-copy", "Create local copy…", copy_kind, Command::CreateLocalCopy));
-        let this = cx.entity();
-        let more = vec![commands::item(Command::CopyName, move |c, _, cx| {
-            this.update(cx, |_, cx| cx.emit(EditorEvent::Run(c)));
-        })];
         let crumb = text(Text::Caption, format!("Stock  /  {}  /  {}", panel.zone_file, panel.kind))
             .fg(Fg::Muted)
             .tooltip(format!("{} {} ships in {}", panel.kind, h.name, panel.zone_file));
@@ -71,8 +127,7 @@ impl AssetEditor {
                     .child(text(Text::Title, h.name.clone()).truncate().tooltip(h.name.clone()))
                     .child(Badge::new("Read-only"))
                     .child(spacer())
-                    .child(actions)
-                    .child(MenuButton::new("more", "More actions", more).icon(Icon::More)),
+                    .child(actions),
             )
             .child(text(Text::Body, panel.info.clone()).fg(Fg::Muted).truncate().tooltip(panel.info.clone()))
             .children(banner)
@@ -89,6 +144,8 @@ impl AssetEditor {
             let this = this.clone();
             commands::item(c, move |c, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(c))))
         };
+        let facts = self.menu_facts(cx);
+        let run = |c: Command| run(c).disabled(header_reason(c, &facts));
         let more = vec![
             run(Command::Rename),
             run(Command::Duplicate),
@@ -100,7 +157,7 @@ impl AssetEditor {
             MenuEntry::Separator,
             run(Command::GoToParent),
             run(Command::CopyName),
-            run(Command::Pin),
+            run(Command::Pin).checked(facts.pinned),
             run(Command::Reveal),
             MenuEntry::Separator,
             run(Command::UndoAllChanges),
@@ -111,9 +168,7 @@ impl AssetEditor {
         let compare = Button::new("compare", "Compare")
             .size(ControlSize::Compact)
             .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::Compare))));
-        let crumb = text(Text::Caption, format!("{}  /  {}", h.gdt, h.kind))
-            .fg(Fg::Muted)
-            .tooltip(format!("{} in {}", h.kind, h.gdt));
+        let crumb = text(Text::Caption, crumb_text(&h.gdt, &h.kind)).fg(Fg::Muted).tooltip(crumb_tip(&h.gdt, &h.kind));
         vstack()
             .gap(Space::S1)
             .pad_x(Space::S5)
@@ -135,7 +190,7 @@ impl AssetEditor {
     fn based_on(&self, cx: &mut Context<Self>) -> AnyElement {
         let h = &self.header;
         let opened = self.opened_from.clone().map(|from| {
-            text(Text::Body, format!("· opened from {from}")).fg(Fg::Subtle).truncate().tooltip(format!("Opened from {from}"))
+            text(Text::Body, opened_from_text(&from)).fg(Fg::Subtle).truncate().tooltip(format!("Opened from {from}"))
         });
         let Some(parent) = h.parent.clone() else {
             return hstack()
@@ -149,7 +204,7 @@ impl AssetEditor {
         if h.parent_missing {
             line = line
                 .child(text(Text::Mono, parent))
-                .child(text(Text::Body, ", which isn't in any loaded GDT").intent(Intent::Danger));
+                .child(text(Text::Body, MISSING_PARENT).intent(Intent::Danger));
         } else {
             let this = cx.entity();
             line = line.child(
@@ -162,7 +217,7 @@ impl AssetEditor {
         }
         let n = self.counts.overrides;
         line.child(text(Text::Body, "·").fg(Fg::Subtle))
-            .child(text(Text::Body, format!("{n} {}", if n == 1 { "override" } else { "overrides" })).fg(Fg::Muted))
+            .child(text(Text::Body, overrides_text(n)).fg(Fg::Muted))
             .children(opened)
             .into_any_element()
     }
@@ -712,5 +767,47 @@ impl Render for AssetEditor {
                 .child(form_card.child(header).child(toolbar).child(hstack().grow().child(rail).child(vstack().grow().child(form))))
                 .children(right),
         )
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn ap_edt_08_header_words() {
+        assert_eq!(crumb_text("zm_castle", "weapon"), "zm_castle  /  weapon");
+        assert_eq!(crumb_tip("zm_castle", "weapon"), "weapon in zm_castle");
+        assert_eq!(overrides_text(1), "1 override");
+        assert_eq!(overrides_text(0), "0 overrides");
+        assert_eq!(overrides_text(12), "12 overrides");
+        assert_eq!(MISSING_PARENT, ", which isn't in any loaded GDT");
+    }
+
+    #[test]
+    fn ap_edt_09_opened_from_words() {
+        assert_eq!(opened_from_text("ar_standard"), "· opened from ar_standard");
+    }
+
+    #[test]
+    fn ap_edt_41_menu_greys_out_what_cannot_run() {
+        let none = MenuFacts::default();
+        assert_eq!(header_reason(Command::GoToParent, &none), Some("No parent to open"));
+        assert!(header_reason(Command::Underive, &none).is_some());
+        assert!(header_reason(Command::ChangeWeaponClass, &none).is_some());
+        assert_eq!(header_reason(Command::UndoAllChanges, &none), Some("Nothing changed on this asset"));
+        assert!(header_reason(Command::RestorePrevious, &none).is_some());
+        assert_eq!(header_reason(Command::Rename, &none), None);
+        assert_eq!(header_reason(Command::Pin, &none), None);
+        let all = MenuFacts { changes: 2, parent_loaded: true, weapon: true, gdt_read: true, pinned: true };
+        for c in [
+            Command::GoToParent,
+            Command::Underive,
+            Command::ChangeWeaponClass,
+            Command::UndoAllChanges,
+            Command::RestorePrevious,
+        ] {
+            assert_eq!(header_reason(c, &all), None, "{c:?}");
+        }
     }
 }

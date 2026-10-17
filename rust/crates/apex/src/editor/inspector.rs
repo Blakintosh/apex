@@ -10,6 +10,23 @@ use super::form::{self, View};
 use super::widgets::{FieldKind, kind_of};
 use super::{AssetEditor, EditorEvent};
 
+/// The most links a list draws (C# draws up to 200 a list).
+const MAX_LINKS: usize = 200;
+
+pub(super) const USES_EMPTY: &str = "This asset references no other assets.";
+pub(super) const USED_BY_EMPTY: &str = "No opened or loaded asset references this one.";
+pub(super) const FAMILY_EMPTY: &str = "No parent template and no derived assets.";
+
+/// One change as the "Your changes" list says it: `(old, new)` (AP-EDT-28). A record table says it in rows,
+/// anything else in its values with `(empty)` for nothing.
+pub(super) fn change_pair(prop: &form::FormProp, was: &str, now: &str) -> (String, String) {
+    if prop.ext.is_some_and(|e| e.list) {
+        return ap_ext::table::describe(was, now);
+    }
+    let show = |v: &str| if v.is_empty() { "(empty)".to_owned() } else { v.to_owned() };
+    (show(was), show(now))
+}
+
 /// One asset the Inspector links to.
 #[derive(Clone)]
 pub(super) struct Link {
@@ -129,7 +146,7 @@ impl AssetEditor {
         (uses, used_by, family)
     }
 
-    fn link_list(&self, title: &str, tip: &str, links: &[Link], cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn link_list(&self, title: &str, tip: &str, empty: &str, links: &[Link], cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut list = vstack().gap(Space::S0_5).child(
             hstack()
                 .gap(Space::S1)
@@ -137,10 +154,10 @@ impl AssetEditor {
                 .child(text(Text::Caption, links.len().to_string()).fg(Fg::Subtle)),
         );
         if links.is_empty() {
-            list = list.child(text(Text::Caption, "None").fg(Fg::Subtle));
+            list = list.child(text(Text::Caption, empty.to_owned()).fg(Fg::Subtle));
         }
-        // A popular material can be used by hundreds; the first 50 are enough to follow.
-        for (k, link) in links.iter().take(50).enumerate() {
+        // A popular material can be used by hundreds; the first 200 are enough to follow.
+        for (k, link) in links.iter().take(MAX_LINKS).enumerate() {
             let mut row = ListRow::new((SharedString::from(format!("link-{title}")), k), link.name.clone())
                 .mono()
                 .detail(link.via.clone())
@@ -160,6 +177,9 @@ impl AssetEditor {
             }
             list = list.child(row);
         }
+        if links.len() > MAX_LINKS {
+            list = list.child(text(Text::Caption, format!("{} more not shown.", links.len() - MAX_LINKS)).fg(Fg::Subtle));
+        }
         if let Some(panel) = self.stock.as_ref().filter(|p| title == "Uses" && links.is_empty() && !p.uses_note.is_empty()) {
             list = list.child(text(Text::Caption, panel.uses_note.clone()).fg(Fg::Subtle));
         }
@@ -175,9 +195,14 @@ impl AssetEditor {
         let def = &self.form.props[p].def;
         let st = &self.states[p];
         let shown = |v: &str| if v.is_empty() { "(empty)".to_owned() } else { v.to_owned() };
-        let value_row = |label: &str, value: String| {
+        let value_row = |label: &str, name: Option<&str>, value: String| {
             vstack()
-                .child(text(Text::Caption, label.to_owned()).fg(Fg::Muted))
+                .child(
+                    hstack()
+                        .gap(Space::S2)
+                        .child(text(Text::Caption, label.to_owned()).fg(Fg::Muted))
+                        .children(name.map(|n| text(Text::MonoSmall, n.to_owned()).fg(Fg::Subtle).truncate())),
+                )
                 .child(text(Text::Mono, value.clone()).truncate().tooltip(value))
         };
         let mut section = vstack()
@@ -202,10 +227,13 @@ impl AssetEditor {
                 .fg(Fg::Muted),
             );
         }
-        section = section
-            .child(value_row("This asset", shown(&st.value)))
-            .child(value_row("Parent", st.parent.as_deref().map_or_else(|| "—".to_owned(), shown)))
-            .child(value_row("Default", shown(&def.default)));
+        section = section.child(value_row("This asset", None, shown(&st.value)));
+        // The row is there only for an asset with a parent, and names it.
+        if let Some(parent) = &self.header.parent {
+            section =
+                section.child(value_row("Parent", Some(parent), st.parent.as_deref().map_or_else(|| "—".to_owned(), shown)));
+        }
+        section = section.child(value_row("Default", None, shown(&def.default)));
         if st.overrides() && st.was.is_none() {
             let this = cx.entity();
             section = section.child(
@@ -225,6 +253,46 @@ impl AssetEditor {
             );
         }
         section.into_any_element()
+    }
+
+    /// This session's edits on the asset as (label, old, new), in form order (AP-EDT-28).
+    pub(super) fn changes_now(&self) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        for section in &self.form.sections {
+            for &p in &section.props {
+                let (Some(prop), Some(st)) = (self.form.props.get(p), self.states.get(p)) else { continue };
+                if st.hidden {
+                    continue;
+                }
+                if let Some(was) = &st.was {
+                    let (old, new) = change_pair(prop, was, &st.value);
+                    out.push((prop.def.label.clone(), old, new));
+                }
+            }
+        }
+        out
+    }
+
+    fn changes_section(&self) -> Option<AnyElement> {
+        let changes = self.changes_now();
+        if changes.is_empty() {
+            return None;
+        }
+        let mut list = vstack().gap(Space::S1).child(
+            hstack()
+                .gap(Space::S1)
+                .child(text(Text::BodyStrong, "Your changes"))
+                .child(text(Text::Caption, changes.len().to_string()).fg(Fg::Subtle)),
+        );
+        for (label, old, new) in changes {
+            let line = format!("{old} → {new}");
+            list = list.child(
+                vstack()
+                    .child(text(Text::Caption, label).fg(Fg::Muted))
+                    .child(text(Text::MonoSmall, line.clone()).truncate().tooltip(line)),
+            );
+        }
+        Some(list.into_any_element())
     }
 
     /// The Inspector column (Ctrl+Shift+B shows and hides it).
@@ -256,18 +324,60 @@ impl AssetEditor {
             .pad(Space::S4)
             .children(summary)
             .child(self.property_section(cx))
+            .children(self.changes_section())
             .child(divider())
-            .child(self.link_list("Uses", "Assets this one references", &links.uses, cx))
+            .child(self.link_list("Uses", "Assets this one references", USES_EMPTY, &links.uses, cx))
             .child(self.link_list(
                 "Used by",
                 "Assets that reference this one (among loaded and opened assets)",
+                USED_BY_EMPTY,
                 &links.used_by,
                 cx,
             ))
-            .child(self.link_list("Family", "Parent templates and assets derived from this one", &links.family, cx));
+            .child(self.link_list(
+                "Family",
+                "Parent templates and assets derived from this one",
+                FAMILY_EMPTY,
+                &links.family,
+                cx,
+            ));
         vstack()
             .fill()
             .child(Card::new().grow().child(vstack().grow().scroll("inspector").child(body)))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ap_gdf::PropertyDef;
+
+    fn prop(def: PropertyDef) -> form::FormProp {
+        form::FormProp { def, section: 0, extra: false, ext: None }
+    }
+
+    #[test]
+    fn ap_edt_28_changes_say_old_to_new() {
+        let p = prop(PropertyDef::new("k", "K", "G", PropertyKind::Text, ""));
+        assert_eq!(change_pair(&p, "50", "60"), ("50".into(), "60".into()));
+        assert_eq!(change_pair(&p, "", "60"), ("(empty)".into(), "60".into()));
+        assert_eq!(change_pair(&p, "50", ""), ("50".into(), "(empty)".into()));
+        let mut table = prop(PropertyDef::new("k", "K", "G", PropertyKind::Text, ""));
+        table.ext = Some(form::ExtSlot { schema: 0, list: true });
+        assert_eq!(change_pair(&table, "a
+b
+", "a
+b
+c
+"), ("2 rows".into(), "3 rows".into()));
+    }
+
+    #[test]
+    fn ap_edt_27_empty_link_sentences() {
+        assert_eq!(USES_EMPTY, "This asset references no other assets.");
+        assert_eq!(USED_BY_EMPTY, "No opened or loaded asset references this one.");
+        assert_eq!(FAMILY_EMPTY, "No parent template and no derived assets.");
+        assert_eq!(MAX_LINKS, 200);
     }
 }

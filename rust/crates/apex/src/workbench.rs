@@ -622,9 +622,25 @@ impl Workbench {
         if let Some(editor) = self.active_editor() {
             return vstack().grow().child(editor).into_any_element();
         }
-        // ── Chrome: the start page, or the no-install card (start.rs) ──
-        crate::start::view(self, cx)
+        // ── Chrome: the start page, or the no-install card (start.rs); the Inspector column beside it says what to do ──
+        let start = crate::start::view(self, cx);
+        if self.inspector && self.document.is_some() {
+            return hstack()
+                .grow()
+                .gap(Space::S2)
+                .child(vstack().grow().child(start))
+                .child(vstack().width(Width::Sidebar).child(no_asset_inspector()))
+                .into_any_element();
+        }
+        start
     }
+}
+
+/// What the Inspector column says when no asset is open (AP-EDT-26).
+pub(crate) const NO_ASSET: &str = "Open an asset to inspect it.";
+
+fn no_asset_inspector() -> AnyElement {
+    Card::new().grow().child(EmptyState::new("inspector-empty", NO_ASSET)).into_any_element()
 }
 
 impl Workbench {
@@ -642,6 +658,8 @@ impl Workbench {
             .map(|(i, t)| {
                 let rec = document.store.record(t.id);
                 let mut tab = Tab::new(rec.name().to_string())
+                    .glyph(crate::explorer::glyph_of(rec.type_name()))
+                    .problems(document.problem_counts.get(&t.id).copied().unwrap_or(0))
                     .menu(crate::chrome::tab_menu(i, &bench))
                     .preview(t.preview && !rec.is_stock())
                     .stock(rec.is_stock())
