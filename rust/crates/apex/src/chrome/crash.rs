@@ -27,6 +27,8 @@ thread_local! {
     static GUARD: Cell<u32> = const { Cell::new(0) };
     /// How many pieces of background work (`guard.rs`) this thread is inside.
     static BACKGROUND: Cell<u32> = const { Cell::new(0) };
+    /// What the work this thread is running is for ("preview of x (xmodel)"): the crash log's context names it.
+    static LABEL: RefCell<Option<String>> = const { RefCell::new(None) };
     /// What the last panic on this thread left behind.
     static LAST: RefCell<Last> = const { RefCell::new(Last { log: None, message: String::new(), area: None, recoverable: true }) };
 }
@@ -149,6 +151,23 @@ pub fn background<R>(work: impl FnOnce() -> R) -> R {
     result.unwrap_or_else(|payload| resume_unwind(payload))
 }
 
+/// Runs `work` under `label`: a panic in it is written to the crash log as `<context>: <label>` (AP-PREV-08, C#
+/// `CrashGuard.WriteLog(ex, "preview of {name} ({type})")`).
+pub fn labelled<R>(label: String, work: impl FnOnce() -> R) -> R {
+    let before = LABEL.with(|l| l.replace(Some(label)));
+    let result = catch_unwind(AssertUnwindSafe(work));
+    LABEL.with(|l| *l.borrow_mut() = before);
+    result.unwrap_or_else(|payload| resume_unwind(payload))
+}
+
+/// The context a crash log's header carries: what kind of failure, then what the work was for.
+pub fn context_text(kind: &str, label: Option<&str>) -> String {
+    match label {
+        Some(l) => format!("{kind}: {l}"),
+        None => kind.to_owned(),
+    }
+}
+
 /// Installs the panic hook, first thing in `main` (AP-BOOT-08). `dir` is the logs folder.
 pub fn install(dir: PathBuf, version: &'static str) {
     std::panic::set_hook(Box::new(move |info| {
@@ -168,6 +187,9 @@ pub fn install(dir: PathBuf, version: &'static str) {
             (_, false, true) if main => "fatal",
             (_, false, true) => "background, fatal",
         };
+        let label = LABEL.with(|l| l.borrow().clone());
+        let context = context_text(context, label.as_deref());
+        let context = context.as_str();
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
         let detail = format!("{info}\n{backtrace}");
         let log = (LOGGED.fetch_add(1, Ordering::SeqCst) < MAX_LOGS_PER_RUN)
@@ -232,6 +254,15 @@ fn payload_text(payload: &(dyn std::any::Any + Send)) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_prev_08_a_preview_failure_is_logged_with_the_asset_and_its_type() {
+        assert_eq!(context_text("unobserved task", Some("preview of vm_x (xanim)")), "unobserved task: preview of vm_x (xanim)");
+        assert_eq!(context_text("fatal", None), "fatal");
+        let seen = labelled("preview of a (xmodel)".into(), || LABEL.with(|l| l.borrow().clone()));
+        assert_eq!(seen.as_deref(), Some("preview of a (xmodel)"));
+        assert_eq!(LABEL.with(|l| l.borrow().clone()), None, "the label ends with the work");
+    }
 
     #[test]
     #[allow(clippy::panic, reason = "the test raises a panic on purpose")]

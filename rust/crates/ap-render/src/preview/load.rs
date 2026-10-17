@@ -45,6 +45,22 @@ pub enum Outcome<T> {
     Cancelled,
 }
 
+/// "Could not parse <file>." (AP-PREV-19, -26): the file is there but nothing could be read from it.
+pub fn parse_failure(path: &Path) -> String {
+    format!("Could not parse {}.", file_name(path))
+}
+
+/// What an anim on a model with no geometry says (AP-PREV-26): the skeleton animates nothing to look at.
+pub fn skeleton_only(file: &str) -> String {
+    format!("{file} is a skeleton without geometry: set previewModel to see the animation on viewhands.")
+}
+
+/// Whether nothing the load drew has geometry.
+fn no_geometry(primary: &PreparedModel, attached: &[Arc<PreparedModel>]) -> bool {
+    let has = |m: &PreparedModel| m.lods.iter().any(|l| !l.surfaces.is_empty());
+    !has(primary) && !attached.iter().any(|a| has(a))
+}
+
 fn is_cancelled(e: &Error) -> bool {
     e.downcast_ref::<Cancelled>().is_some()
 }
@@ -99,7 +115,7 @@ pub fn load_model_auto(
             let root = &pd.data.install.root;
             let error = match resolve_file(root, &pd.data.install.model_export, model_file, &MODEL_EXTENSIONS) {
                 None => format!("Model file not found: {}", model_file.replace("\\\\", "\\")),
-                Some(_) => reason.clone(),
+                Some(path) => parse_failure(&path),
             };
             Outcome::Failed(Failure { error, reason: Some(reason) })
         }
@@ -172,17 +188,26 @@ pub fn load_anim(pd: &PreviewData, req: &AnimRequest<'_>, cancel: &CancelFlag) -
     };
     let built = if req.parity { parity(pd, req, anim_path.as_deref()) } else { composed(pd, req, anim_path.as_deref(), cancel) };
     match built {
+        Ok(ready) if no_geometry(&ready.primary.model, &ready.attached) => {
+            let file = ["previewModel", "model"]
+                .iter()
+                .map(|k| field(req.fields, k))
+                .filter(|v| !v.is_empty())
+                .find_map(|v| resolve_file(&root, &pd.data.install.model_export, v, &MODEL_EXTENSIONS))
+                .map_or_else(|| field(req.fields, "model").to_owned(), |p| file_name(&p));
+            Outcome::Failed(Failure::plain(skeleton_only(&file)))
+        }
         Ok(ready) => Outcome::Ready(ready),
         Err(e) if is_cancelled(&e) => Outcome::Cancelled,
         Err(e) => {
             let reason = reason_of(&e);
-            Outcome::Failed(Failure { error: anim_problem(pd, req, anim_path.as_deref()).unwrap_or_else(|| reason.clone()), reason: Some(reason) })
+            Outcome::Failed(Failure { error: anim_problem(pd, req, anim_path.as_deref(), &reason).unwrap_or_else(|| reason.clone()), reason: Some(reason) })
         }
     }
 }
 
 /// The messages the C#'s fallback checks gave for an anim it couldn't draw (AP-PREV-26).
-fn anim_problem(pd: &PreviewData, req: &AnimRequest<'_>, anim_path: Option<&Path>) -> Option<String> {
+fn anim_problem(pd: &PreviewData, req: &AnimRequest<'_>, anim_path: Option<&Path>, reason: &str) -> Option<String> {
     if req.anim_file.trim().is_empty() {
         return Some("No animation filename set.".into());
     }
@@ -197,13 +222,12 @@ fn anim_problem(pd: &PreviewData, req: &AnimRequest<'_>, anim_path: Option<&Path
             resolve_file(root, me, &file, &MODEL_EXTENSIONS)
         })
     });
-    if model.is_none() {
-        return Some(format!("Model file not found: {}", first.replace("\\\\", "\\")));
-    }
+    let Some(model) = model else { return Some(format!("Model file not found: {}", first.replace("\\\\", "\\"))) };
     if raw_anim::load(anim_path).is_none_or(|a| a.frames.is_empty()) {
-        return Some(format!("Could not parse {}.", file_name(anim_path)));
+        return Some(parse_failure(anim_path));
     }
-    None
+    // The model's file is there but the reader gave nothing (compose's "could not read <name>").
+    reason.contains("could not read").then(|| parse_failure(&model))
 }
 
 fn file_name(p: &Path) -> String {

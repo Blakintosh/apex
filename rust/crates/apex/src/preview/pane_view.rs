@@ -292,6 +292,7 @@ impl Pane {
 
 impl Render for Pane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.drawn += 1;
         match self.kind {
             Kind::Image => {
                 let this = cx.entity();
@@ -304,7 +305,13 @@ impl Render for Pane {
         // A material without the install is one centred line: no viewport, no slots (AP-PREV-17).
         if self.kind == Kind::Material && self.stock.is_none() && self.document.read(cx).root.is_none() {
             let line = self.error.clone().unwrap_or_default();
-            return vstack().fill().align(Align::Center).justify(Justify::Center).pad(Space::S5).child(text(Text::Caption, line).fg(Fg::Subtle)).into_any_element();
+            return vstack()
+                .fill()
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .pad(Space::S5)
+                .child(vstack().width(Width::FieldMedium).align(Align::Center).child(text(Text::Caption, line).fg(Fg::Subtle)))
+                .into_any_element();
         }
         let frame = self.frame_element(cx);
         // In the xanim editor the notetracks dock carries the transport (AP-PREV-58).

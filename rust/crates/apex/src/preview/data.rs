@@ -193,17 +193,135 @@ pub fn overlay_entries(store: &AssetStore) -> Vec<GdtEntry> {
         .collect()
 }
 
-/// A preview's dependency on an asset's values: the keys it reads, folded, with their values.
-pub fn snapshot(store: &AssetStore, id: ap_model::record::RecordId, keep: impl Fn(&str) -> bool) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> =
-        store.effective_values(id).iter().filter(|(k, _)| keep(k)).map(|(k, v)| (fold_key(k).into_owned(), v.clone())).collect();
+/// A preview's view of its asset: every effective value as (folded key, key as written, value), by folded key.
+pub type Snap = Vec<(String, String, String)>;
+
+/// Every effective value of `id` (AP-PREV-04): the next change is read against it.
+pub fn snapshot_all(store: &AssetStore, id: ap_model::record::RecordId) -> Snap {
+    let mut out: Snap = store.effective_values(id).iter().map(|(k, v)| (fold_key(k).into_owned(), k.to_owned(), v.clone())).collect();
     out.sort();
     out
+}
+
+/// What a change to a preview's asset asks of the preview (AP-PREV-04).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Nothing the preview reads.
+    Nothing,
+    /// Only notetrack keys: the timeline's markers are rebuilt and the anim and its pose are left.
+    Notetracks,
+    /// Reload once edits settle.
+    Reload,
+}
+
+/// Reads a change of `old` to `new`. An edit in the editor changes one key, so a change to a key the preview depends on
+/// reloads it, and one to a notetrack key only rebuilds the markers. A change to several other keys at once (a table
+/// or compare edit, a disk reload, a revert) is an external one, which always reloads: nothing says which of its keys
+/// the preview reads.
+pub fn classify(old: &Snap, new: &Snap, is_note: impl Fn(&str) -> bool, depends: impl Fn(&str) -> bool) -> Change {
+    let before: std::collections::HashMap<&str, &str> = old.iter().map(|(f, _, v)| (f.as_str(), v.as_str())).collect();
+    let after: std::collections::HashMap<&str, &str> = new.iter().map(|(f, _, v)| (f.as_str(), v.as_str())).collect();
+    let (mut notes, mut dependent, mut other) = (false, false, 0);
+    for (folded, raw, value) in new {
+        if before.get(folded.as_str()) != Some(&value.as_str()) {
+            tally(raw, &is_note, &depends, &mut notes, &mut dependent, &mut other);
+        }
+    }
+    for (folded, raw, _) in old {
+        if !after.contains_key(folded.as_str()) {
+            tally(raw, &is_note, &depends, &mut notes, &mut dependent, &mut other);
+        }
+    }
+    if dependent || other >= 2 {
+        Change::Reload
+    } else if notes {
+        Change::Notetracks
+    } else {
+        Change::Nothing
+    }
+}
+
+fn tally(key: &str, is_note: &impl Fn(&str) -> bool, depends: &impl Fn(&str) -> bool, notes: &mut bool, dependent: &mut bool, other: &mut usize) {
+    if is_note(key) {
+        *notes = true;
+    } else if depends(key) {
+        *dependent = true;
+    } else {
+        *other += 1;
+    }
+}
+
+/// A fingerprint of the renderable assets (images, materials, xmodels, xanims) this session changed or made, with their
+/// values (AP-PREV-54): a locked preview reloads when it moves, whatever asset changed, since the locked one may be
+/// built from it.
+pub fn renderable_fingerprint(store: &AssetStore) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (id, rec) in store.records() {
+        if !rec.is_live() || !(rec.has_session_edits() || rec.is_new()) || super::subjects::kind_of(rec.type_name(), true).is_none() {
+            continue;
+        }
+        rec.name().hash(&mut hasher);
+        for (k, v) in store.values(id).iter() {
+            k.hash(&mut hasher);
+            v.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_assets::{id, root, store};
+    use ap_model::record::Timestamp;
+
+    fn snap(pairs: &[(&str, &str)]) -> Snap {
+        let mut s: Snap = pairs.iter().map(|(k, v)| (k.to_ascii_lowercase(), (*k).to_owned(), (*v).to_owned())).collect();
+        s.sort();
+        s
+    }
+
+    fn rule(k: &str) -> bool {
+        ["filename", "model"].contains(&k.to_ascii_lowercase().as_str())
+    }
+
+    #[test]
+    fn ap_prev_04_a_dependency_edit_reloads_a_notetrack_edit_only_rebuilds_markers_and_others_do_nothing() {
+        let note = |k: &str| k.to_ascii_lowercase().starts_with("note");
+        let base = snap(&[("filename", "a"), ("note0action", "x"), ("looping", "1")]);
+        assert_eq!(classify(&base, &base, note, rule), Change::Nothing);
+        assert_eq!(classify(&base, &snap(&[("filename", "b"), ("note0action", "x"), ("looping", "1")]), note, rule), Change::Reload);
+        assert_eq!(classify(&base, &snap(&[("filename", "a"), ("note0action", "y"), ("looping", "1")]), note, rule), Change::Notetracks);
+        // One other key changing is an in-editor edit the preview doesn't read.
+        assert_eq!(classify(&base, &snap(&[("filename", "a"), ("note0action", "x"), ("looping", "0")]), note, rule), Change::Nothing);
+        // A key added is an edit too, a key removed likewise.
+        assert_eq!(classify(&base, &snap(&[("filename", "a"), ("note0action", "x"), ("looping", "1"), ("note0frame", "3")]), note, rule), Change::Notetracks);
+        assert_eq!(classify(&base, &snap(&[("filename", "a"), ("note0action", "x")]), note, rule), Change::Nothing);
+    }
+
+    #[test]
+    fn ap_prev_04_a_change_to_several_keys_at_once_is_external_and_always_reloads() {
+        let note = |_: &str| false;
+        let base = snap(&[("filename", "a"), ("damage", "1"), ("range", "2")]);
+        let external = snap(&[("filename", "a"), ("damage", "5"), ("range", "9")]);
+        assert_eq!(classify(&base, &external, note, rule), Change::Reload);
+        assert_eq!(classify(&base, &snap(&[("filename", "a")]), note, rule), Change::Reload, "two keys gone at once");
+    }
+
+    #[test]
+    fn ap_prev_54_the_fingerprint_moves_with_a_session_edit_to_a_renderable_asset_only() {
+        let blocks = [root("mdl", "xmodel", &[("filename", "a")]), root("gun", "bulletweapon", &[("damage", "1")])];
+        let mut s = store(&blocks, &[]);
+        let before = renderable_fingerprint(&s);
+        s.set_value(id(&s, "gun"), "damage", Some("2"), false, Timestamp(1));
+        assert_eq!(renderable_fingerprint(&s), before, "a weapon is no renderable asset");
+        s.set_value(id(&s, "mdl"), "filename", Some("b"), false, Timestamp(2));
+        let after = renderable_fingerprint(&s);
+        assert_ne!(after, before);
+        s.set_value(id(&s, "mdl"), "filename", Some("a"), false, Timestamp(3));
+        assert_eq!(renderable_fingerprint(&s), before, "edited back, nothing is changed");
+    }
 
     #[test]
     fn ap_prev_45_a_warp_preview_says_it_draws_in_software() {

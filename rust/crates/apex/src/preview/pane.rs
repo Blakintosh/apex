@@ -23,7 +23,7 @@ use titanium::prelude::*;
 use viewport::{ViewportHandle, ViewportHost};
 
 use super::anim::{self, Anim};
-use super::data::{self, Loaded, Problem, snapshot};
+use super::data::{self, Change, Loaded, Problem, Snap};
 use super::subjects::Kind;
 use super::{Hub, text};
 use crate::document::Document;
@@ -98,9 +98,15 @@ pub struct Pane {
     pub(super) anim: Option<Anim>,
     /// Files the output could not decode, relayed to the timeline (AP-SND-10).
     undecodable: Option<Task<()>>,
-    deps: Vec<(String, String)>,
-    notes: Vec<(String, String)>,
+    /// The asset's values as the last change left them (AP-PREV-04).
+    snap: Snap,
     refresh: Option<Task<()>>,
+    /// The Preview lock holds this pane: it reloads on a change to any renderable asset too (AP-PREV-54).
+    locked: bool,
+    fingerprint: u64,
+    /// How often the pane has been drawn: a view that takes the pane over after it let go shows as a draw (AP-PREV-32).
+    pub(super) drawn: u64,
+    grace: Option<Task<()>>,
     pub(super) focus_root: FocusHandle,
     pub(super) focus_view: FocusHandle,
     pub(super) hands: Entity<TextInput>,
@@ -153,6 +159,12 @@ fn file_value(store: &ap_model::store::AssetStore, id: RecordId, file_kind: Prop
     value("filename")
 }
 
+/// The hands and gun boxes show unless the anim's `previewModel` names a loaded xmodel: with one the GDT already says what
+/// to draw, and without one (empty, or not an xmodel) the viewhands have to come from somewhere (AP-PREV-24).
+fn shows_choice(preview_model_is_a_loaded_xmodel: bool) -> bool {
+    !preview_model_is_a_loaded_xmodel
+}
+
 /// The image slots a material fills (AP-PREV-14).
 fn filled_slots(store: &ap_model::store::AssetStore, id: RecordId) -> usize {
     let rec = store.record(id);
@@ -176,9 +188,6 @@ enum Done {
     Model(Outcome<ModelReady>, Option<String>),
     Anim(Box<Outcome<AnimReady>>),
 }
-
-/// A preview's dependency values, and its notetrack values.
-type Snapshots = (Vec<(String, String)>, Vec<(String, String)>);
 
 impl Pane {
     #[allow(clippy::too_many_arguments, reason = "what a pane is of: the hub, the asset, its kind, a stock source, a module waiter")]
@@ -267,9 +276,12 @@ impl Pane {
             stats_poll: None,
             anim: None,
             undecodable: None,
-            deps: Vec::new(),
-            notes: Vec::new(),
+            snap: Vec::new(),
             refresh: None,
+            locked: false,
+            fingerprint: 0,
+            drawn: 0,
+            grace: None,
             focus_root,
             focus_view: cx.focus_handle(),
             hands,
@@ -277,7 +289,7 @@ impl Pane {
             applied: (None, None),
             _subs: subs,
         };
-        (pane.deps, pane.notes) = pane.snapshots(cx);
+        pane.snap = pane.snapshot(cx);
         // The first load starts once the hub that made this pane is done (it reaches back into the hub).
         cx.spawn(async move |this, cx| {
             this.update(cx, |p, cx| p.reload(cx)).ok();
@@ -286,29 +298,47 @@ impl Pane {
         pane
     }
 
-    fn snapshots(&self, cx: &App) -> Snapshots {
+    fn snapshot(&self, cx: &App) -> Snap {
+        let store = &self.document.read(cx).store;
+        if !store.record(self.record).is_live() {
+            return Vec::new();
+        }
+        data::snapshot_all(store, self.record)
+    }
+
+    /// The store changed (AP-PREV-04): a change to a key the preview depends on, or several keys at once (a table or
+    /// compare edit, a disk reload), reloads once edits settle; a notetrack edit only rebuilds the markers. A locked
+    /// pane also reloads when any renderable asset changed (AP-PREV-54).
+    fn document_changed(&mut self, cx: &mut Context<Self>) {
         let doc = self.document.read(cx);
         let store = &doc.store;
         if !store.record(self.record).is_live() {
-            return (Vec::new(), Vec::new());
+            return;
         }
         let schema = store.schema(store.record(self.record).type_name()).cloned();
         let kind = self.kind;
-        let deps = snapshot(store, self.record, |k| !ap_audio::notes::is_notetrack_key(k) && depends(kind, schema.as_deref(), k));
-        let notes = if kind == Kind::Anim { snapshot(store, self.record, ap_audio::notes::is_notetrack_key) } else { Vec::new() };
-        (deps, notes)
+        let now = data::snapshot_all(store, self.record);
+        let fingerprint = self.locked.then(|| data::renderable_fingerprint(store));
+        let change = data::classify(&self.snap, &now, ap_audio::notes::is_notetrack_key, |k| depends(kind, schema.as_deref(), k));
+        self.snap = now;
+        let elsewhere = fingerprint.is_some_and(|f| f != self.fingerprint);
+        if let Some(f) = fingerprint {
+            self.fingerprint = f;
+        }
+        match change {
+            Change::Reload => self.schedule_reload(cx),
+            Change::Notetracks if elsewhere => self.schedule_reload(cx),
+            Change::Notetracks => self.reload_markers(cx),
+            Change::Nothing if elsewhere => self.schedule_reload(cx),
+            Change::Nothing => {}
+        }
     }
 
-    /// The store changed: a dependency edit reloads once edits settle; a notetrack edit only rebuilds the markers.
-    fn document_changed(&mut self, cx: &mut Context<Self>) {
-        let (deps, notes) = self.snapshots(cx);
-        if notes != self.notes {
-            self.notes = notes;
-            self.reload_markers(cx);
-        }
-        if deps != self.deps {
-            self.deps = deps;
-            self.schedule_reload(cx);
+    /// The lock holds this pane (or lets it go): while it does, it follows every renderable asset (AP-PREV-54).
+    pub fn set_locked(&mut self, on: bool, cx: &App) {
+        self.locked = on;
+        if on {
+            self.fingerprint = data::renderable_fingerprint(&self.document.read(cx).store);
         }
     }
 
@@ -374,7 +404,7 @@ impl Pane {
         }
         let store = &self.document.read(cx).store;
         let pm = store.value(self.record, "previewModel").unwrap_or_default().trim().to_owned();
-        pm.is_empty() || store.find_typed("xmodel", &pm).is_none()
+        shows_choice(!pm.is_empty() && store.find_typed("xmodel", &pm).is_some())
     }
 
     fn request(&self, cx: &App) -> std::result::Result<Request, String> {
@@ -494,7 +524,9 @@ impl Pane {
         let generating = self.generating.clone();
         generating.store(false, Ordering::Relaxed);
         let root = self.document.read(cx).root.clone();
-        let work = cx.guarded_spawn(move || match request {
+        // A failure in the load goes to the crash log as "preview of {name} ({type})" (AP-PREV-08).
+        let label = format!("preview of {} ({})", self.name, self.document.read(cx).store.record(self.record).type_name());
+        let work = cx.guarded_spawn(move || crate::chrome::crash::labelled(label, move || match request {
             Request::Model { name, file, stock } => {
                 // Dragon's auto LODs when the install's Dragon offers them (AP-PREV-20); never for a stock model.
                 let dragon = if stock { None } else { root.as_deref().and_then(dragon_for) };
@@ -506,7 +538,7 @@ impl Pane {
             Request::Anim { name, fields, file, choice, parity } => {
                 Done::Anim(Box::new(load::load_anim(&pd, &AnimRequest { name: &name, fields: &fields, anim_file: &file, choice: &choice, parity }, &flag)))
             }
-        });
+        }));
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             this.update(cx, |p, cx| {
@@ -1061,9 +1093,8 @@ impl Pane {
         let Some(a) = &mut self.anim else { return };
         match change {
             SliderChange::Moved(v) => {
-                if !a.scrubbing {
-                    a.scrubbing = true;
-                    a.resume_after_scrub |= a.playing;
+                // The first change of a gesture is the press (the kit raises it on the press itself).
+                if a.scrub_begin() {
                     a.timeline.scrub_pressed();
                     a.timeline.set_scrubbing(true);
                     self.set_playing(false, cx);
@@ -1073,9 +1104,10 @@ impl Pane {
             SliderChange::Released(v) => {
                 self.move_to(f64::from(v), cx);
                 let Some(a) = &mut self.anim else { return };
-                a.scrubbing = false;
+                // The kit raises a release for a press lost off the slider too (lost capture).
+                let resume = a.scrub_end();
                 a.timeline.set_scrubbing(false);
-                if std::mem::take(&mut a.resume_after_scrub) {
+                if resume {
                     self.set_playing(true, cx);
                 }
             }
@@ -1091,12 +1123,22 @@ impl Pane {
         cx.notify();
     }
 
-    /// The view is gone from every window: playback stops and the notetracks go quiet (AP-PREV-32).
+    /// The view is gone from every window: playback stops and the notetracks go quiet (AP-PREV-32), unless
+    /// a view takes the pane over within the grace.
     pub fn detached(&mut self, cx: &mut Context<Self>) {
-        self.set_playing(false, cx);
-        if let Some(a) = &mut self.anim {
-            a.quiet();
-        }
+        let drawn = self.drawn;
+        self.grace = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(anim::TAKEOVER_GRACE_MS)).await;
+            this.update(cx, |p, cx| {
+                if anim::stops_after_grace(drawn, p.drawn) {
+                    p.set_playing(false, cx);
+                    if let Some(a) = &mut p.anim {
+                        a.quiet();
+                    }
+                }
+            })
+            .ok();
+        }));
     }
 }
 
@@ -1132,6 +1174,35 @@ impl Drop for Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_prev_21_the_anim_file_is_the_first_filled_anim_file_property_else_filename_inherited() {
+        use crate::test_assets::{derived, id, prop, root, store};
+        let mut anim_a = prop("fileA", "File A", PropertyKind::Text, "");
+        anim_a.file_kind = PropertyFileKind::Anim;
+        let mut anim_b = prop("fileB", "File B", PropertyKind::Text, "");
+        anim_b.file_kind = PropertyFileKind::Anim;
+        let mut model = prop("skel", "Skeleton", PropertyKind::Text, "");
+        model.file_kind = PropertyFileKind::Model;
+        let blocks = [
+            root("base", "xanim", &[("filename", "plain.xanim_bin"), ("skel", "m.xmodel_bin"), ("fileB", "b.xanim_bin")]),
+            derived("child", "base", &[]),
+            derived("own", "base", &[("fileA", "a.xanim_bin")]),
+            root("bare", "xanim", &[("filename", "plain.xanim_bin")]),
+        ];
+        let mut s = store(&blocks, &[]);
+        s.set_schema(std::sync::Arc::new(ap_gdf::AssetSchema::new("xanim", "xanim.gdf", vec![prop("filename", "File", PropertyKind::Text, ""), anim_a, anim_b, model])));
+        assert_eq!(file_value(&s, id(&s, "own"), PropertyFileKind::Anim), "a.xanim_bin", "the first filled one in schema order");
+        assert_eq!(file_value(&s, id(&s, "child"), PropertyFileKind::Anim), "b.xanim_bin", "inherited through the parent");
+        assert_eq!(file_value(&s, id(&s, "bare"), PropertyFileKind::Anim), "plain.xanim_bin", "else filename");
+        assert_eq!(file_value(&s, id(&s, "child"), PropertyFileKind::Model), "m.xmodel_bin");
+    }
+
+    #[test]
+    fn ap_prev_24_the_boxes_show_unless_previewmodel_names_a_loaded_xmodel() {
+        assert!(shows_choice(false));
+        assert!(!shows_choice(true));
+    }
 
     #[test]
     fn ap_prev_05_dependency_keys() {

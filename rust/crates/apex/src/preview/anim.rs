@@ -15,6 +15,15 @@ use super::text;
 pub const LABEL_MS: u64 = 100;
 /// How often a playing anim's frame is read back (sounds and the slider).
 pub const POLL_MS: u64 = 16;
+/// After its last view lets go, a view taking over (the preview moving between the dock and its window) has this long
+/// to show it before playback stops (AP-PREV-32; the C# posts the stop at background priority).
+pub const TAKEOVER_GRACE_MS: u64 = 60;
+
+/// Whether playback stops once the takeover grace is over: no view drew the pane since it let go (`drawn_then` and
+/// `drawn_now` count the pane's draws).
+pub fn stops_after_grace(drawn_then: u64, drawn_now: u64) -> bool {
+    drawn_now == drawn_then
+}
 
 /// A loaded clip's transport.
 pub struct Anim {
@@ -44,6 +53,26 @@ pub struct Anim {
 }
 
 impl Anim {
+    /// A press on a scrub surface (AP-PREV-31): true when it begins a scrub; playback is to pause, and to resume at its end
+    /// if it was playing.
+    pub fn scrub_begin(&mut self) -> bool {
+        if self.scrubbing {
+            return false;
+        }
+        self.scrubbing = true;
+        self.resume_after_scrub |= self.playing;
+        true
+    }
+
+    /// The scrub ended, by a release or a lost capture: true when playback is to resume.
+    pub fn scrub_end(&mut self) -> bool {
+        if !self.scrubbing {
+            return false;
+        }
+        self.scrubbing = false;
+        std::mem::take(&mut self.resume_after_scrub)
+    }
+
     /// The view went away (AP-SND-03): playback stops and every sound is silenced, paused or not (a click or a step can
     /// have started one while it was paused).
     pub fn quiet(&mut self) {
@@ -139,6 +168,32 @@ mod tests {
         assert!((a.frame_of_clock() - 30.0).abs() < 1e-6);
         assert!((a.seconds_at(60.0) - 2.0).abs() < 1e-6);
         assert_eq!(a.label.as_ref(), " 0 / 61  ·  0.00s / 2.00s  ·  30 fps");
+    }
+
+    struct Mute;
+    impl ap_audio::NotetrackAudio for Mute {
+        fn play(&self, _: &std::path::Path, _: f32) {}
+        fn stop_all(&self) {}
+    }
+
+    #[test]
+    fn ap_prev_31_a_scrub_that_paused_playback_resumes_it_on_release_or_lost_capture_and_a_paused_one_does_not() {
+        let mut a = Anim::new(PlaybackClock::new(2.0, true, false), 61, 30.0, 2.0, Box::new(Mute));
+        a.playing = true;
+        assert!(a.scrub_begin());
+        a.playing = false; // the press paused it
+        assert!(!a.scrub_begin(), "a drag's moves are not new presses");
+        assert!(a.scrub_end(), "it was playing: resume");
+        assert!(!a.scrub_end(), "the capture lost after the release resumes nothing twice");
+        assert!(a.scrub_begin());
+        assert!(!a.scrub_end(), "paused before the press: stays paused");
+    }
+
+    #[test]
+    fn ap_prev_32_playback_stops_after_the_grace_only_when_no_view_took_the_pane_over() {
+        assert!(stops_after_grace(7, 7));
+        assert!(!stops_after_grace(7, 8));
+        assert!(TAKEOVER_GRACE_MS > 0);
     }
 
     #[test]

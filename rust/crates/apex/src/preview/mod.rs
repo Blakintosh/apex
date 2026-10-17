@@ -135,6 +135,8 @@ pub struct Hub {
     cache: VecDeque<(RecordId, Entity<Pane>)>,
     pub(crate) current: Option<Entity<Pane>>,
     locked: Option<Locked>,
+    /// The subject list's rebuild, 150 ms after the last reference edit (AP-PREV-51).
+    subject_refresh: Option<Task<()>>,
     dock: Entity<DockView>,
     /// The window's extension preview modules (made on the first recoil preview).
     sims: Option<sims::Sims>,
@@ -199,6 +201,7 @@ impl Hub {
                 cache: VecDeque::new(),
                 current: None,
                 locked: None,
+                subject_refresh: None,
                 dock,
                 sims: None,
                 grip: None,
@@ -252,11 +255,17 @@ impl Hub {
         }
         let has = self.has_install(cx);
         let own = self.own_kind(active, cx);
-        let now = subjects::subjects(&d.read(cx).store, active, has, own.as_ref().map(|o| o.0));
+        let now = subjects::subjects_in(d.read(cx), active, has, own.as_ref().map(|o| o.0));
         // A weapon whose preview module's extension went on or off gains or loses its recoil preview (AP-PREV-03).
         let own_changed = self.own.get(&active).is_some_and(|p| Some(p.read(cx).kind) != own.as_ref().map(|o| o.0));
-        if now != self.subjects || own_changed {
+        if own_changed {
             self.refresh_subjects(window, cx);
+        } else if now != self.subjects {
+            // Reference edits arrive per keystroke: the list is rebuilt once they settle (AP-PREV-51).
+            self.subject_refresh = Some(cx.spawn_in(window, async move |hub, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(pane::SETTLE_MS)).await;
+                hub.update_in(cx, |h, window, cx| h.refresh_subjects(window, cx)).ok();
+            }));
         }
     }
 
@@ -366,7 +375,7 @@ impl Hub {
         };
         let has = self.has_install(cx);
         let own = self.own_kind(active, cx).map(|o| o.0);
-        self.subjects = subjects::subjects(&d.read(cx).store, active, has, own);
+        self.subjects = subjects::subjects_in(d.read(cx), active, has, own);
         let chosen = self.chosen.get(&active).and_then(|r| self.subjects.iter().position(|s| s.record == *r));
         let pick = chosen.or((!self.subjects.is_empty()).then_some(0));
         self.select(pick, window, cx);
@@ -475,7 +484,12 @@ impl Hub {
     }
 
     pub(crate) fn toggle_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked.take().is_some() {
+        if let Some(l) = self.locked.take() {
+            l.pane.update(cx, |p, cx| p.set_locked(false, cx));
+            // A pane whose tab closed while the lock held it has no owner left: it goes now, not at the next tab change.
+            let open = self.bench.upgrade().map(|b| b.read(cx).tabs.open.iter().map(|t| t.id).collect::<Vec<_>>()).unwrap_or_default();
+            let id = l.pane.entity_id();
+            self.own.retain(|rec, p| p.entity_id() != id || open.contains(rec));
             self.refresh_subjects(window, cx);
             return;
         }
@@ -487,6 +501,7 @@ impl Hub {
         let name = pane.read(cx).name.to_string();
         // A referenced asset's preview leaves the cache for the lock; a tab's own stays the tab's until it closes.
         self.cache.retain(|(_, p)| p.entity_id() != pane.entity_id());
+        pane.update(cx, |p, cx| p.set_locked(true, cx));
         self.locked = Some(Locked { pane: pane.clone(), name });
         self.set_current(Some(pane), cx);
     }
