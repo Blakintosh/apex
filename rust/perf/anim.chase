@@ -1,0 +1,35 @@
+# AP-NOTE-35, AP-SHOTS-12: an xanim's editor: opening it, a press on the notetrack lanes, and + Add note, each within the
+# budget (Apex.Shots/AnimLayoutChecks.cs, AnimBudgets). The fixture's AN-94 anims stand in for the C# fixture anim.
+
+timeout 30000
+expect role:status | value ~ Loaded
+timeout 3000
+key ctrl-p
+type vm_an94_t7_ads_base_down
+key enter
+expect role:tab "vm_an94_t7_ads_base_down" | selected
+expect role:button "+ Add note"
+
+# Opened from closed through Quick Open, alternating nothing: the editor view and the panel are reused.
+gate xanim_open warmup 5 runs 30 "Open an xanim (Quick Open, Enter)"
+  before key ctrl-w
+  before key ctrl-p
+  before type vm_an94_t7_ads_base_down
+  before wait 150
+  time key enter
+end
+
+# A press on the lanes moves the playhead; Home puts it back so every press has somewhere to go.
+expect #note-lanes
+key home
+gate frame peak warmup 5 runs 30 "Notetrack lanes: a press"
+  time click #note-lanes
+  after key home
+end
+
+# + Add note; Ctrl+Z takes it away again off the clock. The C# gate waited out the note table's refresh between adds.
+gate frame peak warmup 5 runs 30 "Notetracks: + Add note"
+  before wait 550
+  time click #add-note
+  after key ctrl-z
+end

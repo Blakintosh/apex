@@ -1,0 +1,41 @@
+# AP-SHOTS-12, AP-PAL-15: Ctrl+P, Ctrl+Shift+P and each letter typed, and the search menu (Ctrl+Shift+F) and its
+# letters, within a frame (Apex.Shots/PaletteTiming.cs, SearchMenuChecks.cs). This fixture has about 17k assets; the
+# 125k-asset corpus of the C# gate is a human row (see results/, "Human rows"), run on the real install.
+
+timeout 30000
+expect role:status | value ~ Loaded
+timeout 3000
+
+gate palette_letter peak warmup 5 runs 30 "Ctrl+P opens Quick Open"
+  time key ctrl-p
+  after key escape
+end
+key ctrl-p
+expect role:dialog
+gate palette_letter peak warmup 5 runs 30 "Quick Open: letter"
+  before every 10 key ctrl-a
+  time type ar_an94_zm
+end
+key escape
+
+gate palette_letter peak warmup 5 runs 30 "Ctrl+Shift+P opens the command palette"
+  time key ctrl-shift-p
+  after key escape
+end
+key ctrl-shift-p
+expect role:dialog
+gate palette_letter peak warmup 5 runs 30 "Command palette: letter"
+  before every 8 key ctrl-a
+  time type explorer
+end
+key escape
+
+gate search_menu_letter peak warmup 5 runs 30 "Ctrl+Shift+F opens the search menu"
+  time key ctrl-shift-f
+  after key escape
+end
+key ctrl-shift-f
+gate search_menu_letter peak warmup 5 runs 30 "Search menu: letter"
+  before every 7 key ctrl-a
+  time type ar_an94
+end

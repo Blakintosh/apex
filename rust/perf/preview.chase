@@ -1,0 +1,18 @@
+# AP-SHOTS-09, -10: opening a model into the preview pane, and arriving at one that was just previewed (the C# live gate
+# "Re-open a previewed model", 50 ms). Models are the fixture's xmodels, grouped by type; each arrow opens the next.
+
+timeout 30000
+expect role:status | value ~ Loaded
+timeout 3000
+click role:button "Group by"
+click role:menuitem "Group by type"
+click role:rowheader "xmodel"
+key down
+expect role:tab
+
+gate open_asset warmup 0 runs 6 "Preview: a model's first open (arrow onto it)"
+  time key down
+end
+gate reopen warmup 5 runs 30 "Preview: a recently previewed model again"
+  time key up down
+end

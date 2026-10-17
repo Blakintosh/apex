@@ -1,0 +1,54 @@
+# AP-SHOTS-10, AP-SHOTS-12: the Explorer's interaction gates (`cargo xtask perf`), ported from Apex.Shots/PerfGates.cs.
+# Each gate is one repeated interaction, timed as the UI thread's own CPU time from the input to the last frame that had
+# work in it (see titanium-kit docs/chase.md, "Perf gates"). The fixture's GDTs are the ones xtask/src/perf.rs asks for.
+
+timeout 30000
+expect role:status | value ~ Loaded
+timeout 3000
+click role:rowheader "ar_an94"
+expect role:tree "Explorer" | focused
+key ctrl-left
+expect no role:treeitem
+key home
+
+# Arrow through the collapsed GDT list, down and back up.
+gate arrow_step peak warmup 5 runs 30 "Explorer: arrow one row"
+  time key down up
+end
+
+# Expand a GDT with the Right arrow; Left folds it again off the clock. Each run is another GDT's first expand.
+key home
+gate frame peak warmup 1 runs 10 "Explorer: expand a GDT"
+  before key down
+  time key right
+  after key left
+end
+
+# The search box: a keystroke (the rebuild waits out its 150 ms debounce, which the next gates time).
+key home
+click role:textinput "Search assets"
+gate frame peak warmup 5 runs 30 "Explorer filter: keystroke"
+  before every 7 key ctrl-a backspace
+  before wait 300
+  time type ar_an94
+end
+
+# The rebuild once typing settles (what the debounce runs), a broad one-letter search, and Esc clearing it.
+key ctrl-a backspace
+wait 400
+gate ui_chunk warmup 5 runs 30 "Explorer filter: settled rebuild"
+  before key ctrl-a backspace
+  before type ar_an9
+  before wait 400
+  time type 4 settle 400
+end
+gate ui_chunk warmup 5 runs 30 "Explorer filter: one-letter search"
+  before key ctrl-a backspace
+  before wait 400
+  time type a settle 400
+end
+gate ui_chunk warmup 5 runs 30 "Explorer filter: Esc clears"
+  before type ar_an94
+  before wait 400
+  time key escape settle 400
+end

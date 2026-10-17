@@ -33,3 +33,9 @@ APEX_EXTENSIONS_DIR = '{data}\extensions'
 # A harness run never reaches GitHub: the update check reads this file (absent: "couldn't be reached"); What's new
 # reads the same name with .notes.json in place of the version.
 GSCODE_UPDATE_FEED = '{data}\update-feed.json'
+
+# `chase perf run` (cargo xtask perf): the gate blocks in perf/*.chase against the [apex] table of budgets.toml.
+[perf]
+budgets = "budgets.toml"
+section = "apex"
+dir = "perf"

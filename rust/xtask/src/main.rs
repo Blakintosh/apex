@@ -1,9 +1,11 @@
 //! `cargo xtask <task>`: repo tasks that are not part of the app.
 //!
 //! - `smoke`: Chase over the release build on the scratch fixture (AP-SHOTS-75, `smoke.ps1`'s checks).
+//! - `perf`: the interaction gates over the release build, checked against `budgets.toml` (AP-SHOTS-09, -10, -12).
 //! - `release`: the Rust `release.ps1` (AP-SHOTS-76): a dry run unless `--publish`.
 
 mod leak;
+mod perf;
 mod release;
 mod smoke;
 
@@ -11,6 +13,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage:
   cargo xtask smoke [--target-dir DIR] [--skip-build]
+  cargo xtask perf [--target-dir DIR] [--skip-build] [--out FILE] [--only perf/x.chase]
   cargo xtask release [--allow-dirty] [--out DIR] [--target-dir DIR] [--exe FILE] [--installer DIR] [--no-setup]
                       [--check-remote] [--notes FILE] [--publish]
 
@@ -22,6 +25,7 @@ fn main() -> ExitCode {
     let rest: Vec<String> = args.collect();
     let outcome = match task.as_str() {
         "smoke" => smoke::run(&rest),
+        "perf" => perf::run(&rest),
         "release" => release::run(&rest),
         _ => {
             eprintln!("{USAGE}");
