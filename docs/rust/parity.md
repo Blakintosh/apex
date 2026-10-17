@@ -124,7 +124,7 @@ behaviour is inventoried here; the interop isn't.
 - **Change mark and save disagreed (AP-SAVE-32).** 0.4.4 counted changes with `ValuesEqual` (numeric, and a root's
   missing key equal to its default by number) but saved by ordinal comparison, so `1` → `1.0` showed no change yet was
   written, and a root key set to its default where the file had none was written while showing nothing. The port has
-  one rule, `record::key_differs`, for the change mark, "Your changes", the journal's `set` and the save plan: values
+  one rule, `record::key_differs`, for the change mark, the Changed view, the journal's `set` and the save plan: values
   compare exactly, and an absent key means the schema default on a root (exactly) and nothing on a derived asset. So
   `1.0` both shows and is written; exactly the default where the file had none neither shows nor is written. Extension
   blocks compare presence exactly too. Test: `ap_save_fix_the_change_mark_and_the_plan_agree` in
@@ -754,7 +754,7 @@ state, T5 manual.
 | AP-EDT-25 | Go to property… (palette `@`) reveals a row: opens a folded section, joins Set view as revealed, clears only the view or filter that hides it; a deffile-hidden row is not revealed **Left:** go_to_property implemented (view/filter clearing, hidden rows refused) but untested; no folded sections to open. | `AEVM:1160-1192`, `CMD:132` | T1 | ◐ |
 | AP-EDT-26 | Inspector: label, key, description, problem, range ("Allowed {min} to {max}.", `#,0.###` at 1,000 and above else `0.###`), Default (`(empty)` when empty) / Parent ("—" when none) / This asset values, origin text, "Use parent value", "Undo change (was X)"; extension rows add "From the X extension. Saved in NAME.gdtx…"; "N problems on this asset" with "Show them"; empty states "Open an asset to inspect it." / "Select a property to see what it does and where its value comes from." **Rust:** the Inspector column beside the start page says "Open an asset to inspect it." (ap-edt-inspector-header.chase); the Parent row appears only for a derived asset and names the parent. | `Apex.Editor/Views/InspectorView.axaml`, `AEVM:1063-1074`, `Apex.Editor/ViewModels/MainViewModel.Workspace.cs:997-1009,1031` | T2 + T3 | ☑ |
 | AP-EDT-27 | Inspector links: Uses (assets this one references), Used by (among loaded and opened assets), Family (parents and derived), Missing marker **Left:** the empty sentences are C#'s (tested) and lists draw up to 200 (a "N more not shown." line past that); the three lists are stacked, not tabs; the link scan itself is untested. | `Apex.Editor/Views/InspectorView.axaml`, `Apex.Editor/ViewModels/MainViewModel.Refs.cs` | T1 + T3 | ◐ |
-| AP-EDT-28 | Inspector "Your changes" lists this session's edits old → new in form order; empty shows "(empty)"; a table or parts value says it in words ("2 rows → 3 rows") **Left:** "Your changes" lists old → new in form order with "(empty)" and "2 rows → 3 rows" (ap_edt_28_changes_say_old_to_new); a parts value isn't put in words because the editor has no parts rows yet. | `AEVM:1076-1077,1281-1321` | T1 | ◐ |
+| AP-EDT-28 | The Inspector doesn't repeat this session's changes: for an asset with session changes it has no "Your changes" list and no "Undo all" text. The editor's Changed view lists them instead (the `Changes` collection, one row per changed value, old → new in form order, "(empty)" for nothing, a table as "2 rows → 3 rows"). **Rust:** the Inspector has no changes list; `scenarios/ap-edt-inspector-header.chase` makes a change on `ar_an94` and checks the Changed view's count ("Changed  1") with no "Your changes" or "Undo all" in the Inspector. | `Apex.Shots/Program.cs:723-724`, `AEVM:1076-1077,1281-1321` | T2 | ☑ |
 | AP-EDT-29 | Derived assets: an unset key shows the inherited value (nearest ancestor), else the schema default; provenance per row; ancestors edited elsewhere refresh only the moved keys; parent cycles are cut | `AEVM:696-812` | T1 | ☑ |
 | AP-EDT-30 | Editing a derived asset back to its inherited value on a key it didn't hold at session start removes the key (inherits again) rather than storing a copy | `AEVM:1205-1207` | T1 | ☑ |
 | AP-EDT-31 | Go to reference F12; Reveal in Explorer Alt+F1; Copy name; Open parent **Left:** F12, Alt+F1, Copy name and Open parent are wired from the editor but nothing tests them. | `CMD:153-156` | T2 | ◐ |
@@ -1018,7 +1018,7 @@ state, T5 manual.
   controls, spare-row reuse for performance, and live thumbnails per slot.
 - **Notetracks dock and anim panel** (xanim tabs) were not inventoried here; they belong with the preview area.
 - `docs/save-path-design.md` says the review screen is "a diff per asset … grouped by file"; as built there is no review
-  screen before save (Ctrl+S saves directly; "Your changes" in the Inspector is the per-asset list). Decide whether the
+  screen before save (Ctrl+S saves directly; the editor's Changed view is the per-asset list). Decide whether the
   port needs it.
 - Simulator id check is exact-case while manifest id clashes ignore case (`docs/schema-extensions-design.md:400`).
 - **Number entry bugs worth deciding on.** Typing `0,5` into a number stores `5` (commit strips every comma outside

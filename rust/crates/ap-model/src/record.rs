@@ -66,7 +66,7 @@ pub struct BodyRef {
 pub use crate::query::values_equal;
 
 /// Whether a key's value now differs from the session baseline in a way a save writes: the single rule behind the
-/// change mark, "Your changes", the journal's `set` entries and the save plan. `missing` is what an absent key means:
+/// change mark, the Changed view, the journal's `set` entries and the save plan. `missing` is what an absent key means:
 /// the schema default on a root asset (`Some`), nothing on a derived one (`None`: absent means inherited, which is a
 /// different line in the GDT whatever the value).
 ///

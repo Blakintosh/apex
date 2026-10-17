@@ -204,21 +204,6 @@ pub fn describe_step(label: &str, before: &str, after: &str) -> String {
     format!("{label} from {} to {}", rows_text(a.len()), rows_text(b.len()))
 }
 
-/// A change between two values of the table, as the Inspector's Changes list says it.
-pub fn describe(before: &str, after: &str) -> (String, String) {
-    let (a, b) = (records::split(before), records::split(after));
-    if a.len() != b.len() {
-        return (rows_text(a.len()), rows_text(b.len()));
-    }
-    let show = |v: &str| if v.is_empty() { "(empty)".to_owned() } else { v.to_owned() };
-    for i in 0..a.len() {
-        if a[i] != b[i] {
-            return (format!("row {}: {}", i + 1, show(&a[i])), show(&b[i]));
-        }
-    }
-    (rows_text(a.len()), rows_text(b.len()))
-}
-
 /// Every row's problems and the table's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validation {

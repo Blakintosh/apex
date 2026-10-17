@@ -195,7 +195,6 @@ fn ap_ext_13_parts_an_edit_writes_its_part_alone() {
         parts::summary(&parts::problems(&spring, " 30, 1.5 ,,4", &none)).as_deref(),
         Some("Return curve is empty. (1 more)")
     );
-    assert_eq!(parts::describe(&spring, " 30, 1.5 ,,4", " 30,2,,4"), ("Return speed: 1.5".into(), "2".into()));
 }
 
 #[test]
@@ -315,10 +314,6 @@ fn ap_tbl_51_the_tables_edits_and_their_words() {
     assert_eq!(
         table::describe_step("Kick patterns", &a, &records::join(&two[1..])),
         "removing row 1 from Kick patterns"
-    );
-    assert_eq!(
-        table::describe(&a, &swapped),
-        ("row 1:  1 , 0 ,3,93,1.5,0.35,1.3,1".into(), "2,0,4,90,1,0.3,1.2,1".into())
     );
 
     // The table's problem: its first bad row's, and how many more.

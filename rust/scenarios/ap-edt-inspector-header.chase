@@ -13,3 +13,14 @@ expect role:menuitem "Rename…"
 expect role:menuitem "Undo all changes — Nothing changed on this asset"
 expect role:menuitem "Open parent — No parent to open"
 key escape
+
+# AP-EDT-28: the Inspector doesn't repeat this session's changes; the editor's Changed view lists them.
+key escape
+click role:textinput "Search assets"
+type ar_an94
+key enter
+expect role:status | value ~ Opened ar_an94
+click #toggle-23
+expect "Changed  1"
+expect no "Your changes"
+expect no "Undo all"

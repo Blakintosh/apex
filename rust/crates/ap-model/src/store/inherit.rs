@@ -110,8 +110,8 @@ impl AssetStore {
 
     // ── Changes ─────────────────────────────────────────────────────────────
 
-    /// The keys of `id` that differ from its session baseline, as a save would write them ("Your changes",
-    /// AP-EDT-28). Its extension blocks' changes are in [`AssetStore::extension_changes`].
+    /// The keys of `id` that differ from its session baseline, as a save would write them (the editor's Changed
+    /// view, AP-EDT-28). Its extension blocks' changes are in [`AssetStore::extension_changes`].
     pub fn changes(&self, id: RecordId) -> Vec<KeyChange> {
         let rec = &self.records[id.index()];
         rec.contents.changes(self.missing_meaning(id))

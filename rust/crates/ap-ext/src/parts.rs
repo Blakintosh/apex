@@ -135,18 +135,6 @@ pub fn fill_from(value: &str, index: usize, text: &str, parts: &[PropertyDef], l
     Fill::Value(next)
 }
 
-/// A change between two values in words: which part, and from what to what when it is one ("Return speed: 1.5", "2");
-/// else the values as they are. `(empty)` for nothing.
-pub fn describe(parts: &[PropertyDef], before: &str, after: &str) -> (String, String) {
-    let show = |v: &str| if v.is_empty() { "(empty)".to_owned() } else { v.to_owned() };
-    let (a, b) = (split(before), split(after));
-    let changed: Vec<usize> = (0..parts.len()).filter(|&i| cell(&a, i) != cell(&b, i)).collect();
-    if let [i] = changed.as_slice() {
-        return (format!("{}: {}", parts[*i].label, show(cell(&a, *i))), show(cell(&b, *i)));
-    }
-    (show(before), show(after))
-}
-
 /// Whether typed or pasted text in a number part is a comma-separated list to fill the parts with, rather than one
 /// number written with thousands separators (`1,234`, `-12,345.5`), which is still one number.
 pub fn is_list_paste(text: &str) -> bool {
