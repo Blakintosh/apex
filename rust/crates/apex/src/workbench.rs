@@ -483,6 +483,11 @@ impl Workbench {
         self.menu_bar.update(cx, |m, cx| m.open(index, window, cx));
     }
 
+    /// Closes the title bar's open menu (a newer update was found: its lines are stale, AP-UPD-10).
+    pub(crate) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_bar.update(cx, |m, cx| m.close(window, cx));
+    }
+
 
     /// A menu row for `command`: greyed with the reason when it can't run now, checked when a toggle is on (AP-CMD-05,
     /// AP-CMD-06).

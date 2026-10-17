@@ -94,6 +94,7 @@ impl Chrome {
             // Install now: the window closes through the same path as any close, and Apex relaunches at exit.
             UpdatesEvent::Restart => window.remove_window(),
             UpdatesEvent::Notes => this.whats_new_arrived(window, cx),
+            UpdatesEvent::Found => this.close_menu(window, cx),
         }));
         // Match Windows follows the system live (AP-THEME-01).
         subs.push(cx.observe_window_appearance(window, |this: &mut Workbench, window, cx| this.follow_system_theme(window, cx)));

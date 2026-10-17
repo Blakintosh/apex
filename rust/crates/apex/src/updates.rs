@@ -46,6 +46,18 @@ pub enum UpdatesEvent {
     Restart,
     /// The release notes arrived (or failed).
     Notes,
+    /// A newer release was found: the menus close, so the title bar's control isn't under the cursor (AP-UPD-10).
+    Found,
+}
+
+/// A check that is under way or a download is busy: Check now only shows that state (AP-UPD-07).
+fn is_busy(state: UpdateState) -> bool {
+    matches!(state, UpdateState::Checking | UpdateState::Downloading)
+}
+
+/// What the status bar says once a check that was asked for has taken over [`SLOW_CHECK`] (AP-UPD-08), or None.
+fn slow_check_status(reporting: bool, state: UpdateState, result_text: String) -> Option<String> {
+    (reporting && state == UpdateState::Checking).then_some(result_text)
 }
 
 impl EventEmitter<UpdatesEvent> for Updates {}
@@ -89,8 +101,7 @@ impl Updates {
     /// Check now, and the palette's Check for updates (`report`: the outcome goes to the status bar).
     pub fn check_now(&mut self, report: bool, cx: &mut Context<Self>) {
         // A check while one is under way, downloading or waiting just shows that state (AP-UPD-07).
-        let busy = matches!(self.app.state(), UpdateState::Checking | UpdateState::Downloading);
-        if !busy {
+        if !is_busy(self.app.state()) {
             self.event(UpdateEvent::Check { user_asked: true }, cx);
         }
         if report {
@@ -99,8 +110,8 @@ impl Updates {
                 self.report = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(SLOW_CHECK).await;
                     this.update(cx, |this, cx| {
-                        if this.reporting && this.app.state() == UpdateState::Checking {
-                            cx.emit(UpdatesEvent::Status(this.app.result_text().into()));
+                        if let Some(text) = slow_check_status(this.reporting, this.app.state(), this.app.result_text()) {
+                            cx.emit(UpdatesEvent::Status(text.into()));
                         }
                     })
                     .ok();
@@ -139,7 +150,9 @@ impl Updates {
         if self.reporting && was_checking && self.app.state() != UpdateState::Checking {
             self.finish_report(cx);
         }
-        // When a newer release appears the flyout has a chip to open from; nothing else to close here.
+        if was_checking && self.app.state() == UpdateState::Downloading {
+            cx.emit(UpdatesEvent::Found);
+        }
         cx.notify();
     }
 
@@ -224,6 +237,27 @@ fn parse_time(text: &str) -> Option<DateTime<Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_upd_07_a_check_while_one_is_under_way_is_not_started_again() {
+        assert!(is_busy(UpdateState::Checking));
+        assert!(is_busy(UpdateState::Downloading));
+        for idle in [UpdateState::Idle, UpdateState::UpToDate, UpdateState::CheckFailed, UpdateState::Ready] {
+            assert!(!is_busy(idle), "{idle:?}");
+        }
+    }
+
+    #[test]
+    fn ap_upd_08_a_check_that_takes_over_150_ms_says_so_in_the_status_bar() {
+        assert_eq!(SLOW_CHECK, Duration::from_millis(150));
+        assert_eq!(
+            slow_check_status(true, UpdateState::Checking, "Checking for updates…".into()).as_deref(),
+            Some("Checking for updates…")
+        );
+        // Not asked from the palette, or already answered: nothing for the status bar.
+        assert_eq!(slow_check_status(false, UpdateState::Checking, "Checking for updates…".into()), None);
+        assert_eq!(slow_check_status(true, UpdateState::UpToDate, "You're up to date · 1.0.0".into()), None);
+    }
 
     #[test]
     fn ap_upd_01_a_saved_time_with_ticks_reads_back() {

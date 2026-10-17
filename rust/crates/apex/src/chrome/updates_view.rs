@@ -19,6 +19,9 @@ fn fraction(value: f64) -> f32 {
     value as f32
 }
 
+/// The flyout is 320 px wide (AP-UPD-12).
+const FLYOUT_WIDTH: f32 = 320.;
+
 /// Apex's update chip, while there is an update for the user (downloading, ready, installing on close, installed,
 /// failed).
 pub fn chip(updates: &Entity<Updates>, cx: &App) -> Option<UpdateChip> {
@@ -37,6 +40,7 @@ pub fn chip(updates: &Entity<Updates>, cx: &App) -> Option<UpdateChip> {
         UpdateChip::new("update-chip", app.chip_text())
             .glyph(glyph.0, glyph.1)
             .tooltip(app.title())
+            .flyout_width(FLYOUT_WIDTH)
             .open(u.open)
             .on_open_change(move |open, _, cx| open_handle.update(cx, |u, cx| u.set_open(open, cx)))
             .content(move |_, cx| flyout(&content_handle, cx).into_any_element()),
@@ -78,7 +82,7 @@ fn flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
             Button::new("update-installer", app.installer_link_text())
                 .kind(ButtonKind::Ghost)
                 .size(ControlSize::Compact)
-                .on_click(move |_, _, cx| cx.open_url(&url))
+                .on_click(move |_, _, cx| open_release_link(cx, &url))
         });
         let why = app.blocked_reason().map(str::to_string);
         let gate = |b: Button| match (&why, app.install_enabled()) {
@@ -113,28 +117,70 @@ fn flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
     vstack().gap(Space::S3).child(header).children(progress).children(notes).children(blocked).children(actions)
 }
 
-/// The Updates lines of the Help menu: how the last check went (clicking it opens the chip's flyout while there is
-/// one), and Check now (Retry after a failure), which gives way to the status line while there is an update.
+/// Only an https address opens from an update's links (AP-UPD-13).
+pub fn is_https(url: &str) -> bool {
+    url.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
+/// Opens an update's link in the browser, when it is https.
+fn open_release_link(cx: &mut App, url: &str) {
+    if is_https(url) {
+        cx.open_url(url);
+    }
+}
+
+/// The Updates submenu of Help (AP-UPD-09, AP-UPD-10). Its lines are drawn live, so they follow the updater while
+/// the menu stays open: the status line (a glyph, the full reason as its tooltip, and the flyout while there is an
+/// update) and Check now (Retry after a failure), which gives way to the status line while there is an update.
 pub fn menu(updates: &Entity<Updates>, cx: &App) -> MenuEntry {
-    let app = &updates.read(cx).app;
-    let mut entries = Vec::new();
-    let status = {
-        let updates = updates.clone();
-        let shown = app.is_shown();
-        MenuEntry::item(app.menu_status(), move |_, cx| {
-            if shown {
-                updates.update(cx, |u, cx| u.set_open(true, cx));
-            }
-        })
-        .checked(app.state() == UpdateState::UpToDate)
-    };
-    entries.push(status);
-    if app.shows_check_now() {
-        let updates = updates.clone();
-        let item = MenuEntry::item(app.check_now_text(), move |_, cx| updates.update(cx, |u, cx| u.check_now(false, cx)));
-        entries.push(item.disabled((!app.check_now_enabled()).then_some("Checking…")));
+    let mut entries = vec![status_line(updates.clone())];
+    if updates.read(cx).app.shows_check_now() {
+        entries.push(check_line(updates.clone()));
     }
     MenuEntry::submenu("Updates", entries)
+}
+
+/// The status line: a click opens the flyout while there is an update, and otherwise closes the menu.
+fn status_line(updates: Entity<Updates>) -> MenuEntry {
+    MenuEntry::element(false, move |_, cx| {
+        let app = &updates.read(cx).app;
+        // A warning carries the whole reason as its tooltip (a failed check); an arrow marks an update under way.
+        let glyph = if app.menu_shows_warning() {
+            Some(Glyph::new(Icon::Warning, Some(Intent::Caution), app.menu_status_tip().unwrap_or("")))
+        } else if app.menu_shows_arrow() {
+            Some(Glyph::new(Icon::Download, None, ""))
+        } else if app.state() == UpdateState::UpToDate {
+            Some(Glyph::new(Icon::Check, Some(Intent::Positive), ""))
+        } else {
+            None
+        };
+        let label = if app.is_shown() {
+            let updates = updates.clone();
+            Button::new("update-status", app.menu_status())
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Compact)
+                .on_click(move |_, _, cx| updates.update(cx, |u, cx| u.set_open(true, cx)))
+                .into_any_element()
+        } else {
+            text(Text::Body, app.menu_status()).into_any_element()
+        };
+        hstack().gap(Space::S2).align(Align::Center).children(glyph).child(label).into_any_element()
+    })
+}
+
+/// Check now, or Retry after a failed check. A click keeps the menu open, and the line says Checking… meanwhile.
+fn check_line(updates: Entity<Updates>) -> MenuEntry {
+    MenuEntry::element(true, move |_, cx| {
+        let app = &updates.read(cx).app;
+        let button = Button::new("update-check-now", app.check_now_text()).kind(ButtonKind::Ghost).size(ControlSize::Compact);
+        let button = if app.check_now_enabled() {
+            let updates = updates.clone();
+            button.on_click(move |_, _, cx| updates.update(cx, |u, cx| u.check_now(false, cx)))
+        } else {
+            button.disabled("Checking…")
+        };
+        hstack().child(button).into_any_element()
+    })
 }
 
 // ── What's new and About ─────────────────────────────────────────────────────────────────────────────────────────
@@ -208,7 +254,7 @@ pub fn open_whats_new(
         let link = Button::new("whats-new-all", "All release notes on GitHub")
             .kind(ButtonKind::Ghost)
             .size(ControlSize::Compact)
-            .on_click(move |_, _, cx| cx.open_url(&page));
+            .on_click(move |_, _, cx| open_release_link(cx, &page));
         let closed = on_close.clone();
         DialogSpec::message(format!("What's new in {APP_VERSION}"), notes_body(&state), "Close")
             .status(link)
@@ -236,5 +282,19 @@ mod tests {
         assert_eq!(plain("**Faster** `Ctrl+P` and [a link](https://x.y/z) end"), "Faster Ctrl+P and a link end");
         assert_eq!(plain("a [b] c"), "a [b] c");
         assert_eq!(plain("__bold__"), "bold");
+    }
+
+    #[test]
+    fn ap_upd_13_only_https_links_open() {
+        assert!(is_https("https://github.com/Blakintosh/apex/releases/tag/v1.3.0"));
+        assert!(is_https("HTTPS://github.com/x"));
+        for not in ["http://github.com/x", "file:///C:/x.exe", "javascript:alert(1)", "https:/x", "", "ftp://x"] {
+            assert!(!is_https(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn ap_upd_12_the_flyout_is_320_wide() {
+        assert_eq!(FLYOUT_WIDTH, 320.);
     }
 }
