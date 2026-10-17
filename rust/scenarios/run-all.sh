@@ -66,9 +66,10 @@ reap() {
 run_one() {
   local file=$1
   reap
-  "$chase" check "$file" 2>&1 | tr -d '
-' | tee "$log"
-  local status=${PIPESTATUS[0]}
+  # Output goes to a file, not a pipe: an app a scenario leaves running holds a pipe open and would block the loop.
+  "$chase" check "$file" > "$log" 2>&1
+  local status=$?
+  tr -d '\r' < "$log"
   total=$((total + $(grep -cE '^(PASS|FAIL) ' "$log")))
   if [ "$status" != 0 ]; then failed_runs=$((failed_runs + 1)); fi
   results+=("$(grep -E '^(PASS|FAIL) ' "$log")")
@@ -91,9 +92,9 @@ if [ "$smoke" = 1 ]; then
   [ -x "$release_chase" ] || release_chase="$target/release/chase"
   echo "== scenarios/smoke (release)"
   reap
-  cd "$rust/scenarios/smoke" && "$release_chase" check 2>&1 | tr -d '
-' | tee "$log"
-  status=${PIPESTATUS[0]}
+  (cd "$rust/scenarios/smoke" && "$release_chase" check > "$log" 2>&1)
+  status=$?
+  tr -d '\r' < "$log"
   cd "$rust" || exit 2
   total=$((total + $(grep -cE '^(PASS|FAIL) ' "$log")))
   if [ "$status" != 0 ]; then failed_runs=$((failed_runs + 1)); fi
