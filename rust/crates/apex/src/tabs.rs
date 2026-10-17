@@ -52,7 +52,8 @@ impl Tabs {
     }
 
     /// Opens `id`: activates its tab if open (a kept open pins a preview tab), otherwise replaces the preview tab in
-    /// place (preview) or adds a kept tab after the active one.
+    /// place (preview) or appends a tab at the END of the strip (kept, or a preview with no preview tab to replace),
+    /// as 0.4.4's `OpenTabs.Add` does.
     pub fn open(&mut self, id: RecordId, preview: bool) {
         let before = self.active_id();
         if let Some(i) = self.open.iter().position(|t| t.id == id) {
@@ -68,9 +69,8 @@ impl Tabs {
             self.open[i] = Tab { id, preview: true };
             self.activate(i);
         } else {
-            let at = self.active.map_or(self.open.len(), |a| a + 1).min(self.open.len());
-            self.open.insert(at, Tab { id, preview });
-            self.activate(at);
+            self.open.push(Tab { id, preview });
+            self.activate(self.open.len() - 1);
         }
         self.record_visit(before);
     }
@@ -345,6 +345,43 @@ mod tests {
         assert_eq!(t.open.len(), 2);
         assert!(!t.open[1].preview, "New tab opens kept");
         assert!(t.open[0].preview, "a kept open leaves the preview alone");
+    }
+
+    #[test]
+    fn ap_edt_35_a_new_kept_tab_appends_at_the_end_even_when_another_tab_is_active() {
+        let mut t = Tabs::default();
+        for i in 1..=3 {
+            t.open(r(i), false);
+        }
+        t.select(0);
+        t.open(r(4), false);
+        assert_eq!(t.open.iter().map(|x| x.id).collect::<Vec<_>>(), vec![r(1), r(2), r(3), r(4)]);
+        assert_eq!(t.active_id(), Some(r(4)));
+    }
+
+    #[test]
+    fn ap_edt_35_a_new_preview_with_no_preview_tab_appends_at_the_end() {
+        let mut t = Tabs::default();
+        t.open(r(1), false);
+        t.open(r(2), false);
+        t.select(0);
+        t.open(r(3), true);
+        assert_eq!(t.open.iter().map(|x| x.id).collect::<Vec<_>>(), vec![r(1), r(2), r(3)]);
+        assert!(t.open[2].preview);
+        assert_eq!(t.active_id(), Some(r(3)));
+    }
+
+    #[test]
+    fn ap_edt_35_a_preview_replaces_the_preview_tab_in_place_wherever_it_sits() {
+        let mut t = Tabs::default();
+        t.open(r(1), true);
+        t.open(r(2), false);
+        t.open(r(3), false);
+        t.select(2);
+        t.open(r(4), true);
+        assert_eq!(t.open.iter().map(|x| x.id).collect::<Vec<_>>(), vec![r(4), r(2), r(3)]);
+        assert!(t.open[0].preview);
+        assert_eq!(t.active_id(), Some(r(4)));
     }
 
     #[test]
