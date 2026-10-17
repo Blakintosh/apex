@@ -71,7 +71,7 @@ pub(crate) fn kind_dot(type_name: &str) -> Option<Kind> {
 }
 
 /// A line list's items as the editor lists them: lines, or skinOverride's pairs.
-fn line_items(value: &str, shape: LineShape) -> Vec<LineItem> {
+pub(crate) fn line_items(value: &str, shape: LineShape) -> Vec<LineItem> {
     lines::items(value)
         .into_iter()
         .map(|line| {
@@ -83,6 +83,80 @@ fn line_items(value: &str, shape: LineShape) -> Vec<LineItem> {
             }
         })
         .collect()
+}
+
+/// What the editor says about a material item's name (AP-LINE-08): a material neither in the index nor shipped with the
+/// game is a problem, `nodraw` never is, and a loaded one can be opened.
+pub(crate) fn material_check(doc: &crate::document::Document, name: &str) -> ItemCheck {
+    if name.eq_ignore_ascii_case(lines::NO_DRAW) {
+        return ItemCheck::default();
+    }
+    let exists = super::ref_exists(&doc.store, "material", name) || doc.shipped.contains("material", name);
+    ItemCheck {
+        problem: (!exists).then(|| SharedString::from(format!("No material named ‘{name}’"))),
+        can_open: doc.store.find_typed("material", name).is_some(),
+    }
+}
+
+/// A material column: material suggestions, the type's dot, a ⚠ for a name that isn't one (AP-LINE-03).
+pub(crate) fn material_editor(document: &Entity<crate::document::Document>) -> ItemEditor {
+    let suggest = document.clone();
+    let source: RefSource = Rc::new(move |q, _, cx| Task::ready(suggestions(&suggest.read(cx).store, "material", &q)));
+    let doc = document.clone();
+    let check: ItemChecker = Rc::new(move |name, cx| material_check(doc.read(cx), name));
+    ItemEditor::Reference { kind: kind_dot("material"), type_name: "material".into(), source, check }
+}
+
+/// The list's editors per column for `shape`, except the suggest columns' sources (`bones`, `surfaces`), which need
+/// the asset's model.
+pub(crate) fn item_editors(
+    shape: LineShape,
+    document: &Entity<crate::document::Document>,
+    bones: Option<ItemEditor>,
+    surfaces: Option<ItemEditor>,
+) -> Vec<ItemEditor> {
+    match shape {
+        LineShape::Material => vec![material_editor(document)],
+        LineShape::SkinOverride => vec![surfaces.unwrap_or(ItemEditor::Text), material_editor(document)],
+        LineShape::Bone => vec![bones.unwrap_or(ItemEditor::Text)],
+        LineShape::Plain => vec![ItemEditor::Text],
+    }
+}
+
+/// A line list for `shape` (AP-LINE-03): the placeholders and column titles the shape reads.
+pub(crate) fn new_line_list(
+    label: SharedString,
+    shape: LineShape,
+    items: Vec<LineItem>,
+    window: &mut Window,
+    cx: &mut Context<LineListEditor>,
+) -> LineListEditor {
+    match shape {
+        LineShape::SkinOverride => LineListEditor::pairs(
+            label,
+            ["Surface material".into(), "Override".into()],
+            ["Surface material".into(), "Replacement".into()],
+            items,
+            window,
+            cx,
+        ),
+        LineShape::Material => LineListEditor::lines(label, "Add a material", items, window, cx),
+        LineShape::Bone => LineListEditor::lines(label, "Add a tag", items, window, cx),
+        LineShape::Plain => LineListEditor::lines(label, "Add a line", items, window, cx),
+    }
+}
+
+/// The value after a line list changed: its items as lines, in the value's own shape.
+pub(crate) fn lines_value(items: &[LineItem], previous: &str, shape: LineShape) -> String {
+    let lines: Vec<String> = items
+        .iter()
+        .map(|item| match &item.second {
+            Some(second) => lines::join_pair(&item.text, second),
+            None => item.text.trim().to_owned(),
+        })
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines::compose(&lines, previous, shape)
 }
 
 impl AssetEditor {
@@ -325,36 +399,25 @@ impl AssetEditor {
     ) -> Widget {
         let shape = lines::shape_of(def);
         let items = line_items(&st.value, shape);
-        let editor = cx.new(|cx| match shape {
-            LineShape::SkinOverride => LineListEditor::pairs(
-                def.label.clone(),
-                ["Surface material".into(), "Override".into()],
-                ["Surface material".into(), "Replacement".into()],
-                items,
-                window,
-                cx,
-            ),
-            LineShape::Material => LineListEditor::lines(def.label.clone(), "Add a material", items, window, cx),
-            LineShape::Bone => LineListEditor::lines(def.label.clone(), "Add a tag", items, window, cx),
-            LineShape::Plain => LineListEditor::lines(def.label.clone(), "Add a line", items, window, cx),
-        });
+        let label = SharedString::from(def.label.clone());
+        let editor = cx.new(|cx| new_line_list(label, shape, items, window, cx));
+        let editors = self.line_editors(i, def, shape, cx);
+        editor.update(cx, |e, cx| e.set_editors(editors, window, cx));
         if shape == LineShape::SkinOverride {
             self.load_surfaces(i, window, cx);
         }
         let sub =
             cx.subscribe_in(&editor, window, move |this: &mut Self, _, LineListEvent::Change(items), window, cx| {
-                let lines: Vec<String> = items
-                    .iter()
-                    .map(|item| match &item.second {
-                        Some(second) => lines::join_pair(&item.text, second),
-                        None => item.text.trim().to_owned(),
-                    })
-                    .filter(|l| !l.is_empty())
-                    .collect();
-                let next = lines::compose(&lines, &this.states[i].value, shape);
+                let next = lines_value(items, &this.states[i].value, shape);
                 this.write(i, Some(next), false, window, cx);
             });
+        let open = cx.subscribe_in(&editor, window, move |this: &mut Self, _, LineListOpen(name), _, cx| {
+            if let Some(id) = this.document.read(cx).store.find_typed("material", name) {
+                cx.emit(EditorEvent::Open(id));
+            }
+        });
         self._subscriptions.push(sub);
+        self._subscriptions.push(open);
         Widget::Lines(editor, shape)
     }
 
@@ -438,9 +501,13 @@ impl AssetEditor {
                 });
             }
             Some(Widget::Slots(f)) => {
+                let f = f.clone();
                 let slots = self.slots_of(i, &st.value, cx);
+                self.load_thumbs(i, &slots, window, cx);
+                let thumbs = self.thumbs_shown();
                 f.update(cx, |f, cx| {
                     f.set_slots(slots, cx);
+                    f.set_thumbs(thumbs, cx);
                     f.set_disabled(disabled, cx);
                 });
             }
@@ -449,11 +516,19 @@ impl AssetEditor {
                 f.set_disabled(disabled, cx);
             }),
             Some(Widget::Lines(editor, shape)) => {
-                let items = line_items(&st.value, *shape);
+                let (shape, editor) = (*shape, editor.clone());
+                let items = line_items(&st.value, shape);
+                // A model that moved offers other bones and surfaces.
+                let column = self.line_column_source(i, &def, shape, cx);
                 editor.update(cx, |e, cx| {
                     if e.items() != items {
                         e.set_items(items, window, cx);
                     }
+                    if let Some((source, available)) = column {
+                        e.set_suggest_source(0, source, available, cx);
+                    }
+                    // The index moved: the ⚠ and → follow.
+                    e.revalidate(cx);
                 });
             }
             Some(Widget::Toggle(_)) | None => {}
@@ -576,5 +651,19 @@ pub(crate) fn suggestions(store: &ap_model::store::AssetStore, ref_type: &str, q
             all.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(a.name(), b.name()));
             all.into_iter().map(|v| RefSuggestion::new(v.name().to_owned(), detail(v))).collect()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_line_04_a_list_writes_back_in_the_shape_of_its_value() {
+        let items = [LineItem::line(" tag_a "), LineItem::line(""), LineItem::line("tag_b")];
+        assert_eq!(lines_value(&items, "tag_x\\r\\ntag_y", LineShape::Bone), "tag_a\\r\\ntag_b");
+        let pairs = [LineItem::pair("mtl_a", "nodraw")];
+        assert_eq!(lines_value(&pairs, "", LineShape::SkinOverride), "mtl_a nodraw\\r\\n");
+        assert_eq!(line_items("mtl_a nodraw\\r\\nmtl_b mtl_c", LineShape::SkinOverride)[1], LineItem::pair("mtl_b", "mtl_c"));
     }
 }

@@ -4,11 +4,13 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ap_gdf::PropertyDef;
 use ap_model::lines::{self, LineShape};
 use titanium::prelude::*;
 
+use ap_render::preview::image::{self as image_load, ChannelMode};
 use super::widgets::{FieldKind, Widget, kind_dot, kind_of, suggestions};
 use super::{AssetEditor, EditorEvent, files, ref_exists, values};
 use crate::guard::GuardedSpawn as _;
@@ -16,6 +18,26 @@ use crate::guard::GuardedSpawn as _;
 /// The xmodel's model files, as the deffile names its LODs.
 pub const MODEL_KEYS: [&str; 8] =
     ["filename", "mediumLod", "lowLod", "lowestLod", "lod4File", "lod5File", "lod6File", "lod7File"];
+
+/// What a bone suggestion list says when the model has none (AP-PROP-62).
+pub const NO_BONES: &str = "No bones to offer";
+/// What a surface suggestion list says when the model file has none (AP-PROP-62).
+pub const NO_SURFACES: &str = "No materials in the model file";
+
+/// The source file of `material`'s colour map: its `colorMap` image's `baseImage`, each from the asset or the nearest
+/// parent that sets it. A `$` value is a game-supplied image with no source (C# `MaterialThumbnail.ColorMapRaw`).
+pub fn colour_map_raw(store: &ap_model::store::AssetStore, material: &str) -> Option<String> {
+    let field = |id, key: &str| {
+        let value = store.value(id, key).or_else(|| store.inherited_value(id, key)).unwrap_or_default();
+        let value = value.trim().to_owned();
+        (!value.is_empty()).then_some(value)
+    };
+    let image = field(store.find_typed("material", material)?, "colorMap")?;
+    if image.starts_with('$') {
+        return None;
+    }
+    field(store.find_typed("image", &image)?, "baseImage")
+}
 
 /// The slots of a model: one per surface in name order, each with its line if one overrides it (the first line wins),
 /// then the lines for surfaces the model lacks, as the value holds them (AP-LINE-12).
@@ -74,16 +96,7 @@ impl AssetEditor {
     /// known the row becomes a list of slots. Without a readable model it stays a list of lines.
     pub(super) fn load_surfaces(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.document.read(cx).root.clone() else { return };
-        let effective = self.document.read(cx).store.effective_values(self.id);
-        let mut model_files: Vec<String> = Vec::new();
-        for key in MODEL_KEYS {
-            if let Some(v) = effective.iter().find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, key)).map(|(_, v)| v.trim())
-                && !v.is_empty()
-                && !model_files.iter().any(|f| f.eq_ignore_ascii_case(v))
-            {
-                model_files.push(v.to_owned());
-            }
-        }
+        let model_files = self.model_files(cx);
         if self.surfaces_for.get(&i) == Some(&model_files) {
             return;
         }
@@ -180,21 +193,133 @@ impl AssetEditor {
                 });
                 (Some(source), true, String::new())
             }
-            FieldKind::Bone => {
-                let path = self.model_file_for(def, &root, cx);
-                let made_from = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-                let source: SuggestSource = Rc::new(move |_, cx| {
-                    let path = path.clone();
-                    let work = cx.guarded_spawn(move || {
-                        let items = path.and_then(|p| files::bones_of(&p)).unwrap_or_default();
-                        Suggested { items: items.into_iter().map(Into::into).collect(), empty: "No bones to offer".into() }
-                    });
-                    cx.spawn(async move |_| work.await.unwrap_or_default())
-                });
-                (Some(source), true, made_from)
-            }
+            FieldKind::Bone => self.bones_source(def, cx),
             _ => (None, false, String::new()),
         }
+    }
+
+    /// The xmodel's model files its deffile names (its LODs too), distinct, in key order.
+    pub(super) fn model_files(&self, cx: &App) -> Vec<String> {
+        let effective = self.document.read(cx).store.effective_values(self.id);
+        let mut model_files: Vec<String> = Vec::new();
+        for key in MODEL_KEYS {
+            if let Some(v) = effective.iter().find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, key)).map(|(_, v)| v.trim())
+                && !v.is_empty()
+                && !model_files.iter().any(|f| f.eq_ignore_ascii_case(v))
+            {
+                model_files.push(v.to_owned());
+            }
+        }
+        model_files
+    }
+
+    /// The bones of the model a bone field (or a tag list) reads, and the file they were made from (AP-PROP-62).
+    pub(super) fn bones_source(&self, def: &PropertyDef, cx: &App) -> (Option<SuggestSource>, bool, String) {
+        let Some(root) = self.document.read(cx).root.clone() else { return (None, false, String::new()) };
+        let path = self.model_file_for(def, &root, cx);
+        let made_from = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+        let source: SuggestSource = Rc::new(move |_, cx| {
+            let path = path.clone();
+            let work = cx.guarded_spawn(move || {
+                let items = path.and_then(|p| files::bones_of(&p)).unwrap_or_default();
+                Suggested { items: items.into_iter().map(Into::into).collect(), empty: NO_BONES.into() }
+            });
+            cx.spawn(async move |_| work.await.unwrap_or_default())
+        });
+        (Some(source), true, made_from)
+    }
+
+    /// The surface materials of the xmodel's `filename` model, offered to a skinOverride pair's surface box
+    /// (AP-PROP-19, -59), and the file they were made from.
+    pub(super) fn surfaces_source(&self, cx: &App) -> (Option<SuggestSource>, bool, String) {
+        let Some(root) = self.document.read(cx).root.clone() else { return (None, false, String::new()) };
+        let effective = self.document.read(cx).store.effective_values(self.id);
+        let file = effective
+            .iter()
+            .find(|(k, _)| ap_gdt::edits::eq_ignore_case(k, "filename"))
+            .map(|(_, v)| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        let path = file.and_then(|f| files::model_file(&f, &root));
+        let made_from = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+        let source: SuggestSource = Rc::new(move |_, cx| {
+            let path = path.clone();
+            let work = cx.guarded_spawn(move || {
+                let items = path.and_then(|p| files::surfaces_of(&p)).unwrap_or_default();
+                Suggested { items: items.into_iter().map(Into::into).collect(), empty: NO_SURFACES.into() }
+            });
+            cx.spawn(async move |_| work.await.unwrap_or_default())
+        });
+        (Some(source), true, made_from)
+    }
+
+    /// The suggest column of a line list: tags offer the model's bones, a skinOverride pair's surface its surfaces.
+    fn column_source(&self, def: &PropertyDef, shape: LineShape, cx: &App) -> Option<(Option<SuggestSource>, bool, String)> {
+        match shape {
+            LineShape::Bone => Some(self.bones_source(def, cx)),
+            LineShape::SkinOverride => Some(self.surfaces_source(cx)),
+            _ => None,
+        }
+    }
+
+    /// A line list's editors per column (AP-LINE-03): material references, suggest columns for tags and surfaces.
+    pub(super) fn line_editors(&mut self, i: usize, def: &PropertyDef, shape: LineShape, cx: &App) -> Vec<ItemEditor> {
+        let suggest = self.column_source(def, shape, cx).map(|(source, available, made_from)| {
+            self.suggest_for.insert(i, made_from);
+            ItemEditor::Suggest { source, available }
+        });
+        let (bones, surfaces) = if shape == LineShape::Bone { (suggest, None) } else { (None, suggest) };
+        super::widgets::item_editors(shape, &self.document, bones, surfaces)
+    }
+
+    /// The suggest column's source again, when what it was made from moved (a different model).
+    pub(super) fn line_column_source(
+        &mut self,
+        i: usize,
+        def: &PropertyDef,
+        shape: LineShape,
+        cx: &App,
+    ) -> Option<(Option<SuggestSource>, bool)> {
+        let (source, available, made_from) = self.column_source(def, shape, cx)?;
+        let moved = self.suggest_for.insert(i, made_from.clone()) != Some(made_from);
+        moved.then_some((source, available))
+    }
+
+    /// Starts the colour-map swatch of every slot that has none loaded for what draws there (AP-LINE-13). A newer
+    /// answer for a name supersedes an older one; a material without a colour map has no swatch.
+    pub(super) fn load_thumbs(&mut self, i: usize, slots: &[Slot], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.document.read(cx).root.clone() else { return };
+        for slot in slots.iter().filter(|s| !s.hidden()) {
+            let name = slot.drawn().to_string();
+            let key = name.to_lowercase();
+            let Some(raw) = colour_map_raw(&self.document.read(cx).store, &name) else {
+                self.thumbs.remove(&key);
+                continue;
+            };
+            if self.thumbs.get(&key).is_some_and(|(held, _)| *held == raw) || !self.thumbs_loading.insert((key.clone(), raw.clone())) {
+                continue;
+            }
+            let (root, wanted) = (root.clone(), raw.clone());
+            let work = cx.guarded_spawn(move || {
+                let path = image_load::resolve_image(&root, &wanted)?;
+                image_load::load(&path, ChannelMode::Rgba, image_load::THUMBNAIL_SIZE)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let loaded = work.await.flatten();
+                this.update_in(cx, |e, window, cx| {
+                    e.thumbs_loading.remove(&(key.clone(), raw.clone()));
+                    let image = loaded.and_then(|l| titanium::preview_parts::bgra_image(l.width, l.height, l.bgra));
+                    e.thumbs.insert(key, (raw, image));
+                    e.sync_widget(i, window, cx);
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    /// The swatches loaded so far, by lower-case material name.
+    pub(super) fn thumbs_shown(&self) -> std::collections::HashMap<String, Arc<titanium::preview_parts::RenderImage>> {
+        self.thumbs.iter().filter_map(|(k, (_, image))| image.clone().map(|image| (k.clone(), image))).collect()
     }
 
     /// The model file a bone field reads: its first model key with a value names an xmodel asset (its `filename`) or a
@@ -259,5 +384,31 @@ mod tests {
         assert_eq!(apply(&items, "MTL_A", Some("nodraw")), ["MTL_A nodraw", "mtl_b y"]);
         assert_eq!(apply(&items, "mtl_a", None), ["mtl_b y"]);
         assert_eq!(apply(&items, "mtl_q", None), ["mtl_a x", "mtl_b y"]);
+    }
+
+    #[test]
+    fn ap_line_13_a_swatch_is_the_colour_map_of_the_material_read_through_its_parents() {
+        use crate::test_assets::{derived, root, store};
+        let blocks = [
+            root("mtl_a", "material", &[("colorMap", "i_a_c")]),
+            derived("mtl_b", "mtl_a", &[]),
+            root("i_a_c", "image", &[("baseImage", "texture_assets/a.tif")]),
+            root("mtl_game", "material", &[("colorMap", "$white")]),
+            root("mtl_none", "material", &[]),
+            root("mtl_lost", "material", &[("colorMap", "i_lost")]),
+        ];
+        let store = store(&blocks, &[]);
+        assert_eq!(colour_map_raw(&store, "mtl_a").as_deref(), Some("texture_assets/a.tif"));
+        assert_eq!(colour_map_raw(&store, "MTL_B").as_deref(), Some("texture_assets/a.tif"), "a parent's colour map counts");
+        assert_eq!(colour_map_raw(&store, "mtl_game"), None, "a game-supplied image has no source file");
+        assert_eq!(colour_map_raw(&store, "mtl_none"), None);
+        assert_eq!(colour_map_raw(&store, "mtl_lost"), None, "an image that is not loaded has none");
+        assert_eq!(colour_map_raw(&store, "nodraw"), None);
+    }
+
+    #[test]
+    fn ap_prop_62_the_empty_texts_of_the_suggest_lists() {
+        assert_eq!(NO_BONES, "No bones to offer");
+        assert_eq!(NO_SURFACES, "No materials in the model file");
     }
 }

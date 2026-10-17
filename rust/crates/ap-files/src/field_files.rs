@@ -274,27 +274,49 @@ fn cached(
 /// The bone (tag) names of an xmodel_bin, distinct and ordinal-sorted; none when it can't be read. Cached per file
 /// until it changes. Blocking: call off the UI thread.
 pub fn bones_of(path: &Path) -> Option<Vec<String>> {
-    cached(&SKELETONS, path, |p| {
-        let mut bones = ap_render_data::conversion::xmodel::bone_names(p).ok()?;
-        bones.retain(|b| !b.is_empty());
-        bones.sort();
-        bones.dedup();
-        Some(bones)
-    })
+    cached(&SKELETONS, path, |p| Some(tidy_bones(ap_render_data::conversion::xmodel::bone_names(p).ok()?)))
+}
+
+/// Bones as a suggestion list offers them: no empty names, ordinal-sorted, each once (AP-PROP-62).
+pub fn tidy_bones(mut bones: Vec<String>) -> Vec<String> {
+    bones.retain(|b| !b.is_empty());
+    bones.sort();
+    bones.dedup();
+    bones
+}
+
+/// Surface materials as a suggestion list offers them: no empty names, sorted ignoring case, each once (AP-PROP-62).
+pub fn tidy_surfaces(mut names: Vec<String>) -> Vec<String> {
+    names.retain(|n| !n.is_empty());
+    names.sort_by(|a, b| ap_gdf::ci::cmp_ignore_case(a, b));
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
 }
 
 /// The material names the surfaces of an xmodel_bin use, sorted; none when it can't be read. Cached per file until it
 /// changes. Blocking: call off the UI thread.
 pub fn surfaces_of(path: &Path) -> Option<Vec<String>> {
     cached(&SURFACES, path, |p| {
-        let names = ap_render_data::conversion::xmodel::model_materials(p).ok()?;
-        Some(names.into_iter().filter(|n| !n.is_empty()).collect())
+        Some(tidy_surfaces(ap_render_data::conversion::xmodel::model_materials(p).ok()?))
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_prop_62_bones_are_distinct_and_ordinal_sorted() {
+        let bones = ["tag_flash", "j_gun", "", "J_Gun", "tag_clip", "j_gun"].map(String::from).to_vec();
+        // Ordinal: capitals sort before lower case.
+        assert_eq!(tidy_bones(bones), ["J_Gun", "j_gun", "tag_clip", "tag_flash"]);
+    }
+
+    #[test]
+    fn ap_prop_62_surfaces_are_distinct_and_sorted_ignoring_case() {
+        let names = ["mtl_b", "MTL_a", "", "mtl_A", "mtl_b"].map(String::from).to_vec();
+        assert_eq!(tidy_surfaces(names), ["MTL_a", "mtl_b"]);
+    }
 
     /// The probe cache and the listings are process-wide: the tests that use them take turns.
     static TURNS: Mutex<()> = Mutex::new(());

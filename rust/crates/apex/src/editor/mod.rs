@@ -146,6 +146,10 @@ pub struct AssetEditor {
     /// The surfaces of each skinOverride row's model, once read (slots.rs).
     surfaces: HashMap<usize, Vec<String>>,
     surfaces_for: HashMap<usize, Vec<String>>,
+    /// The colour-map swatches of material slots by lower-case material name, with the source file each was made
+    /// from, and the loads in flight (slots.rs).
+    thumbs: HashMap<String, (String, Option<Arc<titanium::preview_parts::RenderImage>>)>,
+    thumbs_loading: HashSet<(String, String)>,
     // ── Enablers (enablers.rs): what enables each disabled row, once asked ──
     enablers: HashMap<usize, String>,
     enabling: HashSet<usize>,
@@ -241,6 +245,8 @@ impl AssetEditor {
             suggest_for: HashMap::new(),
             surfaces: HashMap::new(),
             surfaces_for: HashMap::new(),
+            thumbs: HashMap::new(),
+            thumbs_loading: HashSet::new(),
             enablers: HashMap::new(),
             enabling: HashSet::new(),
             epoch: Arc::new(AtomicU64::new(0)),
