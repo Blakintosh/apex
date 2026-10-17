@@ -290,9 +290,8 @@ impl AssetEditor {
                 &links.family,
                 cx,
             ));
-        vstack()
-            .fill()
-            .child(Card::new().grow().child(vstack().grow().scroll("inspector").child(body)))
+        key_scope("Inspector", &self.inspector_focus)
+            .child(vstack().fill().child(Card::new().flat().grow().child(vstack().grow().scroll("inspector").child(body))))
             .into_any_element()
     }
 }

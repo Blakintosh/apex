@@ -17,12 +17,6 @@ click role:rowheader "image"
 key right
 click role:rowheader "material"
 key right
-click role:rowheader "ww2_building_hud"
-key right
-click role:rowheader "ww2_gib_model_files"
-key right
-click role:rowheader "zm_karelia_objectives"
-key right
 expect #explorer/scrollbar | not value = fits
 scroll 300 role:tree "Explorer"
 expect #explorer/scrollbar | not value ^= 0 of

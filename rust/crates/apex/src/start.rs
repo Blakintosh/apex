@@ -45,7 +45,7 @@ pub fn session_lines(changes: usize, assets: usize, kept: bool) -> (String, &'st
 /// What the editor area shows with no asset open.
 pub fn view(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
     match &bench.install {
-        Install::Loading => Card::new()
+        Install::Loading => Card::new().flat()
             .grow()
             .child(EmptyState::new("start", "Loading the install").message("Indexing every GDT the BO3 tools list."))
             .into_any_element(),
@@ -57,7 +57,7 @@ pub fn view(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
 fn recent_page(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
     let me = cx.entity();
     let Some(document) = bench.document.clone() else {
-        return Card::new().grow().into_any_element();
+        return Card::new().flat().grow().into_any_element();
     };
     let d = document.read(cx);
     let store: &AssetStore = &d.store;
@@ -86,7 +86,7 @@ fn recent_page(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
     let hint = hstack().gap(Space::S3).children(hints().into_iter().map(|(keys, name)| {
         hstack().gap(Space::S1).align(Align::Center).child(Kbd::new(keys)).child(text(Text::Caption, name).fg(Fg::Muted))
     }));
-    Card::new()
+    Card::new().flat()
         .grow()
         .child(
             vstack()
@@ -151,7 +151,7 @@ fn not_found(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
         find = find.busy(true);
     }
     let error = c.locate_error.clone();
-    Card::new()
+    Card::new().flat()
         .grow()
         .child(
             vstack()

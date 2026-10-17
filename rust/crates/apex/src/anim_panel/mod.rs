@@ -44,8 +44,17 @@ fn settings_update(cx: &mut App, f: impl FnOnce(&mut ap_files::settings::UiSetti
 }
 
 impl AssetEditor {
+    pub(crate) fn is_anim_tab(&self) -> bool {
+        self.is_anim()
+    }
+
     fn is_anim(&self) -> bool {
         self.stock.is_none() && self.header.kind.eq_ignore_ascii_case("xanim")
+    }
+
+    /// The properties panel's focus handle, once the xanim layout has been drawn (F6 lands there, AP-WIN-17).
+    pub(super) fn anim_panel_focus(&self) -> Option<titanium::actions::FocusHandle> {
+        self.anim.as_ref().map(|ui| ui.panel_focus.clone())
     }
 
     /// The store moved: the dock follows (once this update is done, so it can read the editor).
@@ -82,7 +91,13 @@ impl AssetEditor {
     }
 
     /// The xanim layout (AP-ANIM-01, -11, -12), or `None` for any other asset.
-    pub(super) fn anim_layout(&mut self, header: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn anim_layout(
+        &mut self,
+        header: AnyElement,
+        panel_at: Option<(f32, Option<AnyElement>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.is_anim() {
             return None;
         }
@@ -141,22 +156,31 @@ impl AssetEditor {
                     .on_double_click(move |_, cx| double.update(cx, |e, cx| e.toggle_dock_folded(cx)));
                 let dock_height = if folded && ui.dragging.is_none() { DOCK_FOLDED } else { height };
                 // The preview keeps at least 140 px: a tall dock gives way (AP-ANIM-11).
-                KeepRoom::new(Card::new().holed().grow().child(preview), Card::new().grow().child(dock), dock_height)
+                KeepRoom::new(Card::new().flat().holed().grow().child(preview), Card::new().flat().grow().child(dock), dock_height)
                     .middle(splitter)
                     .top_min(PREVIEW_MIN)
                     .bottom_min(DOCK_FOLDED)
                     .into_any_element()
             }
-            None if folded => vstack().grow().child(Card::new().height(DOCK_FOLDED).child(dock)).into_any_element(),
-            None => vstack().grow().child(Card::new().grow().child(dock)).into_any_element(),
+            None if folded => vstack().grow().child(Card::new().flat().height(DOCK_FOLDED).child(dock)).into_any_element(),
+            None => vstack().grow().child(Card::new().flat().grow().child(dock)).into_any_element(),
         };
-        let panel = self.panel(window, cx);
+        // The properties panel is the right column (AP-SHELL-26): hidden in the Preview layout, which gives the editor
+        // the room, and otherwise as wide as the column is fitted, behind its hairline splitter.
+        let panel = panel_at.map(|(width, split)| {
+            let panel = self.panel(window, cx);
+            (width, split, panel)
+        });
+        let (split, panel) = match panel {
+            Some((width, split, panel)) => (split, Some(titanium::prelude::SizedPane::new(width).child(Card::new().flat().grow().child(panel)))),
+            None => (None, None),
+        };
         Some(
             hstack()
                 .fill()
-                .gap(Space::S2)
-                .child(vstack().grow().gap(Space::S2).child(Card::new().child(header)).child(centre))
-                .child(vstack().width(Width::Sidebar).child(Card::new().grow().child(panel)))
+                .child(vstack().grow().child(Card::new().flat().child(header)).child(centre))
+                .children(split)
+                .children(panel)
                 .into_any_element(),
         )
     }

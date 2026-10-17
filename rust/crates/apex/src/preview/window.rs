@@ -19,12 +19,42 @@ pub fn open(hub: Entity<Hub>, title: String, cx: &mut App) -> Option<AnyWindowHa
     let saved = crate::persist::settings::snapshot(cx).preview_window.clone();
     let placement = saved.map(|p| WindowPlacement { width: p.width, height: p.height, x: f64::from(p.x), y: f64::from(p.y), maximized: p.maximized });
     let options = titanium::holes::hole_tool_window_options(placement, (980., 660.), (360., 260.), (60., 12.), cx);
+    let main = hub.read(cx).main_window(cx);
     let (handle, _) = titanium::holes::open_hole_window(options, cx, move |window, cx| {
         window.set_window_title(&title);
         cx.new(|cx| Popout::new(hub, window, cx))
     })
     .ok()?;
+    // Owned by the main window, as `Show(this)` has it: above it, minimizing and closing with it (AP-SHELL-31).
+    if let Some(main) = main {
+        let owner = main.update(cx, |_, window, _| viewport::window_hwnd(window)).unwrap_or(0);
+        let owned = handle.update(cx, |_, window, _| viewport::window_hwnd(window)).unwrap_or(0);
+        if owner != 0 && owned != 0 {
+            winx::app_window::set_owner(owned, owner);
+        }
+    }
     Some(handle)
+}
+
+/// The main window's shortcuts, run from the pop-out: the command runs against the main window, and when it opened an
+/// overlay (a dialog, the palette, the table or compare) the main window comes forward to show it (AP-SHELL-31).
+fn run_in_main(bench: &Entity<crate::workbench::Workbench>, main: Option<AnyWindowHandle>, command: crate::commands::Command, popout: &mut Window, cx: &mut App) {
+    let Some(main) = main else {
+        bench.update(cx, |b, cx| b.run(command, popout, cx));
+        return;
+    };
+    let bench = bench.clone();
+    let opened = main
+        .update(cx, move |_, window, cx| {
+            bench.update(cx, |b, cx| b.run(command, window, cx));
+            let open = titanium::overlay::is_dialog_open(window, cx) || bench.read(cx).overlay_open();
+            if open {
+                window.activate_window();
+            }
+            open
+        })
+        .unwrap_or(false);
+    let _ = opened;
 }
 
 impl Popout {
@@ -51,12 +81,15 @@ impl Render for Popout {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.hub.read(cx).window_title(cx);
         let bench = self.hub.read(cx).bench.clone();
+        let main = self.hub.read(cx).main_window(cx);
         let dock = self.hub.read(cx).dock.clone();
         let _ = window;
         // The main window's shortcuts, run against the main window's workbench.
         commands::route(key_scope("Workbench", &self.focus), move |c, window, cx| {
-            if !super::run(c, window, cx) {
-                bench.update(cx, |b, cx| b.run(c, window, cx)).ok();
+            if !super::run(c, window, cx)
+                && let Some(bench) = bench.upgrade()
+            {
+                run_in_main(&bench, main, c, window, cx);
             }
         })
         .child(

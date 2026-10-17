@@ -7,8 +7,12 @@ use titanium::preview_parts::CornerGrip;
 use titanium::prelude::*;
 
 use super::subjects::Kind;
+use crate::chrome::layout::{self, Right};
 use super::{Hub, text};
 use crate::commands::Command;
+
+/// What the corner grip says (AP-SHELL-28).
+pub const GRIP_TIP: &str = "Drag to resize the preview's width and height together; double-click for 16:9";
 
 /// The rows an anim's transport takes under its render.
 const ANIM_TRANSPORT: f32 = 120.0;
@@ -120,18 +124,22 @@ impl Render for DockView {
                 vstack().pad(Space::S4).align(Align::Center).child(text(Text::Caption, empty).fg(Fg::Subtle)).into_any_element()
             }
         };
-        // A weapon's recoil preview takes the column (AP-PREV-03).
+        // A weapon's recoil preview takes the column (AP-PREV-03), as does a preview with the Inspector tucked away.
         let recoil = h.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon);
-        let fill = h.floating || h.maximized || recoil;
-        let mut card = Card::new().holed().child(header).child(body);
+        let alone = matches!(h.frame.right.get(), Some(Right::PreviewOnly));
+        let fill = h.floating || h.maximized || recoil || alone;
+        // A pane of the card around the right column; in its own window it is the card.
+        let card = if h.floating { Card::new().holed() } else { Card::new().flat().holed() };
+        let mut card = card.child(header).child(body);
         if fill {
             return card.grow().into_any_element();
         }
+        // Nothing to render: the row folds to its 36 px header (AP-SHELL-26).
         if h.current.is_none() {
-            return card.into_any_element();
+            return card.height(layout::PREVIEW_FOLDED).into_any_element();
         }
         // The corner grip sizes the column's width and the preview's height together; a double-click goes back to
-        // 16:9 (AP-PREV-57).
+        // 16:9 (AP-PREV-57, AP-SHELL-28).
         let (width, height) = (h.right_width(cx), h.preview_height(cx));
         // An anim's transport (the slider, the notetrack strip and the readout) goes under the render, not into it.
         // A material's summary and slots likewise (one row of cards; more scroll).
@@ -143,10 +151,9 @@ impl Render for DockView {
         card = card.height(height + transport);
         let (resize, release, reset) = (self.hub.clone(), self.hub.clone(), self.hub.clone());
         CornerGrip::new("preview-corner", width, height, card)
-            .on_resize(move |w, ht, window, cx| {
-                let max_w = (f32::from(window.bounds().size.width) - 420.0 - 260.0).max(280.0);
-                let max_h = (f32::from(window.bounds().size.height) - 260.0).max(120.0);
-                resize.update(cx, |h, cx| h.drag_grip(w.clamp(280.0, max_w.min(900.0)), ht.clamp(120.0, max_h), cx)).ok();
+            .tooltip(GRIP_TIP)
+            .on_resize(move |w, ht, _, cx| {
+                resize.update(cx, |h, cx| h.drag_grip(w, ht, cx)).ok();
             })
             .on_release(move |_, cx| {
                 release.update(cx, |h, cx| h.end_grip(cx)).ok();

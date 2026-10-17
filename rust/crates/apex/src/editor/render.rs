@@ -3,11 +3,13 @@
 
 use ap_gdf::{PropertyDef, PropertyKind};
 use titanium::actions::{Focusable as _, InputEscape, InputMoveDown, InputMoveUp, InputRedo, InputUndo};
+use titanium::notes::RowSplitter;
 use titanium::prelude::*;
 
 use super::form::{self, Counts, Line, View};
 use super::widgets::Widget;
 use super::{AssetEditor, EditorEvent};
+use crate::chrome::layout::{self, Right};
 use crate::commands::{self, Command};
 
 /// The filter box's widest and narrowest, and the gap beside the tabs.
@@ -755,11 +757,38 @@ impl AssetEditor {
     }
 }
 
+/// The 8 px hairline between the editor and the right column: draggable in the Edit layout (saved by this splitter
+/// alone), a plain line in the Preview layout where the editor is capped (AP-SHELL-27).
+pub(crate) fn right_splitter(fit: layout::Fit, preview_layout: bool, cx: &App) -> AnyElement {
+    if preview_layout {
+        return titanium::workspace::static_handle(cx).into_any_element();
+    }
+    let body = fit.editor + layout::HANDLE + fit.right;
+    let (min, max) = layout::right_limits(body);
+    Splitter::new("right-split", Edge::Trailing, fit.right, min, max)
+        .hairline()
+        .label("Resize the right column")
+        .on_resize(|w, _, cx| crate::preview::drag_right(w, cx))
+        .into_any_element()
+}
+
 impl Render for AssetEditor {
+    #[allow(clippy::too_many_lines, reason = "the editor's frame: layout, the key scope and the panes in one place")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // ── Layout (chrome/layout.rs): what the right column holds, how wide everything is, and the splitters ──
+        let contents = self.right_contents(cx);
+        let maximized = crate::preview::maximized(cx);
+        let preview_layout = maximized && !self.is_anim_tab();
+        let size = window.bounds().size;
+        let fit = crate::chrome::fit_now(f32::from(size.width), contents != Right::Hidden, self.is_anim_tab(), cx);
+        crate::preview::note_layout(contents, fit.right, (f32::from(size.width), f32::from(size.height)), cx);
+        let measure = crate::preview::measure_cells(cx);
+        let mut split = (contents != Right::Hidden).then(|| right_splitter(fit, preview_layout, cx));
+        // ── end Layout ──
         // ── The xanim editor (anim_panel/): the preview over the notetracks dock, the panel on the right ──
         let anim_header = self.header_element(cx);
-        let anim = self.anim_layout(anim_header, window, cx);
+        let panel_at = (contents == Right::Properties).then(|| (fit.right, split.take()));
+        let anim = self.anim_layout(anim_header, panel_at, window, cx);
         let header = self.header_element(cx);
         let toolbar = self.toolbar(cx);
         let rail = self.rail(cx);
@@ -781,29 +810,48 @@ impl Render for AssetEditor {
         }
         // ── Preview (preview/): docked above the Inspector, or compact beside an xanim's form; the Preview layout
         // tucks the Inspector away and gives the preview the room. ──
-        let maximized = crate::preview::maximized(cx);
         let docked = crate::preview::docked(self.id, cx);
         let compact = crate::preview::compact(self.id, cx);
         // An xanim's editor holds its preview; its form takes the right column instead of the Inspector (AP-PREV-58).
         // A docked recoil preview takes the column; the Inspector gives way (AP-PREV-03). The column's width is the
-        // preview's corner grip's (AP-PREV-57).
-        let right_width = crate::preview::right_width(cx);
-        let inspector = (self.inspector && !maximized && compact.is_none() && !crate::preview::docked_recoil(self.id, cx))
-            .then(|| titanium::preview_parts::cached_view_px(&self.inspector_view, right_width));
-        let right = match (docked, inspector) {
-            (None, None) => None,
-            (Some(dock), _) if maximized => Some(vstack().grow().child(dock).into_any_element()),
-            (dock, inspector) => Some(
-                SizedPane::new(right_width)
-                    .child(vstack().fill().gap(Space::S2).children(dock).children(inspector.map(|i| hstack().grow().child(i))))
-                    .into_any_element(),
-            ),
+        // preview's corner grip's and the splitter's (AP-PREV-57, AP-SHELL-27).
+        let inspector = matches!(contents, Right::Both { .. } | Right::InspectorOnly)
+            .then(|| titanium::preview_parts::cached_view_px(&self.inspector_view, fit.right));
+        let column = match contents {
+            Right::Hidden | Right::Properties => None,
+            Right::PreviewOnly => docked,
+            Right::InspectorOnly => inspector.map(|i| hstack().grow().child(i).into_any_element()),
+            Right::Both { .. } => {
+                let height = crate::preview::preview_height(cx);
+                let divider = RowSplitter::new("preview-split", height)
+                    .sizes_above()
+                    .hairline()
+                    .label("Resize the preview and the Inspector")
+                    .on_resize(|h, _, cx| crate::preview::drag_height(h, cx));
+                Some(
+                    vstack()
+                        .fill()
+                        .children(docked)
+                        .child(divider)
+                        .children(inspector.map(|i| hstack().grow().child(i)))
+                        .into_any_element(),
+                )
+            }
         };
+        let right = column.map(|column| {
+            // The Preview layout gives the column what the capped editor leaves; otherwise it is the width fitted.
+            let mut pane = titanium::workspace::Column::new((!preview_layout).then_some(fit.right), column);
+            if let Some((_, cell)) = &measure {
+                pane = pane.measure(cell);
+            }
+            pane
+        });
         let form_card = match compact {
-            Some(_) if !maximized => Card::new().width(Width::Dialog560),
-            _ => Card::new().grow(),
+            Some(_) if !maximized => Card::new().flat().width(Width::Dialog560),
+            _ if preview_layout => Card::new().flat().width_px(fit.editor),
+            _ => Card::new().flat().grow(),
         };
-        let compact = compact.map(|c| Card::new().holed().grow().child(c));
+        let compact = compact.map(|c| Card::new().flat().holed().grow().child(c));
         // ── end Preview ──
         let filter = self.filter.clone();
         let (escape_this, down_this, up_this, keys_this, undo_this, redo_this) =
@@ -858,13 +906,15 @@ impl Render for AssetEditor {
         if let Some(anim) = anim {
             return scope.child(anim);
         }
+        let body = measure.as_ref().map(|(body, _)| titanium::workspace::measure(body));
         scope.child(
             hstack()
                 .fill()
-                .gap(Space::S2)
                 .children(compact)
                 .child(form_card.child(header).child(toolbar).child(hstack().grow().child(rail).child(vstack().grow().child(form))))
-                .children(right),
+                .children(split.filter(|_| right.is_some()))
+                .children(right)
+                .children(body),
         )
     }
 }

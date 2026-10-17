@@ -1,19 +1,14 @@
-//! Pane visibility, sizes and focus order (AP-SHELL-23, AP-SHELL-24, AP-WIN-17, AP-CMD-38). The Explorer's width and
-//! visibility are kept in `ui.json` (`ExplorerWidth`, `ExplorerVisible`); the Inspector's visibility is the
-//! workbench's (`InspectorVisible`).
+//! Pane focus order (AP-WIN-17, AP-CMD-38, AP-EDT-46). The widths and heights are `layout.rs`'s.
 
-use ap_files::settings::EXPLORER_WIDTH_RANGE;
-
-/// The editor always keeps this much width (AP-SHELL-24).
-pub const EDITOR_MIN: f32 = 420.0;
-/// The gutters and card margins around the three columns: 6 + 10 + 8.
-pub const CHROME: f32 = 24.0;
-
-/// A pane F6 moves between.
+/// A pane F6 moves between, in 0.4.4's order: Explorer, the tabs and editor, Preview, Inspector, and an xanim's
+/// properties panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
     Explorer,
     Editor,
+    Preview,
+    Inspector,
+    Properties,
 }
 
 /// The pane F6 (`forward`) or Shift+F6 goes to from `current` (none focused yet starts at the first or last), among
@@ -32,23 +27,33 @@ pub fn next_pane(current: Option<Pane>, forward: bool, showing: &[Pane]) -> Opti
     showing.get(to).copied()
 }
 
-/// The Explorer's width as shown: the saved width within its range, shrunk so the editor keeps [`EDITOR_MIN`] beside
-/// the `right` column (0 when there is none) in a window `window` wide (AP-SHELL-24). Re-fitted on every width change.
-pub fn explorer_width(saved: f64, window: f32, right: f32) -> f32 {
-    let (min, max) = (EXPLORER_WIDTH_RANGE.0 as f32, EXPLORER_WIDTH_RANGE.1 as f32);
-    let wanted = (saved as f32).clamp(min, max);
-    let room = window - EDITOR_MIN - CHROME - right;
-    wanted.min(room.max(min))
-}
-
-/// What a drag may make the width: the saved range, and no more than leaves the editor its minimum.
-pub fn drag_limits(window: f32, right: f32) -> (f32, f32) {
-    let (min, max) = (EXPLORER_WIDTH_RANGE.0 as f32, EXPLORER_WIDTH_RANGE.1 as f32);
-    (min, max.min((window - EDITOR_MIN - CHROME - right).max(min)))
+/// The panes that are showing, in the order F6 walks them (AP-WIN-17): the Explorer when it is open, the editor when
+/// an asset is, then what the right column holds.
+pub fn showing(explorer: bool, editor: bool, right: super::layout::Right) -> Vec<Pane> {
+    use super::layout::Right;
+    let mut panes = Vec::new();
+    if explorer {
+        panes.push(Pane::Explorer);
+    }
+    if editor {
+        panes.push(Pane::Editor);
+    }
+    match right {
+        Right::Hidden => {}
+        Right::Properties => panes.push(Pane::Properties),
+        Right::PreviewOnly => panes.push(Pane::Preview),
+        Right::InspectorOnly => panes.push(Pane::Inspector),
+        Right::Both { .. } => {
+            panes.push(Pane::Preview);
+            panes.push(Pane::Inspector);
+        }
+    }
+    panes
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::layout::Right;
     use super::*;
 
     #[test]
@@ -65,15 +70,19 @@ mod tests {
     }
 
     #[test]
-    fn ap_shell_24_the_editor_keeps_420() {
-        // Plenty of room: the saved width.
-        assert!((explorer_width(248.0, 1600.0, 300.0) - 248.0).abs() < f32::EPSILON);
-        // A wide saved width is shrunk to leave the editor 420 beside the right column.
-        assert!((explorer_width(500.0, 1100.0, 300.0) - 356.0).abs() < f32::EPSILON);
-        // Never below the range's minimum, however small the window.
-        assert!((explorer_width(248.0, 600.0, 300.0) - 220.0).abs() < f32::EPSILON);
-        // Out-of-range saved widths are clamped first.
-        assert!((explorer_width(10.0, 1600.0, 0.0) - 220.0).abs() < f32::EPSILON);
-        assert_eq!(drag_limits(1100.0, 300.0), (220.0, 356.0));
+    fn ap_cmd_38_f6_goes_through_preview_inspector_and_properties() {
+        // An ordinary asset: Explorer, editor, Preview, Inspector, round again.
+        let all = showing(true, true, Right::Both { folded: false });
+        assert_eq!(all, [Pane::Explorer, Pane::Editor, Pane::Preview, Pane::Inspector]);
+        assert_eq!(next_pane(Some(Pane::Editor), true, &all), Some(Pane::Preview));
+        assert_eq!(next_pane(Some(Pane::Preview), true, &all), Some(Pane::Inspector));
+        assert_eq!(next_pane(Some(Pane::Inspector), true, &all), Some(Pane::Explorer));
+        assert_eq!(next_pane(Some(Pane::Explorer), false, &all), Some(Pane::Inspector));
+        // An xanim shows its properties panel instead of both.
+        assert_eq!(showing(true, true, Right::Properties), [Pane::Explorer, Pane::Editor, Pane::Properties]);
+        // The Explorer folded, a recoil preview alone, nothing open.
+        assert_eq!(showing(false, true, Right::PreviewOnly), [Pane::Editor, Pane::Preview]);
+        assert_eq!(showing(true, false, Right::Hidden), [Pane::Explorer]);
+        assert_eq!(showing(true, true, Right::InspectorOnly), [Pane::Explorer, Pane::Editor, Pane::Inspector]);
     }
 }

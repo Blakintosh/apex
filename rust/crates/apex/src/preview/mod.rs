@@ -28,7 +28,7 @@ pub mod subjects;
 mod text;
 mod window;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
@@ -118,6 +118,21 @@ struct Locked {
     name: String,
 }
 
+/// What the editor's layout last worked out and measured, for the dock and its grip (AP-SHELL-26, -28): written as the
+/// editor draws, read by the pointer's handlers.
+#[derive(Default)]
+pub(crate) struct Frame {
+    /// What the right column holds now.
+    pub right: Cell<Option<crate::chrome::layout::Right>>,
+    /// The column's width as drawn (fitted to the window), 0 before the first frame.
+    pub width: Cell<f32>,
+    /// The window's size when the editor last drew.
+    pub window: Cell<(f32, f32)>,
+    /// The card body's and the right column's sizes, as last drawn.
+    pub body: titanium::workspace::Size,
+    pub column: titanium::workspace::Size,
+}
+
 pub struct Hub {
     bench: WeakEntity<Workbench>,
     document: Option<Entity<Document>>,
@@ -142,6 +157,7 @@ pub struct Hub {
     sims: Option<sims::Sims>,
     /// The corner grip's drag: the column's width and the preview's height while the pointer moves (saved on release).
     grip: Option<(f32, f32)>,
+    pub(crate) frame: Frame,
     // ── Layout ──
     pub floating: bool,
     pub maximized: bool,
@@ -205,6 +221,7 @@ impl Hub {
                 dock,
                 sims: None,
                 grip: None,
+                frame: Frame::default(),
                 floating: false,
                 maximized: false,
                 popout: None,
@@ -315,33 +332,97 @@ impl Hub {
 
     // ── The docked size (AP-PREV-57) ──
 
-    /// The right column's width: the grip's drag, else the saved width.
+    /// The right column's width: the grip's drag, else the width as drawn (fitted to the window), else the saved width.
     pub(crate) fn right_width(&self, cx: &App) -> f32 {
-        self.grip.map_or_else(|| crate::persist::settings::snapshot(cx).restored_right_column_width() as f32, |g| g.0)
+        let drawn = self.frame.width.get();
+        self.grip.map_or_else(
+            || if drawn > 0.0 { drawn } else { crate::persist::settings::snapshot(cx).restored_right_column_width() as f32 },
+            |g| g.0,
+        )
     }
 
-    /// The docked preview's height: the grip's drag, else the saved height, else 16:9 of the column.
+    /// The docked preview's height: a drag's, else the saved height, else 16:9 of the column as drawn.
     pub(crate) fn preview_height(&self, cx: &App) -> f32 {
-        self.grip.map_or_else(|| crate::persist::settings::snapshot(cx).restored_preview_height(f64::from(self.right_width(cx))) as f32, |g| g.1)
+        if let Some((_, h)) = self.grip {
+            return h;
+        }
+        crate::persist::settings::snapshot(cx).restored_preview_height(f64::from(self.right_width(cx))) as f32
     }
 
+    /// The card body's width and the right column's height as last drawn; a first frame's guess before that.
+    fn measured(&self) -> (f32, f32) {
+        let body = self.frame.body.get().0;
+        let column = self.frame.column.get().1;
+        let window = self.frame.window.get();
+        (if body > 0.0 { body } else { window.0 - 300.0 }, if column > 0.0 { column } else { window.1 - 140.0 })
+    }
+
+    /// Whether a size dragged now is kept (AP-SET-10).
+    fn may_save(&self, splitter: crate::chrome::layout::Splitter, cx: &App) -> bool {
+        let explorer = crate::persist::settings::snapshot(cx).explorer_visible && !self.maximized;
+        crate::chrome::layout::may_save(splitter, !self.maximized, explorer, self.current.is_some())
+    }
+
+    /// The corner grip moved: the width within `280..min(900, body - 421)` and the height within `120..column - 120`
+    /// (AP-SHELL-28).
     fn drag_grip(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
-        self.grip = Some((width.round(), height.round()));
+        let (body, column) = self.measured();
+        let (wmin, wmax) = crate::chrome::layout::right_limits(body);
+        let (hmin, hmax) = crate::chrome::layout::preview_limits(column);
+        self.grip = Some((width.clamp(wmin, wmax).round(), height.clamp(hmin, hmax).round()));
         self.dock.update(cx, |_, cx| cx.notify());
         self.notify_bench(cx);
     }
 
-    /// The drag ended: both sizes are saved (heights only in the Edit layout while a preview shows, which is when the
-    /// grip is there).
+    /// The drag ended: each size is saved by the rules of its own splitter (the width in the Edit layout, the height
+    /// there with a preview to size, which is when the grip is drawn).
     fn end_grip(&mut self, cx: &mut Context<Self>) {
+        use crate::chrome::layout::Splitter;
         let Some((w, h)) = self.grip.take() else { return };
+        let (save_w, save_h) = (self.may_save(Splitter::Right, cx), self.may_save(Splitter::PreviewHeight, cx));
         if let Some(s) = crate::persist::settings::get(cx) {
             s.update(cx, |s, _| {
                 s.update(|u| {
-                    u.right_column_width = f64::from(w);
-                    u.preview_pane_height = Some(f64::from(h));
+                    if save_w {
+                        u.right_column_width = f64::from(w);
+                    }
+                    if save_h {
+                        u.preview_pane_height = Some(f64::from(h));
+                    }
                 })
             });
+        }
+        self.dock.update(cx, |_, cx| cx.notify());
+        self.notify_bench(cx);
+    }
+
+    /// The right column's splitter moved (AP-SHELL-27): the Edit layout's width, saved by this splitter alone.
+    pub(crate) fn drag_right(&mut self, width: f32, cx: &mut Context<Self>) {
+        use crate::chrome::layout::Splitter;
+        if !self.may_save(Splitter::Right, cx) {
+            return;
+        }
+        let (body, _) = self.measured();
+        let (min, max) = crate::chrome::layout::right_limits(body);
+        let width = f64::from(width.clamp(min, max).round());
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.right_column_width = width));
+        }
+        self.dock.update(cx, |_, cx| cx.notify());
+        self.notify_bench(cx);
+    }
+
+    /// The preview/Inspector splitter moved: the preview's height, saved by this splitter alone.
+    pub(crate) fn drag_height(&mut self, height: f32, cx: &mut Context<Self>) {
+        use crate::chrome::layout::Splitter;
+        if !self.may_save(Splitter::PreviewHeight, cx) {
+            return;
+        }
+        let (_, column) = self.measured();
+        let (min, max) = crate::chrome::layout::preview_limits(column);
+        let height = f64::from(height.clamp(min, max).round());
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_pane_height = Some(height)));
         }
         self.dock.update(cx, |_, cx| cx.notify());
         self.notify_bench(cx);
@@ -673,6 +754,11 @@ impl Hub {
         self.notify_bench(cx);
     }
 
+    /// The main window (the pop-out is owned by it, and its shortcuts run in it).
+    pub(crate) fn main_window(&self, cx: &App) -> Option<AnyWindowHandle> {
+        self.bench.upgrade().map(|b| b.read(cx).chrome.window())
+    }
+
     /// The workbench and its editors lay out again (after the command that may have come from them is done).
     fn notify_bench(&self, cx: &mut Context<Self>) {
         let bench = self.bench.clone();
@@ -780,16 +866,18 @@ pub fn docked(record: RecordId, cx: &App) -> Option<AnyElement> {
     Some(hub.dock.clone().into_any_element())
 }
 
+/// The preview is docked in the right column beside `record` (not in its own window, not in an xanim's editor).
+pub fn is_docked(record: RecordId, cx: &App) -> bool {
+    let Some(h) = hub(cx) else { return false };
+    let hub = h.read(cx);
+    !(hub.floating || hub.active != Some(record) || hub.compact_record(cx).is_some())
+}
+
 /// The docked preview is a weapon's recoil preview: it takes the right column, the Inspector gives way.
 pub fn docked_recoil(record: RecordId, cx: &App) -> bool {
     let Some(h) = hub(cx) else { return false };
     let hub = h.read(cx);
     !hub.floating && hub.active == Some(record) && hub.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon)
-}
-
-/// The right column's width beside an asset's editor (the corner grip's, AP-PREV-57).
-pub fn right_width(cx: &App) -> f32 {
-    hub(cx).map_or(Width::Sidebar.px(), |h| h.read(cx).right_width(cx))
 }
 
 /// The compact preview an xanim's editor shows (AP-PREV-58).
@@ -800,4 +888,71 @@ pub fn compact(record: RecordId, cx: &App) -> Option<AnyElement> {
         return None;
     }
     hub.current.clone().map(IntoElement::into_any_element)
+}
+
+// ── The editor's layout, as the dock and the splitters need it (AP-SHELL-25 to -28) ─────────────────────────────
+
+/// The editor drew: what the right column holds, how wide it was drawn, and the window's size.
+pub fn note_layout(right: crate::chrome::layout::Right, width: f32, window: (f32, f32), cx: &App) {
+    if let Some(h) = hub(cx) {
+        let frame = &h.read(cx).frame;
+        frame.right.set(Some(right));
+        frame.width.set(width);
+        frame.window.set(window);
+    }
+}
+
+/// The cells the editor measures the card body and the right column into.
+pub fn measure_cells(cx: &App) -> Option<(titanium::workspace::Size, titanium::workspace::Size)> {
+    let h = hub(cx)?;
+    let frame = &h.read(cx).frame;
+    Some((frame.body.clone(), frame.column.clone()))
+}
+
+/// The docked preview's height now (a drag's, the saved one, else 16:9 of the column).
+pub fn preview_height(cx: &App) -> f32 {
+    hub(cx).map_or(236.0, |h| h.read(cx).preview_height(cx))
+}
+
+/// Something is showing in the dock (so there is a preview to size).
+pub fn has_preview(cx: &App) -> bool {
+    hub(cx).is_some_and(|h| h.read(cx).current.is_some())
+}
+
+/// The right column's splitter moved to `width`.
+pub fn drag_right(width: f32, cx: &mut App) {
+    if let Some(h) = hub(cx) {
+        h.update(cx, |h, cx| h.drag_right(width, cx));
+    }
+}
+
+/// The preview/Inspector splitter moved to `height`.
+pub fn drag_height(height: f32, cx: &mut App) {
+    if let Some(h) = hub(cx) {
+        h.update(cx, |h, cx| h.drag_height(height, cx));
+    }
+}
+
+/// Back to the Edit layout (Ctrl+Shift+B from the Preview layout, AP-CMD-36).
+pub fn leave_maximized(cx: &mut App) {
+    if let Some(h) = hub(cx) {
+        h.update(cx, |h, cx| {
+            if h.maximized {
+                h.set_maximized(false, cx);
+            }
+        });
+    }
+}
+
+/// The keyboard is in the preview (F6, AP-WIN-17).
+pub fn preview_has_focus(window: &Window, cx: &App) -> bool {
+    hub(cx).and_then(|h| h.read(cx).current.clone()).is_some_and(|p| p.read(cx).focus_root.contains_focused(window, cx))
+}
+
+/// F6 into the preview; false when there is none to take it.
+pub fn focus_preview(window: &mut Window, cx: &mut App) -> bool {
+    let Some(pane) = hub(cx).and_then(|h| h.read(cx).current.clone()) else { return false };
+    let focus = pane.read(cx).focus_root.clone();
+    focus.focus(window, cx);
+    true
 }

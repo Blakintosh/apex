@@ -6,6 +6,7 @@
 //! small. The start page is `start.rs`; the updater is `updates.rs`.
 
 pub mod crash;
+pub mod layout;
 pub mod panes;
 pub mod regional;
 pub mod sample;
@@ -55,6 +56,32 @@ pub struct Chrome {
     pub(crate) render_failed: Option<String>,
     window: AnyWindowHandle,
     _subs: Vec<Subscription>,
+}
+
+impl Chrome {
+    /// The main window (the pop-out preview is owned by it, AP-SHELL-31).
+    pub(crate) fn window(&self) -> AnyWindowHandle {
+        self.window
+    }
+}
+
+/// The Explorer is showing: switched on, and not tucked away by the Preview layout.
+pub(crate) fn explorer_shown(cx: &App) -> bool {
+    settings::snapshot(cx).explorer_visible && !crate::preview::maximized(cx)
+}
+
+/// The widths for a window `window` wide now (AP-SHELL-24, -25): the saved ones, fitted. Never saved.
+pub(crate) fn fit_now(window: f32, right_shown: bool, anim: bool, cx: &App) -> layout::Fit {
+    let saved = settings::snapshot(cx);
+    layout::fit(&layout::Inputs {
+        window,
+        explorer_shown: explorer_shown(cx),
+        explorer_saved: saved.explorer_width,
+        right_shown,
+        right_saved: saved.right_column_width,
+        // An xanim's preview is in its editor: the Preview layout doesn't reshape it.
+        preview_layout: crate::preview::maximized(cx) && !anim,
+    })
 }
 
 /// The logs folder: `APEX_LOG_DIR`, else beside the machine-local files (AP-BOOT-23).
@@ -278,46 +305,61 @@ impl Workbench {
         input.update(cx, |i, cx| i.focus(window, cx));
     }
 
-    /// The Explorer's width as drawn for a window `window_width` wide.
-    pub(crate) fn explorer_width(&self, window_width: f32) -> f32 {
-        let right = if self.inspector { Width::Sidebar.px() } else { 0.0 };
-        panes::explorer_width(self.chrome.explorer_width, window_width, right)
+    /// What the right column holds beside the open asset (AP-SHELL-26); the no-asset Inspector beside the start page.
+    pub(crate) fn right_contents(&self, cx: &App) -> layout::Right {
+        match self.active_editor() {
+            Some(editor) => editor.read(cx).right_contents(cx),
+            None if self.inspector && self.document.is_some() => layout::Right::InspectorOnly,
+            None => layout::Right::Hidden,
+        }
     }
 
-    /// The Explorer's pane and the handle that sizes it; folded to its 44 px strip while hidden; nothing while the
-    /// preview layout tucks it away.
-    pub(crate) fn chrome_explorer(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if crate::preview::maximized(cx) {
-            return None;
-        }
-        if !self.chrome.explorer_visible {
+    /// The widths now: the saved ones fitted to this window (AP-SHELL-24).
+    pub(crate) fn fit(&self, window: &Window, cx: &App) -> layout::Fit {
+        let anim = self.active_editor().is_some_and(|e| e.read(cx).is_anim_tab());
+        fit_now(f32::from(window.bounds().size.width), self.right_contents(cx) != layout::Right::Hidden, anim, cx)
+    }
+
+    /// The sidebar: the Explorer with its splitter (a 6 px gutter, a line only under the pointer), or its 44 px strip
+    /// while it is off or tucked away by the Preview layout (AP-SHELL-23, -27); then the gutter before the card.
+    pub(crate) fn chrome_explorer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        use titanium::workspace::gap;
+        let gutter = || gap(layout::GUTTER);
+        if !explorer_shown(cx) {
             let show = cx.entity();
+            // Ctrl+B from the strip: the Explorer back, or the Edit layout back (AP-CMD-36).
             let tip = format!("{} ({})", Command::ToggleExplorer.info().name, Command::ToggleExplorer.gesture_text());
-            return Some(
-                CollapsedPane::new("explorer-strip", Command::ToggleExplorer.info().name, tip)
-                    .on_expand(move |window, cx| show.update(cx, |b, cx| b.run(Command::ToggleExplorer, window, cx)))
-                    .into_any_element(),
-            );
-        }
-        let window_width = f32::from(window.bounds().size.width);
-        let right = if self.inspector { Width::Sidebar.px() } else { 0.0 };
-        let width = self.explorer_width(window_width);
-        let (min, max) = panes::drag_limits(window_width, right);
-        let (drag, reset) = (cx.entity(), cx.entity());
-        Some(
-            SizedPane::new(width)
-                .child(self.render_explorer(cx))
-                .handle(
-                    Splitter::new("explorer-split", Edge::Leading, width, min, max)
-                        .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
-                        .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(248.0, cx))),
-                    Edge::Leading,
+            return hstack()
+                .child(
+                    CollapsedPane::new("explorer-strip", Command::ToggleExplorer.info().name, tip)
+                        .on_expand(move |window, cx| show.update(cx, |b, cx| b.run(Command::ToggleExplorer, window, cx))),
                 )
-                .into_any_element(),
-        )
+                .child(gutter())
+                .into_any_element();
+        }
+        let fit = self.fit(window, cx);
+        let window_width = f32::from(window.bounds().size.width);
+        let (min, max) = layout::explorer_limits(window_width, fit.right);
+        let (drag, reset) = (cx.entity(), cx.entity());
+        // The Explorer sits on the window, 8 px in from its edge and 2 px short of the gutter.
+        let pane = hstack().fill().child(gap(8.)).child(vstack().grow().child(self.render_explorer(cx))).child(gap(2.));
+        hstack()
+            .child(SizedPane::new(fit.sidebar).child(pane).handle(
+                Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
+                    .label("Resize the Explorer")
+                    .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
+                    .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(248.0, cx))),
+                Edge::Leading,
+            ))
+            .child(gutter())
+            .into_any_element()
     }
 
     fn set_explorer_width(&mut self, width: f64, cx: &mut Context<Self>) {
+        // Saved by its own splitter, while the Explorer shows (AP-SET-10).
+        if !layout::may_save(layout::Splitter::Explorer, !crate::preview::maximized(cx), explorer_shown(cx), true) {
+            return;
+        }
         self.chrome.explorer_width = width;
         if let Some(s) = settings::get(cx) {
             s.update(cx, |s, _| s.update(|u| u.explorer_width = width));
@@ -325,30 +367,28 @@ impl Workbench {
         cx.notify();
     }
 
-    /// F6 / Shift+F6: the keyboard moves to the next pane that is showing.
+    /// F6 / Shift+F6: the keyboard moves to the next pane that is showing: Explorer, the editor, Preview, Inspector
+    /// (or an xanim's properties) (AP-WIN-17, AP-CMD-38).
     fn cycle_pane(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let editor = self.active_editor();
-        let mut showing = Vec::new();
-        if self.chrome.explorer_visible && !crate::preview::maximized(cx) {
-            showing.push(Pane::Explorer);
-        }
-        if editor.is_some() {
-            showing.push(Pane::Editor);
+        let right = if editor.is_some() { self.right_contents(cx) } else { layout::Right::Hidden };
+        let mut showing = panes::showing(explorer_shown(cx), editor.is_some(), right);
+        // A preview with nothing to render has nothing to hold the keyboard.
+        if !crate::preview::has_preview(cx) {
+            showing.retain(|p| *p != Pane::Preview);
         }
         let current = if self.explorer_has_focus(window, cx) {
             Some(Pane::Explorer)
-        } else if editor.as_ref().is_some_and(|e| e.read(cx).contains_focus(window, cx)) {
-            Some(Pane::Editor)
         } else {
-            None
+            editor.as_ref().and_then(|e| e.read(cx).focused_pane(window, cx))
         };
         let Some(to) = panes::next_pane(current, forward, &showing) else { return };
         self.chrome.pane = Some(to);
         match to {
             Pane::Explorer => self.focus_explorer(window, cx),
-            Pane::Editor => {
+            pane => {
                 if let Some(editor) = editor {
-                    editor.update(cx, |e, cx| e.focus_form(window, cx));
+                    editor.update(cx, |e, cx| e.focus_pane(pane, window, cx));
                 }
             }
         }
@@ -385,19 +425,9 @@ impl Workbench {
         }
     }
 
-    /// The title bar's right end: the update chip while there is an update, then the session chip and Save.
+    /// The title bar's right end: Undo and Redo, greyed when the active tab has no history to step (AP-SHELL-05,
+    /// AP-UNDO-17); hidden without an install.
     pub(crate) fn chrome_title_right(&self, cx: &mut Context<Self>) -> AnyElement {
-        // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
-        let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
-            Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
-                .kind(ButtonKind::Ghost)
-                .icon(Icon::Search)
-                .width(Width::FieldMedium)
-                .hint(Command::QuickOpen.gesture_text())
-                .tooltip(crate::commands::PALETTE_SENTENCE)
-                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
-        });
-        // ↶ ↷ (AP-UNDO-17): the commands always run; the buttons grey when nothing can be stepped.
         let ready = matches!(self.install, Install::Ready { .. });
         let history_button = |id: &'static str, glyph: &'static str, command: Command, undo: bool| {
             ready.then(|| {
@@ -411,15 +441,30 @@ impl Workbench {
         };
         let undo_button = history_button("title-undo", "↶", Command::Undo, true);
         let redo_button = history_button("title-redo", "↷", Command::Redo, false);
-        hstack()
-            .gap(Space::S1)
-            .align(Align::Center)
-            .children(undo_button)
-            .children(redo_button)
-            .children(command_box)
-            .children(updates_view::chip(&self.chrome.updates, cx))
-            .child(crate::persist::Persist::render_title(&self.persist, cx))
-            .into_any_element()
+        hstack().gap(Space::S1).align(Align::Center).children(undo_button).children(redo_button).into_any_element()
+    }
+
+    /// The card's top row, 44 px: the open tabs, the command box, the update control while there is an update, and
+    /// the session chip with Save. Its empty part drags the window (AP-SHELL-13).
+    pub(crate) fn chrome_top_row(&self, tabs: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
+        let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
+            Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
+                .kind(ButtonKind::Ghost)
+                .icon(Icon::Search)
+                .width(Width::FieldMedium)
+                .hint(Command::QuickOpen.gesture_text())
+                .tooltip(crate::commands::PALETTE_SENTENCE)
+                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
+        });
+        let mut row = titanium::workspace::TopRow::new(layout::TOP_ROW).tabs(tabs);
+        if let Some(command_box) = command_box {
+            row = row.trailing(command_box);
+        }
+        if let Some(chip) = updates_view::chip(&self.chrome.updates, cx) {
+            row = row.trailing(chip);
+        }
+        row.trailing(crate::persist::Persist::render_title(&self.persist, cx)).into_any_element()
     }
 
     /// Help ▸ Updates.

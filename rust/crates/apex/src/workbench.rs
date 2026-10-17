@@ -186,6 +186,12 @@ impl Workbench {
         self.focus_return = window.focused(cx);
     }
 
+    /// Table mode, compare or Stock sounds covers the editor area (a shortcut from the pop-out preview brings the main
+    /// window forward to show it, AP-SHELL-31).
+    pub(crate) fn overlay_open(&self) -> bool {
+        self.overlays.sounds.is_some() || self.overlays.compare.is_some() || self.overlays.table.is_some()
+    }
+
     pub(crate) fn forget_closed(&mut self) {
         let open: Vec<RecordId> = self.tabs.open.iter().map(|t| t.id).collect();
         self.editors.retain(|id, _| open.contains(id));
@@ -271,7 +277,13 @@ impl Workbench {
     /// The editor's commands go to the active tab's editor; Ctrl+Shift+B shows or hides the Inspector in every tab.
     fn run_in_editor(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if command == Command::ToggleInspector {
-            self.inspector = !self.inspector;
+            // From the Preview layout the Inspector comes back with the editing layout (AP-SHELL-25, AP-CMD-36).
+            if crate::preview::maximized(cx) {
+                crate::preview::leave_maximized(cx);
+                self.inspector = true;
+            } else {
+                self.inspector = !self.inspector;
+            }
             let shown = self.inspector;
             for editor in self.editors.values() {
                 editor.update(cx, |e, cx| e.set_inspector(shown, cx));
@@ -457,10 +469,13 @@ impl Workbench {
     fn menu_item(&self, command: Command, bench: &Entity<Self>, cx: &App) -> MenuEntry {
         let bench = bench.clone();
         let run = move |c: Command, window: &mut Window, cx: &mut App| bench.update(cx, |b, cx| b.run(c, window, cx));
-        // Back and Forward say where they go, as the C# tooltips do (AP-EDT-07).
-        let mut entry = match self.history_target_name(command, cx) {
-            Some(name) => commands::item_named(command, format!("{} to {name}", command.info().name), run),
-            None => commands::item(command, run),
+        // Back and Forward say where they go, as the C# tooltips do (AP-EDT-07); the preview's two toggles say what
+        // they will do while on: "Restore preview", "Dock preview" (AP-SHELL-07).
+        let on_name = crate::preview::checked(command, cx).filter(|on| *on).and_then(|_| command.info().on_name);
+        let mut entry = match (self.history_target_name(command, cx), on_name) {
+            (Some(name), _) => commands::item_named(command, format!("{} to {name}", command.info().name), run),
+            (None, Some(name)) => commands::item_named(command, name, run),
+            (None, None) => commands::item(command, run),
         };
         if let Some(reason) = crate::dialogs::reason(self, command, cx) {
             entry = entry.disabled(Some(reason));
@@ -580,7 +595,7 @@ impl Workbench {
     // The Explorer's pane is drawn in explorer/view.rs (`render_explorer`).
 
     /// The active tab's editor (editor/), or what to do first.
-    fn render_editor(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_editor(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // ── Table mode and compare cover the editor area (overlays.rs) ──
         if let Some(overlay) = self.overlays.element() {
             return overlay;
@@ -591,11 +606,12 @@ impl Workbench {
         // ── Chrome: the start page, or the no-install card (start.rs); the Inspector column beside it says what to do ──
         let start = crate::start::view(self, cx);
         if self.inspector && self.document.is_some() {
+            let fit = self.fit(window, cx);
             return hstack()
                 .grow()
-                .gap(Space::S2)
                 .child(vstack().grow().child(start))
-                .child(vstack().width(Width::Sidebar).child(no_asset_inspector()))
+                .child(crate::editor::right_splitter(fit, false, cx))
+                .child(SizedPane::new(fit.right).child(no_asset_inspector()))
                 .into_any_element();
         }
         start
@@ -606,7 +622,7 @@ impl Workbench {
 pub(crate) const NO_ASSET: &str = "Open an asset to inspect it.";
 
 fn no_asset_inspector() -> AnyElement {
-    Card::new().grow().child(EmptyState::new("inspector-empty", NO_ASSET)).into_any_element()
+    Card::new().flat().grow().child(EmptyState::new("inspector-empty", NO_ASSET)).into_any_element()
 }
 
 impl Workbench {
@@ -719,26 +735,22 @@ impl Workbench {
         self.sync_window_title(window, cx);
         // The unfiltered tree opens the GDT of the asset that is open (explorer/).
         self.explorer.read(cx).active.set(self.tabs.active_id());
-        let explorer = self.chrome_explorer(window, cx);
+        // ── Chrome: the sidebar (the Explorer or its strip), and the card with its 44 px top row over the editor ──
+        let sidebar = self.chrome_explorer(window, cx);
+        let top_row = self.chrome_top_row(tabs, cx);
         let problems_link = self.problems_link(cx);
+        // Banners float over the foot of the editor, never over the top row (AP-SHELL-12).
+        let card = Card::new().holed().grow().child(top_row).child(
+            titanium::shell::BannerHost::new(vstack().grow().child(self.render_editor(window, cx)))
+                .banners(crate::persist::Persist::render_alerts(&self.persist, cx)),
+        );
         scope.child(
             // A hole window: its backdrop paints the base surface around the 3D preview (preview/).
             vstack()
                 .fill()
-                .child(TitleBar::new().left(self.menus(cx)).right(self.chrome_title_right(cx)))
-                .child(
-                    hstack()
-                        .grow()
-                        .gap(Space::S2)
-                        .pad_x(Space::S2)
-                        // Show Explorer and the Preview layout tuck it away; its splitter sizes it (chrome/).
-                        .children(explorer)
-                        // Banners float over the foot of this column, never over the tabs (AP-SHELL-12).
-                        .child(
-                            titanium::shell::BannerHost::new(vstack().grow().children(tabs).child(self.render_editor(cx)))
-                                .banners(crate::persist::Persist::render_alerts(&self.persist, cx)),
-                        ),
-                )
+                .child(TitleBar::new().caption(40.).left(self.menus(cx)).right(self.chrome_title_right(cx)))
+                // The card sits 8 px in from the window's right, top and bottom (AP-SHELL-04).
+                .child(titanium::workspace::WorkArea::new(sidebar, card))
                 .children(self.chrome_popup(cx))
                 .child({
                     let bar = self.chrome_status_bar(self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()));

@@ -48,6 +48,7 @@ use form::{Counts, Filter, Form, Line, PropState, StateInputs, View};
 use widgets::Widget;
 
 pub use goto::PropertyChoice;
+pub(crate) use render::right_splitter;
 
 /// What an editor tells the workbench.
 #[derive(Clone, Debug)]
@@ -117,6 +118,8 @@ pub struct AssetEditor {
     /// A shipped asset's tab: read-only, with the stock header, banner and Uses list (stock/panel.rs).
     pub(crate) stock: Option<crate::stock::panel::StockPanel>,
     focus: titanium::actions::FocusHandle,
+    /// The Inspector column as a pane F6 can land on (AP-WIN-17).
+    inspector_focus: titanium::actions::FocusHandle,
     /// The store revision the states were computed at.
     synced: u64,
     /// A file picker in flight (a newer pick replaces it).
@@ -228,6 +231,7 @@ impl AssetEditor {
             inspector,
             stock,
             focus: cx.focus_handle(),
+            inspector_focus: cx.focus_handle(),
             synced: u64::MAX,
             browse: None,
             links: None,
@@ -609,9 +613,50 @@ impl AssetEditor {
         self.focus.focus(window, cx);
     }
 
-    /// Whether the keyboard is anywhere in this editor (F6 moves on from the pane it is in).
-    pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
-        self.focus.contains_focused(window, cx)
+    /// What the right column holds beside this asset now (AP-SHELL-26).
+    pub(crate) fn right_contents(&self, cx: &App) -> crate::chrome::layout::Right {
+        let maximized = crate::preview::maximized(cx);
+        crate::chrome::layout::right_contents(
+            true,
+            self.is_anim_tab(),
+            self.inspector && !maximized,
+            crate::preview::is_docked(self.id, cx),
+            crate::preview::has_preview(cx),
+            crate::preview::docked_recoil(self.id, cx),
+        )
+    }
+
+    /// The pane the keyboard is in, for F6: the preview, the Inspector, an xanim's properties, else the editor.
+    pub(crate) fn focused_pane(&self, window: &Window, cx: &App) -> Option<crate::chrome::panes::Pane> {
+        use crate::chrome::panes::Pane;
+        if crate::preview::preview_has_focus(window, cx) {
+            Some(Pane::Preview)
+        } else if self.inspector_focus.contains_focused(window, cx) {
+            Some(Pane::Inspector)
+        } else if self.anim_panel_focus().is_some_and(|f| f.contains_focused(window, cx)) {
+            Some(Pane::Properties)
+        } else if self.focus.contains_focused(window, cx) {
+            Some(Pane::Editor)
+        } else {
+            None
+        }
+    }
+
+    /// F6 into a pane of this editor.
+    pub(crate) fn focus_pane(&self, pane: crate::chrome::panes::Pane, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::chrome::panes::Pane;
+        match pane {
+            Pane::Editor | Pane::Explorer => self.focus_form(window, cx),
+            Pane::Preview => {
+                crate::preview::focus_preview(window, cx);
+            }
+            Pane::Inspector => self.inspector_focus.focus(window, cx),
+            Pane::Properties => {
+                if let Some(f) = self.anim_panel_focus() {
+                    f.focus(window, cx);
+                }
+            }
+        }
     }
 
     /// ⌕ (the filter folded): opens the box across the row with the keyboard in it.

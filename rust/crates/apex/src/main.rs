@@ -67,7 +67,13 @@ fn main() {
         // `APEX_PREVIEW_RENDERER=warp` draws with WARP, as a machine without a D3D11 adapter does (AP-PREV-45).
         let host = viewport::ViewportHost::start(viewport::HostOptions { thread_name: "apex-preview".into(), force_warp: preview::force_warp(), max_fps: preview::MAX_FPS, ..Default::default() });
         host.set_global(cx);
-        let options = titanium::holes::hole_window_options(persist::settings::placement(&saved), cx);
+        // 1600 × 1000 centred on a first run, and never below 1100 × 640 (AP-SHELL-01, AP-SET-11).
+        let options = titanium::holes::hole_window_options_sized(
+            persist::settings::placement(&saved),
+            chrome::layout::MIN_WINDOW,
+            Some(chrome::layout::FIRST_RUN),
+            cx,
+        );
         let opened = titanium::holes::open_hole_window(options, cx, |window, cx| cx.new(|cx| workbench::Workbench::new(window, cx)));
         let main_window = opened.as_ref().ok().map(|(w, _)| w.window_id());
         // ── Links (links.rs): this start's own links, and the pipe later starts send theirs down ──
