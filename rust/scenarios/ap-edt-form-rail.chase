@@ -1,0 +1,25 @@
+# AP-EDT-20, -23, -24: the rail lists an extension's sections first and marks the one in view; the filter finds an
+# extension's rows by its id as words; the keyboard going into a row (Shift+Tab here) selects it.
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type ar_an94
+key enter
+expect role:status | value ~ Opened ar_an94
+expect role:listitem "Fixture"
+click role:listitem "Ammo Options"
+expect role:listitem "Ammo Options" | selected
+click role:textinput "Filter properties"
+type sim fixture
+expect role:row "fxMode"
+expect no role:row "Alt Weapon Name"
+key escape
+key escape
+click role:listitem "Ammo Options"
+click role:spinbutton "Rechamber When Firing Stops"
+expect role:row "Rechamber When Firing Stops" | selected
+key tab
+key tab
+key tab
+key tab
+key tab
+expect role:row "Alt Weapon Name" | selected
