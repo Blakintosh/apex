@@ -58,6 +58,27 @@ pub fn pick(store: &AssetStore, matches: &[RecordId]) -> Option<Pick> {
     Some(Pick { type_name, rows, total, other_types: counts.len() > 1 })
 }
 
+/// The cell Tab (or Shift+Tab with `back`) walks to from (`row`, `pos`): along the row, then onto the next row's first
+/// (or the previous row's last); `None` at either end of the table (AP-TBL-26).
+pub fn next_cell(row: usize, pos: usize, rows: usize, columns: usize, back: bool) -> Option<(usize, usize)> {
+    if back {
+        match (pos, row) {
+            (0, 0) => None,
+            (0, r) => Some((r - 1, columns - 1)),
+            (p, r) => Some((r, p - 1)),
+        }
+    } else if pos + 1 < columns {
+        Some((row, pos + 1))
+    } else if row + 1 < rows {
+        Some((row + 1, 0))
+    } else {
+        None
+    }
+}
+
+/// What the status says while a table waits for the filter's scan (AP-TBL-03).
+pub const WAITING: &str = "The table opens when the current filter finishes scanning";
+
 /// What a table with no assets says (AP-TBL-01).
 pub const NO_MATCHES: &str = "No assets match the current query, so there's nothing to open as a table.";
 

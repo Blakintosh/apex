@@ -416,6 +416,25 @@ impl AssetStore {
         rec.contents.capture_baseline(&|b| reader.read(b));
     }
 
+    /// `ids` in the order to read them: by file, then by place in it, so one pass over them reads each GDT once
+    /// (AP-TBL-32; the disk cache keeps only the last few files, and rows in match order can hop between many).
+    pub fn read_order(&self, ids: &[RecordId]) -> Vec<RecordId> {
+        let mut order = ids.to_vec();
+        order.sort_by_key(|id| {
+            let rec = &self.records[id.index()];
+            (rec.gdt.index(), rec.contents.body.map_or(0, |b| b.start))
+        });
+        order
+    }
+
+    /// Reads and keeps the values of `ids`, one file at a time (a table's rows, so value-reference scans find what
+    /// they hold and no later pass rereads a file).
+    pub fn materialize(&self, ids: &[RecordId]) {
+        for id in self.read_order(ids) {
+            let _ = self.values(id);
+        }
+    }
+
     // ── Index upkeep ────────────────────────────────────────────────────────
 
     pub(crate) fn index_add(&mut self, id: RecordId) {

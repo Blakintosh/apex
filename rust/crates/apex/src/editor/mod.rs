@@ -18,7 +18,7 @@ mod records;
 mod extensions;
 mod slots;
 mod render;
-mod values;
+pub(crate) mod values;
 pub(crate) mod widgets;
 // ── The xanim editor: the notetracks dock and the properties panel (children of the editor, kept in their own folders) ──
 #[path = "../anim_panel/mod.rs"]

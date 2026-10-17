@@ -15,6 +15,7 @@ pub(crate) mod model;
 mod view;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -28,6 +29,7 @@ use titanium::prelude::*;
 use crate::cells::{self, Cell, CellOutcome, Look};
 use crate::clock;
 use crate::document::Document;
+use crate::guard::GuardedSpawn as _;
 
 /// Batches the table and compare tie their steps to; far from the small numbers tests and other callers use.
 static NEXT_BATCH: AtomicU64 = AtomicU64::new(1 << 40);
@@ -102,6 +104,15 @@ pub struct TableView {
     bulk_columns: Entity<ChoiceField>,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
+    /// Per row: the keys changed this session (folded), as of a store revision (AP-TBL-22).
+    changed: HashMap<RecordId, (u64, Rc<HashSet<String>>)>,
+    /// The marks each drawn cell wears, set as it is built and read by the grid.
+    marks: HashMap<(RecordId, usize), CellMark>,
+    /// A background look for files the cells name is running (AP-TBL-22).
+    probing: bool,
+    /// A cell Tab is walking to: its row (index in `rows`) and column (index into `all`). The keyboard goes in when
+    /// the cell has been drawn (AP-TBL-26).
+    pending_focus: Option<(usize, usize)>,
     /// The column picker's filter.
     picker: Entity<TextInput>,
     focus: titanium::actions::FocusHandle,
@@ -134,6 +145,8 @@ impl TableView {
     ) -> Self {
         let doc = document.read(cx);
         let store = &doc.store;
+        // The rows are read inside one pass, a file at a time, and kept (AP-TBL-32).
+        store.materialize(&pick.rows);
         let all = columns_of(doc, &pick.type_name, &pick.rows);
         let defs: Vec<PropertyDef> = all.iter().map(|c| c.def.clone()).collect();
         let value = |r: usize, def: &PropertyDef| {
@@ -178,6 +191,10 @@ impl TableView {
             bulk_columns,
             undo: Vec::new(),
             redo: Vec::new(),
+            changed: HashMap::new(),
+            marks: HashMap::new(),
+            probing: false,
+            pending_focus: None,
             picker,
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -222,17 +239,115 @@ impl TableView {
             });
             self.built.insert((id, column), Built { cell, _sub: sub, shown: None });
         }
-        let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), ..Look::default() };
+        let look = Look { inherited, disabled: None, can_follow: !value.is_empty(), switch: true };
         let Some(built) = self.built.get_mut(&(id, column)) else { return text(Text::Body, "").into_any_element() };
         if built.shown.as_ref() != Some(&(value.clone(), inherited)) {
             cells::sync(&built.cell, &def, &value, &look, window, cx);
             built.shown = Some((value.clone(), inherited));
         }
         let this = cx.entity();
-        cells::element(&built.cell, ("table-toggle", row * 10_000 + column), &value, &look, move |on, window, cx| {
+        let element = cells::element(&built.cell, ("table-toggle", row * 10_000 + column), &value, &look, move |on, window, cx| {
             let value = if on { "1" } else { "0" }.to_owned();
             this.update(cx, |t, cx| t.cell_edited(id, column, CellOutcome::Write { value, continuous: false }, window, cx));
-        })
+        });
+        if self.pending_focus == Some((row, column)) {
+            self.pending_focus = None;
+            let handle = self.built.get(&(id, column)).and_then(|b| cells::focus_handle(&b.cell, cx));
+            if let Some(handle) = handle {
+                cx.defer_in(window, move |_, window, cx| handle.focus(window, cx));
+            }
+        }
+        let mark = self.mark_of(id, column, &value, cx);
+        self.marks.insert((id, column), mark);
+        element
+    }
+
+    /// The marks a cell wears (AP-TBL-22): a change bar while its value differs from where the session began, and the
+    /// problem with its value. A file the value names that isn't on disk is a problem from the last background check;
+    /// the check runs here, and the cell is drawn again when it lands.
+    fn mark_of(&mut self, id: RecordId, column: usize, value: &str, cx: &mut Context<Self>) -> CellMark {
+        let c = self.all[column].clone();
+        let doc = self.document.read(cx);
+        let store = &doc.store;
+        let rev = store.revision();
+        let keys = match self.changed.get(&id) {
+            Some((r, keys)) if *r == rev => keys.clone(),
+            _ => {
+                let mut set = HashSet::new();
+                for change in store.changes(id) {
+                    set.insert(change.key.to_ascii_lowercase());
+                }
+                for (extension, change) in store.extension_changes(id) {
+                    set.insert(format!("{}\u{1}{}", extension.to_ascii_lowercase(), change.key.to_ascii_lowercase()));
+                }
+                let keys = Rc::new(set);
+                self.changed.insert(id, (rev, keys.clone()));
+                keys
+            }
+        };
+        let key = if c.def.extension.is_empty() {
+            c.def.key.to_ascii_lowercase()
+        } else {
+            format!("{}\u{1}{}", c.def.extension.to_ascii_lowercase(), c.def.key.to_ascii_lowercase())
+        };
+        let changed = keys.contains(&key);
+        let mut problem = None;
+        if !store.is_stock(id) {
+            let lookup = crate::editor::RefLookup { store, shipped: &doc.shipped };
+            let mut queue = Vec::new();
+            problem = ap_model::validate::check(&c.def, value, &lookup, false, None)
+                .or_else(|| ap_files::field_files::missing_problem(&c.def, value, doc.root.as_deref(), &mut queue));
+            if !queue.is_empty() && !self.probing {
+                self.probing = true;
+                let work = cx.guarded_spawn(move || ap_files::field_files::run(queue));
+                cx.spawn(async move |this, cx| {
+                    let _ = work.await;
+                    this.update(cx, |t, cx| {
+                        t.probing = false;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
+        CellMark { changed, problem: problem.map(SharedString::from) }
+    }
+
+    /// The marks of the cell last drawn for row `row`, column `column` (index into `all`).
+    fn marks_at(&self, row: usize, column: usize) -> CellMark {
+        self.rows.get(row).and_then(|&id| self.marks.get(&(id, column))).cloned().unwrap_or_default()
+    }
+
+    // ── Keys ────────────────────────────────────────────────────────────────
+
+    /// Esc inside a cell (AP-TBL-27): typing not yet committed is thrown away, a text cell returns to its value.
+    /// False when the cell had none (Esc is then the cell's own, or closes the table).
+    pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        for b in self.built.values().chain(self.bulk.iter()) {
+            if cells::has_focus(&b.cell, window, cx) && cells::revert_typing(&b.cell, b.shown.as_ref().map(|s| s.0.as_str()), window, cx)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Tab / Shift+Tab with the keyboard in a cell (AP-TBL-26): on to the next cell left to right (the previous one
+    /// from the first of a row, row by row), scrolling it in, and the cell left goes back to its drawing. False when
+    /// the keyboard isn't in a cell or there is no next one (Tab then leaves the table as usual).
+    pub fn tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let at = self.built.iter().find(|(_, b)| cells::has_focus(&b.cell, window, cx)).map(|(k, _)| *k);
+        let Some((id, column)) = at else { return false };
+        let Some(row) = self.rows.iter().position(|&r| r == id) else { return false };
+        let Some(pos) = self.shown.iter().position(|&c| c == column) else { return false };
+        let Some((row, pos)) = model::next_cell(row, pos, self.rows.len(), self.shown.len(), back) else { return false };
+        self.pending_focus = Some((row, self.shown[pos]));
+        self.grid.reveal_row(row);
+        let left: f32 = self.shown[..pos].iter().map(|&c| model::width_of(&self.all[c].def)).sum();
+        self.grid.reveal_column(left, model::width_of(&self.all[self.shown[pos]].def));
+        cx.notify();
+        true
     }
 
     /// A cell's editor reported an edit: written at once as one table undo entry, "<Label> on <asset>"; a scrub in

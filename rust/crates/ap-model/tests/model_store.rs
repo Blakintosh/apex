@@ -227,3 +227,18 @@ fn ap_pal_10_the_scan_snapshot_reads_bodies_only_when_the_scan_asks_and_sees_ses
     assert_eq!(hits, vec!["ar_up"]);
     assert!(!store.record(id(&store, "lost")).is_materialized());
 }
+
+#[test]
+fn ap_tbl_32_a_tables_rows_are_read_one_file_at_a_time_and_kept() {
+    let a = gdt(&[root("a1", "weapon", &[("damage", "1")]), root("a2", "weapon", &[("damage", "2")])].concat());
+    let b = gdt(&[root("b1", "weapon", &[("damage", "3")]), root("b2", "weapon", &[("damage", "4")])].concat());
+    let (store, _, _) = session(&[("source_data/a.gdt", &a), ("source_data/b.gdt", &b)]);
+    // Match order hops between the files; the read order does not.
+    let rows = [id(&store, "b2"), id(&store, "a1"), id(&store, "b1"), id(&store, "a2")];
+    let names: Vec<&str> = store.read_order(&rows).iter().map(|&r| store.record(r).name()).collect();
+    assert_eq!(names, ["a1", "a2", "b1", "b2"]);
+    assert!(rows.iter().all(|&r| !store.record(r).is_materialized()));
+    store.materialize(&rows);
+    assert!(rows.iter().all(|&r| store.record(r).is_materialized()), "marked materialised, so value scans find them");
+    assert_eq!(store.value(rows[0], "damage"), Some("4"));
+}

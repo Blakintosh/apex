@@ -6,13 +6,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ap_gdf::{PropertyDef, PropertyKind};
+use ap_gdf::{PropertyDef, PropertyFileKind, PropertyKind, PropertyTextEditor};
 use ap_model::lines::{self, LineShape};
 use titanium::actions::{FocusHandle, Focusable as _};
 use titanium::prelude::*;
 
 use crate::document::Document;
-use crate::editor::{form, number, widgets};
+use crate::editor::{form, number, values, widgets};
 
 /// Which editor a value gets. Colours, files and line lists are edited as their text here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +22,11 @@ pub enum CellKind {
     Choice,
     Ref,
     Text,
+    /// "r g b a" with a swatch.
+    Color,
+    File,
+    /// A file name or bone offered as the user types.
+    Suggest,
 }
 
 pub fn kind_of(def: &PropertyDef) -> CellKind {
@@ -30,9 +35,17 @@ pub fn kind_of(def: &PropertyDef) -> CellKind {
         PropertyKind::Toggle => CellKind::Toggle,
         PropertyKind::Choice => CellKind::Choice,
         PropertyKind::AssetRef => CellKind::Ref,
+        PropertyKind::Text if def.file_kind != PropertyFileKind::None => CellKind::File,
+        PropertyKind::Text if def.text_editor == PropertyTextEditor::Color => CellKind::Color,
+        PropertyKind::Text if matches!(def.text_editor, PropertyTextEditor::FileList | PropertyTextEditor::Bone) => {
+            CellKind::Suggest
+        }
         PropertyKind::Text => CellKind::Text,
     }
 }
+
+/// What a colour cell edits against: the value it last showed (an edit rewrites part of it).
+type Held = Rc<RefCell<String>>;
 
 /// A cell's editor.
 pub enum Cell {
@@ -41,6 +54,9 @@ pub enum Cell {
     Choice(Entity<ChoiceField>, Rc<RefCell<Vec<String>>>),
     Ref(Entity<RefField>),
     Text(Entity<TextInput>),
+    Color(Entity<ColorSwatch>, Held),
+    File(Entity<PathField>),
+    Suggest(Entity<SuggestField>),
     /// A checkbox or switch, drawn fresh each frame; the handle is where the keyboard goes.
     Toggle(FocusHandle),
     /// A line list (hideTags, materials, skinOverride): a one-line summary opening the list in a popup (AP-LINE-10).
@@ -73,6 +89,7 @@ fn choice_items(def: &PropertyDef, value: &str) -> (Vec<ChoiceOption>, Vec<Strin
 
 /// Makes the editor for `def` showing `value`. Its events come to `on` on the view that owns it, which keeps the
 /// returned subscription as long as the cell.
+#[allow(clippy::too_many_lines, reason = "one arm per kind of editor")]
 pub fn make<T: 'static>(
     def: &PropertyDef,
     value: &str,
@@ -156,6 +173,45 @@ pub fn make<T: 'static>(
                 on(this, outcome, window, cx);
             });
             (Cell::Ref(field), Some(sub))
+        }
+        CellKind::Color => {
+            let alpha = def.show_alpha;
+            let held: Held = Rc::new(RefCell::new(value.to_owned()));
+            let swatch = cx.new(|cx| ColorSwatch::new(def.label.clone(), values::color_rgba(value), alpha, window, cx));
+            let current = held.clone();
+            let sub = cx.subscribe_in(
+                &swatch,
+                window,
+                move |this: &mut T, _, ColorEvent::Change { rgba, continuous }, window, cx| {
+                    let next = values::color_write(&current.borrow(), *rgba, alpha);
+                    if next != *current.borrow() {
+                        on(this, CellOutcome::Write { value: next, continuous: *continuous }, window, cx);
+                    }
+                },
+            );
+            (Cell::Color(swatch, held), Some(sub))
+        }
+        CellKind::File => {
+            let field = cx.new(|cx| {
+                let mut f = PathField::new(def.label.clone(), value.to_owned(), def.default.clone(), window, cx);
+                f.set_browse(Browse::Disabled("Open the asset to browse for a file.".into()), cx);
+                f
+            });
+            let sub = cx.subscribe_in(&field, window, move |this: &mut T, _, event: &PathEvent, window, cx| {
+                let outcome = match event {
+                    PathEvent::Commit(text) => CellOutcome::Write { value: text.to_string(), continuous: false },
+                    PathEvent::Browse => CellOutcome::Status("Open the asset to browse for a file.".into()),
+                };
+                on(this, outcome, window, cx);
+            });
+            (Cell::File(field), Some(sub))
+        }
+        CellKind::Suggest => {
+            let field = cx.new(|cx| SuggestField::new(def.label.clone(), value.to_owned(), def.default.clone(), window, cx));
+            let sub = cx.subscribe_in(&field, window, move |this: &mut T, _, SuggestEvent::Commit(text), window, cx| {
+                on(this, CellOutcome::Write { value: text.to_string(), continuous: false }, window, cx);
+            });
+            (Cell::Suggest(field), Some(sub))
         }
         CellKind::Text => {
             let input = cx.new(|cx| {
@@ -258,6 +314,26 @@ pub fn sync(cell: &Cell, def: &PropertyDef, value: &str, look: &Look, window: &m
                 input.update(cx, |input, cx| input.set_value(value.to_owned(), window, cx));
             }
         }
+        Cell::Color(f, held) => {
+            *held.borrow_mut() = value.to_owned();
+            f.update(cx, |f, cx| {
+                f.set_rgba(values::color_rgba(value), window, cx);
+                f.set_disabled(look.disabled.clone(), cx);
+            });
+        }
+        Cell::File(f) => f.update(cx, |f, cx| {
+            if f.value().as_ref() != value {
+                f.set_value(value.to_owned(), window, cx);
+            }
+            f.set_inherited(look.inherited, cx);
+        }),
+        Cell::Suggest(f) => f.update(cx, |f, cx| {
+            if f.value().as_ref() != value {
+                f.set_value(value.to_owned(), window, cx);
+            }
+            f.set_disabled(look.disabled.clone(), cx);
+            f.set_inherited(look.inherited, cx);
+        }),
         Cell::Toggle(_) => {}
         Cell::Lines(summary, held) => {
             *held.borrow_mut() = value.to_owned();
@@ -293,6 +369,14 @@ pub fn element(
         Cell::Ref(f) => f.clone().into_any_element(),
         Cell::Text(input) => TextField::new(input).mono().into_any_element(),
         Cell::Lines(summary, _) => summary.clone().into_any_element(),
+        Cell::Color(swatch, _) => hstack()
+            .gap(Space::S2)
+            .align(Align::Center)
+            .child(swatch.clone())
+            .child(text(Text::MonoSmall, value.to_owned()).fg(Fg::Muted).truncate())
+            .into_any_element(),
+        Cell::File(f) => f.clone().into_any_element(),
+        Cell::Suggest(f) => f.clone().into_any_element(),
         Cell::Toggle(handle) => {
             let on = value == "1";
             let mut toggle = Checkbox::new(id, if on { "On" } else { "Off" }, on).mono().focus_handle(handle.clone());
@@ -316,6 +400,9 @@ pub fn focus_handle(cell: &Cell, cx: &App) -> Option<FocusHandle> {
         Cell::Ref(f) => Some(f.read(cx).focus_handle(cx)),
         Cell::Text(f) => Some(f.read(cx).focus_handle(cx)),
         Cell::Lines(f, _) => Some(f.read(cx).focus_handle(cx)),
+        Cell::Color(f, _) => Some(f.read(cx).focus_handle(cx)),
+        Cell::File(f) => Some(f.read(cx).focus_handle(cx)),
+        Cell::Suggest(f) => Some(f.read(cx).focus_handle(cx)),
         Cell::Toggle(handle) => Some(handle.clone()),
     }
 }
@@ -335,6 +422,22 @@ pub fn discard_typing(cell: &Cell, window: &mut Window, cx: &mut App) -> bool {
         Cell::Ref(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
         _ => false,
     }
+}
+
+/// Esc in a cell (AP-TBL-27): typing not yet committed is thrown away, and a text field goes back to `shown`, what the
+/// cell last showed. True when there was some.
+pub fn revert_typing(cell: &Cell, shown: Option<&str>, window: &mut Window, cx: &mut App) -> bool {
+    if discard_typing(cell, window, cx) {
+        return true;
+    }
+    if let (Cell::Text(input), Some(shown)) = (cell, shown)
+        && input.read(cx).value() != shown
+    {
+        let shown = shown.to_owned();
+        input.update(cx, |input, cx| input.set_value(shown, window, cx));
+        return true;
+    }
+    false
 }
 
 /// Whether the cell's text field has text selected (Ctrl+C then copies the text, not rows).

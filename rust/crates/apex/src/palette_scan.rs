@@ -115,6 +115,42 @@ pub fn scan<'a, A: AssetView + Sync>(
     Some(top.into_result())
 }
 
+/// Every asset of `groups` that passes `tokens`, in load order (table mode's rows, AP-TBL-03). `None` when `cancelled`
+/// said so between chunks.
+pub fn scan_all<'a, A: AssetView + Sync>(
+    groups: &'a [Vec<A>],
+    tokens: &[QueryToken],
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Option<Vec<&'a A>> {
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get).clamp(1, CHUNK);
+    let mut out = Vec::new();
+    for chunk in groups.chunks(CHUNK) {
+        if cancelled() {
+            return None;
+        }
+        let workers = threads.min(chunk.len());
+        let mut hits: Vec<(usize, Vec<&'a A>)> = std::thread::scope(|scope| {
+            #[allow(clippy::needless_collect, reason = "every thread starts before any is joined")]
+            let handles: Vec<_> = (0..workers)
+                .map(|w| {
+                    scope.spawn(move || {
+                        let mut matcher = Matcher::new(tokens);
+                        let mut found = Vec::new();
+                        for i in (w..chunk.len()).step_by(workers) {
+                            found.push((i, chunk[i].iter().filter(|a| matcher.matches(*a)).collect::<Vec<&A>>()));
+                        }
+                        found
+                    })
+                })
+                .collect::<Vec<_>>();
+            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        });
+        hits.sort_by_key(|h| h.0);
+        out.extend(hits.into_iter().flat_map(|(_, g)| g));
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use std::ops::ControlFlow;
@@ -227,5 +263,17 @@ mod tests {
         };
         assert!(scan(&groups, &parse("prop:damage>1"), 12, &count).is_some());
         assert_eq!(asked.load(Ordering::SeqCst), 200_usize.div_ceil(CHUNK));
+    }
+
+    #[test]
+    fn ap_tbl_03_the_tables_scan_keeps_every_hit_in_load_order_and_can_be_dropped() {
+        let groups = corpus(200);
+        let tokens = parse("prop:damage>=90");
+        let found: Vec<&str> = scan_all(&groups, &tokens, &|| false).unwrap().iter().map(|a| a.name()).collect();
+        let mut one = Matcher::new(&tokens);
+        let expected: Vec<&str> = groups.iter().flatten().filter(|a| one.matches(*a)).map(|a| a.name()).collect();
+        assert!(found.len() > 12, "unlike the palette's, nothing is cut to a limit");
+        assert_eq!(found, expected);
+        assert!(scan_all(&groups, &tokens, &|| true).is_none());
     }
 }

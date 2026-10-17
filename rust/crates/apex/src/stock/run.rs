@@ -25,7 +25,6 @@ fn refusal(command: Command) -> Option<&'static str> {
         | Command::CutAssets
         | Command::CopyAssets
         | Command::Compare
-        | Command::OpenAsTable
         | Command::AddProperty
         | Command::UndoAllChanges
         | Command::GoToParent

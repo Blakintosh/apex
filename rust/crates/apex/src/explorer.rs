@@ -288,11 +288,19 @@ impl Explorer {
     pub fn matches(&self, cx: &App) -> Vec<RecordId> {
         let Some(doc) = self.document.as_ref().map(|d| d.read(cx)) else { return Vec::new() };
         let tokens = self.tokens();
+        // Shipped assets are the stock library's, not the session's: a table never holds them (0.4.4 listed only the
+        // local database).
+        let local = || doc.store.records().map(|(id, _)| id).filter(|&id| !doc.store.is_stock(id));
         if tokens.is_empty() {
-            return doc.store.records().map(|(id, _)| id).collect();
+            return local().collect();
         }
         let mut matcher = Matcher::new(&tokens);
-        doc.store.records().map(|(id, _)| id).filter(|&id| matcher.matches(&doc.view(id))).collect()
+        local().filter(|&id| matcher.matches(&doc.view(id))).collect()
+    }
+
+    /// The search as typed, and its tokens (table mode waits on a scan of them, AP-TBL-03).
+    pub fn query_state(&self) -> (String, Vec<QueryToken>) {
+        (self.chips.query(), self.tokens())
     }
 
     pub fn grouping(&self) -> Grouping {

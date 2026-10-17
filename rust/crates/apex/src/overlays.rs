@@ -2,12 +2,17 @@
 //! Close or Esc, and while open takes Ctrl+Z / Ctrl+Y (AP-UNDO-13): compare's on its base asset (AP-UNDO-18), the
 //! table's on its own stack (AP-UNDO-19). As in 0.4.4 the table is asked first, then compare.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use ap_model::record::RecordId;
 use titanium::actions::{KeyBinding, gpui};
 use titanium::prelude::*;
 
 use crate::commands::Command;
 use crate::compare::{CompareEvent, CompareView};
+use crate::guard::GuardedSpawn as _;
+use crate::palette_scan;
 use crate::table::{TableEvent, TableView, model};
 use crate::workbench::Workbench;
 
@@ -175,6 +180,9 @@ mod tests {
 #[derive(Default)]
 pub struct Overlays {
     pub table: Option<(Entity<TableView>, Subscription)>,
+    /// A table asked for while the filter's scan was still running (AP-TBL-03): the query it waits on, and the flag
+    /// that drops the scan.
+    pub table_wait: Option<(String, Arc<AtomicBool>)>,
     pub compare: Option<(Entity<CompareView>, Subscription)>,
     /// Stock sounds, the centre card (AP-SND-14): above compare, as 0.4.4 stacks it.
     pub sounds: Option<(Entity<crate::stock::sounds::SoundsView>, Subscription)>,
@@ -265,13 +273,68 @@ impl Workbench {
     // ── Table mode ──────────────────────────────────────────────────────────
 
     /// Open results as table (AP-TBL-01): the Explorer's matches, or every asset with no query. Open N as table
-    /// (AP-TBL-04): the selection, unless it holds a stock asset.
+    /// (AP-TBL-04): the selection, unless it holds a stock asset. A value-reading query over a big live install waits
+    /// for its scan off the UI thread, then opens; a changed query drops it (AP-TBL-03).
     pub(crate) fn open_table(&mut self, selection: Option<Vec<RecordId>>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.document.clone() else { return };
-        let matches = match selection {
-            Some(ids) => ids,
-            None => self.explorer.read(cx).matches(cx),
+        if let Some(ids) = selection {
+            if ids.iter().any(|&id| document.read(cx).store.is_stock(id)) {
+                return;
+            }
+            self.show_table(ids, window, cx);
+            return;
+        }
+        let (query, tokens) = self.explorer.read(cx).query_state();
+        // Asking again while waiting scans on the spot, as 0.4.4 did.
+        let asking_again = self.overlays.table_wait.as_ref().is_some_and(|(q, _)| *q == query);
+        if let Some((_, cancel)) = self.overlays.table_wait.take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        let slow = {
+            let doc = document.read(cx);
+            !asking_again && palette_scan::wants_async(&tokens, doc.root.is_some(), doc.store.len())
         };
+        if slow {
+            self.wait_for_table_scan(query, tokens, window, cx);
+            return;
+        }
+        let matches = self.explorer.read(cx).matches(cx);
+        self.show_table(matches, window, cx);
+    }
+
+    /// Scans the corpus for `tokens` off the UI thread and opens the table when the hits land.
+    fn wait_for_table_scan(&mut self, query: String, tokens: Vec<ap_model::query::QueryToken>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else { return };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.overlays.table_wait = Some((query.clone(), cancel.clone()));
+        self.set_note(model::WAITING.into(), cx);
+        let groups = {
+            let doc = document.read(cx);
+            Arc::new(doc.store.scan_snapshot(&doc.problems))
+        };
+        let flag = cancel.clone();
+        let work = cx.guarded_spawn(move || {
+            let hits = palette_scan::scan_all(&groups, &tokens, &|| flag.load(Ordering::SeqCst))?;
+            Some(hits.iter().map(|a| a.id).collect::<Vec<RecordId>>())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(Some(ids)) = work.await else { return };
+            this.update_in(cx, |this, window, cx| {
+                let waiting = this.overlays.table_wait.as_ref().is_some_and(|(_, c)| Arc::ptr_eq(c, &cancel));
+                // A different query meanwhile makes that request stale.
+                if !waiting || cancel.load(Ordering::SeqCst) || this.explorer.read(cx).query_state().0 != query {
+                    return;
+                }
+                this.overlays.table_wait = None;
+                this.show_table(ids, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn show_table(&mut self, matches: Vec<RecordId>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else { return };
         let Some(pick) = model::pick(&document.read(cx).store, &matches) else {
             self.alert("Open as table", model::NO_MATCHES.to_owned(), window, cx);
             return;
