@@ -1,6 +1,6 @@
 //! The views that cover the editor area: table mode and compare (AP-DOCK-10). Each is opened by a command, closes on
 //! Close or Esc, and while open takes Ctrl+Z / Ctrl+Y (AP-UNDO-13): compare's on its base asset (AP-UNDO-18), the
-//! table's on its own stack (AP-UNDO-19). Compare is drawn over the table when both are open, so it gets the keys.
+//! table's on its own stack (AP-UNDO-19). As in 0.4.4 the table is asked first, then compare.
 
 use ap_model::record::RecordId;
 use titanium::actions::{KeyBinding, gpui};
@@ -19,6 +19,52 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", Dismiss, Some("TableView")),
         KeyBinding::new("escape", Dismiss, Some("CompareView")),
     ]);
+}
+
+/// Which open overlay takes Ctrl+Z / Ctrl+Y.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    Table,
+    Compare,
+}
+
+/// The overlay that takes Undo and Redo (AP-UNDO-13): the table's own stack first, then compare's base asset; none
+/// open means the placement step or the active tab's record.
+pub fn overlay_target(table_open: bool, compare_open: bool) -> Option<Overlay> {
+    if table_open {
+        Some(Overlay::Table)
+    } else if compare_open {
+        Some(Overlay::Compare)
+    } else {
+        None
+    }
+}
+
+/// The title bar's ↶ / ↷ state (AP-UNDO-17): live while an overlay is open (it has its own history and the command
+/// decides), else when the active record or the placement stack has a step to take.
+pub fn history_live(overlay_open: bool, record_has: bool, placement_has: bool) -> bool {
+    overlay_open || record_has || placement_has
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_undo_13_the_table_is_asked_before_compare_then_the_record() {
+        assert_eq!(overlay_target(true, true), Some(Overlay::Table));
+        assert_eq!(overlay_target(false, true), Some(Overlay::Compare));
+        assert_eq!(overlay_target(true, false), Some(Overlay::Table));
+        assert_eq!(overlay_target(false, false), None);
+    }
+
+    #[test]
+    fn ap_undo_17_the_title_bar_buttons_follow_what_can_be_stepped() {
+        assert!(!history_live(false, false, false));
+        assert!(history_live(false, true, false));
+        assert!(history_live(false, false, true));
+        assert!(history_live(true, false, false));
+    }
 }
 
 /// What covers the editor area.
@@ -45,15 +91,33 @@ impl Workbench {
             return false;
         }
         let undo = command == Command::Undo;
-        if let Some((compare, _)) = &self.overlays.compare {
-            compare.update(cx, |c, cx| c.history(undo, window, cx));
-            return true;
+        match overlay_target(self.overlays.table.is_some(), self.overlays.compare.is_some()) {
+            Some(Overlay::Table) => {
+                if let Some((table, _)) = &self.overlays.table {
+                    table.update(cx, |t, cx| t.history(undo, window, cx));
+                }
+                true
+            }
+            Some(Overlay::Compare) => {
+                if let Some((compare, _)) = &self.overlays.compare {
+                    compare.update(cx, |c, cx| c.history(undo, window, cx));
+                }
+                true
+            }
+            None => false,
         }
-        if let Some((table, _)) = &self.overlays.table {
-            table.update(cx, |t, cx| t.history(undo, window, cx));
-            return true;
-        }
-        false
+    }
+
+    /// Whether the title bar's ↶ (or ↷) is live (CanUndoActive / CanRedoActive, AP-UNDO-17).
+    pub(crate) fn history_live(&self, undo: bool, cx: &App) -> bool {
+        let Some(document) = &self.document else { return false };
+        let store = &document.read(cx).store;
+        let record = self.tabs.active_id().is_some_and(|id| {
+            let h = store.record(id).history();
+            if undo { h.can_undo() } else { h.can_redo() }
+        });
+        let placement = if undo { store.placement().can_undo() } else { store.placement().can_redo() };
+        history_live(self.overlays.table.is_some() || self.overlays.compare.is_some(), record, placement)
     }
 
     // ── Table mode ──────────────────────────────────────────────────────────

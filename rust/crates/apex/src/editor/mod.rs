@@ -678,10 +678,7 @@ impl AssetEditor {
         self.refresh(window, cx);
         self.document.update(cx, |_, cx| cx.notify());
         cx.emit(EditorEvent::Edited);
-        let noun = if n == 1 { "change" } else { "changes" };
-        cx.emit(EditorEvent::Status(
-            format!("Undid {n} {noun} to {}. Ctrl+Z brings them back.", self.header.name).into(),
-        ));
+        cx.emit(EditorEvent::Status(form::undo_all_text(n, &self.header.name).into()));
     }
 
     /// Brings row `i` into view and selects it: a section folded into a matrix shows its square, a view that hides

@@ -266,3 +266,54 @@ fn ap_undo_fix_history_cap_holds_through_the_store() {
     }
     assert_eq!(store.record(base).history().undo_len(), ap_model::history::MAX_STEPS);
 }
+
+#[test]
+fn ap_undo_10_discard_all_drops_sidecar_edits() {
+    let side = gdt(&block("base", "weapon-tech", &[("wtKick1", "1")]));
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file()), ("source_data/w.gdtx", &side)]);
+    let base = id(&store, "base");
+    store.set_extension_value(base, ExtensionWrite::new("weapon-tech", "wtKick1", Some("2")), false, t(0)).unwrap();
+    store.set_extension_value(base, ExtensionWrite::new("weapon-tech", "wtKick2", Some("9")), false, t(1)).unwrap();
+    assert_eq!(store.change_count(base), 2);
+    assert!(store.discard_all() >= 2);
+    assert_eq!(store.extension_value(base, "weapon-tech", "wtKick1").as_deref(), Some("1"));
+    assert_eq!(store.extension_value(base, "weapon-tech", "wtKick2"), None);
+    assert_eq!(store.change_count(base), 0);
+    assert!(!store.record(base).history().can_undo());
+}
+
+#[test]
+fn ap_undo_12_a_key_written_as_its_unowned_default_is_written_but_not_recorded() {
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file())]);
+    store.set_schema(schema("weapon", &[("spread", "0")]));
+    let base = id(&store, "base");
+    let out = store.set_value(base, "spread", Some("0"), false, t(0));
+    assert_eq!(out, EditOutcome::Written { before: None, stored: Some("0".into()), recorded: false });
+    assert!(!store.record(base).history().can_undo());
+}
+
+#[test]
+fn ap_undo_18_compare_steps_the_base_record_even_with_a_newer_placement_step() {
+    let (mut store, _, gdts) = session(&[("source_data/w.gdt", &file())]);
+    let base = id(&store, "base");
+    store.set_value(base, "damage", Some("31"), false, t(0));
+    store.copy_into(&[base], gdts[0], t(5));
+    let u = store.undo_record(base, t(6)).unwrap();
+    assert_eq!(u.changes.len(), 1);
+    assert_eq!(store.value(base, "damage"), Some("30"));
+    // The placement step is untouched: compare's Ctrl+Z never takes it.
+    assert!(store.placement().can_undo());
+    assert!(store.redo_record(base).is_some());
+    assert_eq!(store.value(base, "damage"), Some("31"));
+}
+
+#[test]
+fn ap_undo_20_a_partly_failed_button_is_one_step() {
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file())]);
+    let base = id(&store, "base");
+    let writes = vec![("damage".to_owned(), Some("1".to_owned())), ("clip".to_owned(), Some("2".to_owned()))];
+    assert_eq!(store.apply_step(base, &writes, None, t(0)).len(), 2);
+    assert_eq!(store.record(base).history().undo_len(), 1);
+    store.undo_record(base, t(1));
+    assert_eq!((store.value(base, "damage"), store.value(base, "clip")), (Some("30"), Some("10")));
+}

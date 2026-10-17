@@ -264,6 +264,12 @@ fn ap_undo_06_status_after_undo_and_redo() {
     assert_eq!(history_text(true, &two, "ar_x"), "Undid 2 values on ar_x");
 }
 
+#[test]
+fn ap_undo_07_undo_all_status() {
+    assert_eq!(undo_all_text(1, "ar"), "Undid 1 change to ar. Ctrl+Z brings them back.");
+    assert_eq!(undo_all_text(3, "ar_x"), "Undid 3 changes to ar_x. Ctrl+Z brings them back.");
+}
+
 fn grid_form() -> (Form, Values) {
     let mut defs = Vec::new();
     for row in ["Zombie", "Dog", "Boss", "Robot"] {

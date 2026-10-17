@@ -516,6 +516,24 @@ mod tests {
         assert_eq!(button_title(&group("", "LODs:"), "3"), "LODs → 3");
     }
 
+    fn run_with(written: &[(&str, &str)], error: Option<&str>) -> DeffileButtonRun {
+        let mut run = DeffileButtonRun::default();
+        for (k, v) in written {
+            run.written.insert(*k, (*v).to_owned());
+        }
+        run.error = error.map(str::to_owned);
+        run
+    }
+
+    #[test]
+    fn ap_undo_20_what_a_failed_script_wrote_before_failing_is_still_candidates() {
+        let inputs = Inputs { effective: CiMap::new(), parents: None, unsaved: CiMap::new(), schema: None };
+        let run = run_with(&[("a", "1"), ("b", "2")], Some("boom"));
+        let writes = candidates(&run, &inputs, &|_| false);
+        // Both go to one apply_step: one undo step (model_undo.rs ap_undo_20).
+        assert_eq!(writes.len(), 2);
+    }
+
     #[test]
     fn a_switch_written_with_any_text_is_one_or_zero() {
         assert!(truthy("true") && truthy("2") && !truthy("") && !truthy("0") && !truthy("FALSE"));

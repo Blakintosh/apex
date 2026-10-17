@@ -610,6 +610,11 @@ pub fn history_text(undone: bool, changes: &[(String, Option<String>, String)], 
     }
 }
 
+/// What the status line says after Undo all changes (AP-UNDO-07).
+pub fn undo_all_text(n: usize, asset: &str) -> String {
+    format!("Undid {n} {} to {asset}. Ctrl+Z brings them back.", if n == 1 { "change" } else { "changes" })
+}
+
 #[cfg(test)]
 #[path = "form_tests.rs"]
 mod tests;

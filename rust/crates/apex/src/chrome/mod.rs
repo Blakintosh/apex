@@ -386,9 +386,25 @@ impl Workbench {
                 .tooltip(crate::commands::PALETTE_SENTENCE)
                 .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
         });
+        // ↶ ↷ (AP-UNDO-17): the commands always run; the buttons grey when nothing can be stepped.
+        let ready = matches!(self.install, Install::Ready { .. });
+        let history_button = |id: &'static str, glyph: &'static str, command: Command, undo: bool| {
+            ready.then(|| {
+                let button = Button::new(id, glyph)
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Compact)
+                    .tooltip(if undo { "Undo (Ctrl+Z)" } else { "Redo (Ctrl+Shift+Z or Ctrl+Y)" })
+                    .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)));
+                if self.history_live(undo, cx) { button } else { button.disabled(if undo { "Nothing to undo" } else { "Nothing to redo" }) }
+            })
+        };
+        let undo_button = history_button("title-undo", "↶", Command::Undo, true);
+        let redo_button = history_button("title-redo", "↷", Command::Redo, false);
         hstack()
             .gap(Space::S1)
             .align(Align::Center)
+            .children(undo_button)
+            .children(redo_button)
             .children(command_box)
             .children(updates_view::chip(&self.chrome.updates, cx))
             .child(crate::persist::Persist::render_title(&self.persist, cx))

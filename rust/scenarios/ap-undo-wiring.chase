@@ -1,0 +1,25 @@
+# AP-UNDO-06, -13, -14, -17: the title bar's undo and redo step the history, Ctrl+Z throws away typing before it
+# undoes anything, and the status says what was undone. (The buttons' greyed look is checked by eye: the kit does
+# not expose a disabled state to Chase yet.)
+expect role:status | value ~ Loaded
+click role:textinput "Search assets"
+type ar_an94
+key enter
+expect role:status | value ~ Opened ar_an94
+
+# A toggle is a step: the title bar's ↶ undoes it, ↷ redoes it.
+click #toggle-23
+click #title-undo
+expect role:status | value ~ Undid Non Stowed Weapon
+click #title-redo
+expect role:status | value ~ Redid Non Stowed Weapon
+
+# Typing in a field is thrown away first; the step stays.
+click #input-4294967390
+type typed
+expect #input-4294967390 | value = typed
+key ctrl-z
+expect #input-4294967390 | not value = typed
+expect role:status | value ~ Redid Non Stowed Weapon
+key ctrl-z
+expect role:status | value ~ Undid Non Stowed Weapon

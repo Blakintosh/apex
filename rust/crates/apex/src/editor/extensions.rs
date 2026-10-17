@@ -141,8 +141,14 @@ impl AssetEditor {
             }
             numbers.push((list.number_of(&c.key)?, c.before.is_some(), c.after.is_some()));
         }
+        Some(rows_text(undo, &list.def.label, numbers))
+    }
+}
+
+/// "Undid Kick patterns row 2" and its kin: `rows` are (row number, had a value, has one) per changed key.
+pub(super) fn rows_text(undo: bool, label: &str, mut numbers: Vec<(u32, bool, bool)>) -> String {
+    {
         numbers.sort_unstable();
-        let label = &list.def.label;
         let verb = if undo { "Undid" } else { "Redid" };
         let what = match numbers.as_slice() {
             [(n, true, true)] => format!("{label} row {n}"),
@@ -154,10 +160,25 @@ impl AssetEditor {
                 match all.iter().find(|(_, b, a)| b != a) {
                     Some((_, false, true)) => format!("adding row {n} to {label}"),
                     Some((_, true, false)) => format!("removing row {n} from {label}"),
-                    _ => label.clone(),
+                    _ => label.to_owned(),
                 }
             }
         };
-        Some(format!("{verb} {what}"))
+        format!("{verb} {what}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rows_text;
+
+    #[test]
+    fn ap_undo_06_a_record_table_step_reads_by_its_rows() {
+        let l = "Kick patterns";
+        assert_eq!(rows_text(true, l, vec![(2, true, true)]), "Undid Kick patterns row 2");
+        assert_eq!(rows_text(false, l, vec![(3, true, true), (1, true, true)]), "Redid Kick patterns rows 1 and 3");
+        assert_eq!(rows_text(true, l, vec![(1, true, true), (2, true, true), (4, true, true)]), "Undid Kick patterns, 3 rows");
+        assert_eq!(rows_text(true, l, vec![(3, false, true), (4, false, true)]), "Undid adding row 3 to Kick patterns");
+        assert_eq!(rows_text(false, l, vec![(3, true, false)]), "Redid removing row 3 from Kick patterns");
     }
 }
