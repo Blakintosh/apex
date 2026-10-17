@@ -1,7 +1,8 @@
 # AP-BRW-12, AP-BRW-25, AP-BRW-29, AP-BRW-31..33: the Explorer's derived assets fold with the arrow keys, the search
-# dropdown has its fields beside the results, Shift+arrows select several assets (a Ctrl or Shift click does too, which
-# a scenario can't send), and a row's menu lists what can be done to it.
+# dropdown has its fields beside the results, Shift+arrows select several assets (so does a Ctrl or Shift click), and a
+# row's menu lists what can be done to it.
 
+timeout 40000
 expect role:status | value ~ Loaded
 
 # ── Derived assets: Left folds a parent that holds some, Right unfolds it, Left on a child steps up to its parent ──
@@ -30,6 +31,25 @@ expect role:menuitem "Open 2 as table"
 expect no role:menuitem "Rename…"
 key escape
 
+# Ctrl+click toggles one asset in and out of the selection, Shift+click extends it from the anchor (AP-BRW-31).
+click role:treeitem "ar_an94_zm"
+ctrl+click role:treeitem "dualoptic_ar_an94_zm"
+expect role:treeitem "ar_an94_zm" | selected
+expect role:treeitem "dualoptic_ar_an94_zm" | selected
+right role:treeitem "dualoptic_ar_an94_zm"
+expect role:menuitem "Copy 2 names"
+key escape
+ctrl+click role:treeitem "dualoptic_ar_an94_zm"
+expect role:treeitem "dualoptic_ar_an94_zm" | not selected
+expect role:treeitem "ar_an94_zm" | selected
+click role:treeitem "ar_an94_zm"
+shift+click role:treeitem "dualoptic_ar_an94_zm"
+expect role:treeitem "ar_an94_zm" | selected
+expect role:treeitem "dualoptic_ar_an94_zm" | selected
+right role:treeitem "ar_an94_zm"
+expect role:menuitem "Compare 2 assets"
+key escape
+
 # One asset: the whole menu (AP-BRW-33).
 click role:treeitem "ar_an94_zm"
 right role:treeitem "ar_an94_zm"
@@ -50,9 +70,9 @@ expect role:rowheader "ar_an94"
 
 # ── The search dropdown's fields (AP-BRW-25, AP-BRW-29) ──
 key ctrl-shift-f
-expect role:button "bulletweapon"
+expect role:button "xanim"
 expect role:button "Changed"
-click role:button "bulletweapon"
+click role:button "xanim"
 click role:textinput "GDT name"
 type ar_an94
 key enter
@@ -62,5 +82,5 @@ expect role:button "Problems"
 # Ctrl+Enter gives the Explorer the query as chips.
 key ctrl-enter
 expect no role:button "Changed"
-expect role:button "Remove type:bulletweapon"
+expect role:button "Remove type:xanim"
 expect role:button "Remove gdt:ar_an94"

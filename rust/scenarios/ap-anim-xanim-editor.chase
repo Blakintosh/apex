@@ -1,8 +1,8 @@
 # AP-ANIM-01, -05, -06, -10, -11, -12; AP-NOTE-08, -10, -13, -14, -21, -22, -25..28: the xanim editor (preview over the
 # notetracks dock, a short properties panel on the right) and the dock's transport, lanes, table and keys, on the AN-94
 # reload anim. The lanes' value is their announcement ("12 notes. Frame 36 of 79. Selected: ..."), which is how a scenario
-# reads the playhead and the selection. Chase has no double-click, no held Shift and no Esc in the middle of a drag, so the
-# FX double-click add, Shift's quarter speed and the drag cancel are unit tests (ap_note_27_*, ap_note_08_*, layout.rs).
+# reads the playhead and the selection. A double-click on a lane adds a note, Shift's quarter speed and Esc in the middle of a
+# drag (which puts the note back) are read here; their arithmetic is also a unit test (ap_note_27_*, layout.rs).
 
 timeout 40000
 expect role:status | value ~ Loaded
@@ -53,7 +53,7 @@ expect #note-lanes | value ~ Frame 0 of 79
 
 # Marker select: a click selects the note and seeks there, paused; its table row is selected too (AP-NOTE-14). Selecting
 # from the table never seeks.
-drag 0 0 640,795
+drag 0 0 665,688
 expect #note-lanes | value ~ Selected: Sound · fly_an94_mag_out
 expect #note-lanes | value ~ Frame 23 of 79
 expect role:row "Sound · fly_an94_mag_out" | selected
@@ -63,8 +63,17 @@ expect role:row "Sound · clip_out" | selected
 expect #note-lanes | value ~ Selected: Sound · clip_out
 expect #note-lanes | value ~ Frame 0 of 79
 
+# Esc in the middle of a drag puts the note back where it was, and the drag is no undo step (AP-NOTE-27).
+drag 55 0 665,688 then key Esc
+expect #note-lanes | value ~ frame 23
+expect #note-lanes | not value ~ frame 28
+# Shift is a quarter of the way: 220 px is the 55 px of the plain drag below.
+shift+drag 220 0 665,688
+expect #note-lanes | value ~ frame 28
+key ctrl-z
+expect #note-lanes | value ~ frame 23
 # Retime by drag: the marker's frame is one undo step, the playhead is not re-seeked on release (AP-NOTE-27).
-drag 55 0 640,795
+drag 55 0 665,688
 expect #note-lanes | value ~ frame 28
 expect #note-lanes | value ~ Frame 28 of 79
 key ctrl-z
@@ -89,12 +98,20 @@ key insert
 expect #note-lanes | value ~ 13 notes.
 # Insert moved the focus to the new note's first field; a click on its pill (frame 1, at the left) selects it and puts the
 # keys back on the lanes.
-drag 0 0 380,795
+drag 0 0 365,688
 expect #note-lanes | value ~ Selected: Sound  ·  frame 1
 key delete
 expect #note-lanes | value ~ 12 notes.
 click role:button "+ Add note"
 expect #note-lanes | value ~ 13 notes.
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.
+# A double-click on an empty part of a lane puts a note there, at the frame under the pointer (AP-NOTE-08, -13), and
+# selects it; Ctrl+Z takes it away.
+double-click 450,700
+expect #note-lanes | value ~ 13 notes.
+expect #note-lanes | value ~ Selected: Sound  ·  frame 10
+expect role:status | value ~ Added a Sound note at frame 10
 key ctrl-z
 expect #note-lanes | value ~ 12 notes.
 
@@ -122,6 +139,14 @@ expect role:checkbox "Use Bones (Not viewmodel)"
 drag 0 -80 #dock-split
 expect #dock-split | value = 420 px
 drag 0 80 #dock-split
+expect #dock-split | value = 340 px
+# A double-click on the handle folds the dock to its transport row and another unfolds it to the saved height (AP-ANIM-11;
+# the transport row's blank stretch has no node to aim at, so its double-click isn't driven here).
+double-click #dock-split
+expect no #note-lanes
+expect role:button "Play or pause animation"
+double-click #dock-split
+expect #note-lanes
 expect #dock-split | value = 340 px
 drag 0 400 #dock-split
 expect no #note-lanes

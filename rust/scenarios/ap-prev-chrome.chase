@@ -1,8 +1,8 @@
 # AP-PREV-35, -42, -49, -58, -59: the preview's chrome on the AN-94 reload anim (the xanim editor, so the compact
 # preview). The overlay's chips and pills, the Lighting menu and the state it keeps, looking through the tag (the Frame
 # chip goes, the FOV flyout's slider is for it), and the keyboard going to the preview when its render is clicked. The
-# 3D itself is read by `chase capture` (ap-prev-capture.sh); the menu's check marks and the chips' tooltips are not in the
-# semantic tree (the kit gives menu items no state, and a tooltip needs a hover to be drawn).
+# 3D itself is read by `chase capture` (ap-prev-capture.sh). The menu's check marks are read from the tree (Titanium tells
+# Chase which item is ticked); the chips' tooltips are not yet (the overlay chips build theirs from Kit directly).
 
 timeout 90000
 expect role:status | value ~ Loaded
@@ -30,10 +30,17 @@ expect role:menuitem "Morning"
 expect role:menuitem "Day"
 expect role:menuitem "Sunset"
 expect role:menuitem "Night"
+# The tick is on the state the chip names, and only there.
+expect role:menuitem "Morning" | checked
+expect role:menuitem "Day" | not checked
+expect role:menuitem "Sunset" | not checked
+expect role:menuitem "Night" | not checked
 click role:menuitem "Night"
 expect role:button "Night"
 expect no role:menuitem "Sunset"
 click #preview-lighting
+expect role:menuitem "Night" | checked
+expect role:menuitem "Morning" | not checked
 click role:menuitem "Sunset"
 expect role:button "Sunset"
 # Esc closes the menu without a pick.
@@ -52,6 +59,7 @@ expect no #preview-frame
 expect #preview-joints
 click #preview-fp-options
 expect role:slider "First-person field of view"
+expect role:slider "First-person field of view" | value = 65
 expect role:textinput "Viewhands xmodel"
 expect role:textinput "Gun xmodel"
 key escape

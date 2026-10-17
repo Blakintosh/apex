@@ -2,8 +2,8 @@
 # AP-PREV-42, -57: what the preview keeps across a restart, and the corner grip's size. The Lighting chip's pick is saved
 # in the settings (PreviewLightState) and comes back on the chip; APEX_PREVIEW_LIGHTSTATE overrides it without
 # replacing it. The grip's drag saves the right column's width and the preview's height on release, and both come back.
-# A script scenario because it restarts the app and reads the settings file; Chase has no double-click, so the grip's
-# reset to 16:9 is a unit test (ap_set_09_*). `chase check` runs it with $C, $DATA and $APP_EXE set.
+# A script scenario because it restarts the app and reads the settings file; the grip's
+# double-click reset to 16:9 is in ap-prev-dock.chase (and the height rule is ap_set_09_*). `chase check` runs it with $C, $DATA and $APP_EXE set.
 set -u
 fail() { echo "    $*"; $C quit >/dev/null 2>&1; exit 1; }
 status() { $C query 'role:status' | python -c "import json,sys;print(json.load(sys.stdin)[0]['value'])" | tr -d '\r'; }

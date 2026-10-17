@@ -1,6 +1,6 @@
 # AP-PREV-35, -40, -49, -53, -54, -56, -57: the docked preview of a model (the AN-94 view model): its header and overlay,
-# the corner grip, Lock and Unlock, and Maximize to the Preview layout and back. Chase has no double-click, so the grip's
-# reset and the saved sizes are in ap-prev-state.sh; the pop-out and its dock-back are ap-anim-popout.chase.
+# the corner grip (its drag and its double-click reset), Lock and Unlock, and Maximize to the Preview layout and back. The
+# saved sizes are in ap-prev-state.sh; the pop-out and its dock-back are ap-anim-popout.chase.
 
 timeout 90000
 expect role:status | value ~ Loaded
@@ -29,6 +29,12 @@ drag -60 40 role:splitter "Resize the preview"
 expect role:splitter "Resize the preview" | moved -60 40
 drag 60 -40 role:splitter "Resize the preview"
 expect role:splitter "Resize the preview" | moved 0 0
+# A double-click on the grip goes back to 16:9 (AP-PREV-57).
+drag -60 40 role:splitter "Resize the preview"
+expect role:splitter "Resize the preview" | moved -60 40
+double-click role:splitter "Resize the preview"
+# The column keeps its 60 px of width; the height is 16:9 of it (60 * 9 / 16 = 33.75), not the 40 the drag gave.
+expect role:splitter "Resize the preview" | moved -60 33.75
 
 # Lock: the preview stays on this model while another opens, and Unlock follows the active asset again (AP-PREV-54).
 expect role:button "Lock the preview to what it shows now, even when you change assets"
