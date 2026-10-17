@@ -1033,7 +1033,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7044124#70441248d533dba5d3afb763add1d7713416f6fc"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=2be857b98becf31c9eeddf2a2db864fa8455b014#2be857b98becf31c9eeddf2a2db864fa8455b014"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7258,7 +7258,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7044124#70441248d533dba5d3afb763add1d7713416f6fc"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=2be857b98becf31c9eeddf2a2db864fa8455b014#2be857b98becf31c9eeddf2a2db864fa8455b014"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7598,7 +7598,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 [[package]]
 name = "updates"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7044124#70441248d533dba5d3afb763add1d7713416f6fc"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=2be857b98becf31c9eeddf2a2db864fa8455b014#2be857b98becf31c9eeddf2a2db864fa8455b014"
 dependencies = [
  "chrono",
  "serde_json",
@@ -7759,7 +7759,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "viewport"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7044124#70441248d533dba5d3afb763add1d7713416f6fc"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=2be857b98becf31c9eeddf2a2db864fa8455b014#2be857b98becf31c9eeddf2a2db864fa8455b014"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8935,7 +8935,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7044124#70441248d533dba5d3afb763add1d7713416f6fc"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=2be857b98becf31c9eeddf2a2db864fa8455b014#2be857b98becf31c9eeddf2a2db864fa8455b014"
 dependencies = [
  "windows 0.62.2",
 ]

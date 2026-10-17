@@ -153,12 +153,15 @@ struct Narrow {
 
 /// The slow search (AP-PAL-10): which keystroke it answers, the waiting task, what finished, and the corpus the scan
 /// reads (copied once per state of the store).
+/// Which state of the store a scan corpus was copied from.
+type CorpusKey = (u64, usize);
+
 #[derive(Default)]
 struct Scan {
     gate: Gate,
     task: Option<Task<()>>,
     ready: Option<Vec<PaletteItem>>,
-    corpus: Option<((u64, usize), Arc<Vec<Vec<ScanAsset>>>)>,
+    corpus: Option<(CorpusKey, Arc<Vec<Vec<ScanAsset>>>)>,
 }
 
 pub struct Palette {

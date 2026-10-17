@@ -519,7 +519,7 @@ mod tests {
     fn run_with(written: &[(&str, &str)], error: Option<&str>) -> DeffileButtonRun {
         let mut run = DeffileButtonRun::default();
         for (k, v) in written {
-            run.written.insert(*k, (*v).to_owned());
+            run.written.insert(k, (*v).to_owned());
         }
         run.error = error.map(str::to_owned);
         run

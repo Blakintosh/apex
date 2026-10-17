@@ -87,6 +87,7 @@ pub fn scan<'a, A: AssetView + Sync>(
         let chunk = &groups[start..(start + CHUNK).min(groups.len())];
         let workers = threads.min(chunk.len());
         let mut hits: Vec<(usize, Vec<&'a A>)> = std::thread::scope(|scope| {
+            #[allow(clippy::needless_collect, reason = "every thread starts before any is joined; joining lazily would scan one chunk at a time")]
             let handles: Vec<_> = (0..workers)
                 .map(|w| {
                     scope.spawn(move || {
@@ -99,7 +100,7 @@ pub fn scan<'a, A: AssetView + Sync>(
                         found
                     })
                 })
-                .collect();
+                .collect::<Vec<_>>();
             handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
         });
         // In GDT order, so where a tie lands does not depend on which core got there first.

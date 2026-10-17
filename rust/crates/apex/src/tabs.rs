@@ -137,7 +137,7 @@ impl Tabs {
         }
         // Only tabs that are open: the order is frozen for the walk, so it must not hold one that isn't.
         let frozen: Vec<RecordId> = self.mru.iter().copied().filter(|id| self.open.iter().any(|t| t.id == *id)).collect();
-        let (order, at) = self.walk.get_or_insert_with(|| (frozen, 0));
+        let (order, at) = self.walk.get_or_insert((frozen, 0));
         let n = order.len();
         if n == 0 {
             return;
