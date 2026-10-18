@@ -28,7 +28,9 @@ n=$(lines)
 text | grep -Eq ' 0 bulletweapon ar_an94_zm [A-Za-z]+ abc$' || fail "the line should end with the burst's last value: $(text)"
 echo "    three commits in one request: one line with the last value: $(text | cut -c18-)"
 
-# A later edit is its own line.
+# A later edit is its own line. (Enter leaves the field, so click the row to edit again.)
+"$C" click 'role:row "In-Game Name"' >/dev/null
+"$C" key ctrl-a >/dev/null
 "$C" key d enter >/dev/null
 sleep 0.8
 [ "$(lines)" = 2 ] || fail "a later edit should add a line, found $(lines): $(text)"
