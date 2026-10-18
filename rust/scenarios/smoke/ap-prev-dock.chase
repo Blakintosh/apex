@@ -54,6 +54,17 @@ click #preview-lock
 expect role:button "Lock the preview to what it shows now, even when you change assets"
 expect #preview-lighting
 
+# Unlocked, the preview shows the material: its Shape chip loads it again on APE's cube (once a crash: the hub was
+# updated inside its own update) and back on the sphere (AP-PREV-13).
+expect role:button "Sphere"
+click #preview-shape
+click role:menuitem "Cube"
+expect role:button "Cube"
+click #preview-shape
+expect role:menuitem "Cube" | checked
+click role:menuitem "Sphere"
+expect role:button "Sphere"
+
 # Maximize: the Preview layout hides the Explorer, and the button says what it will do now; Ctrl+B goes back to Edit
 # (AP-PREV-56).
 expect role:tree "Explorer"

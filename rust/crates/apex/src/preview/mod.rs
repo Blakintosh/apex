@@ -676,9 +676,13 @@ impl Hub {
         if let Some(s) = crate::persist::settings::get(cx) {
             s.update(cx, |s, _| s.update(|u| u.preview_shape = Some(format!("{shape:?}"))));
         }
-        for p in self.all_panes() {
-            p.update(cx, |p, cx| p.shape_changed(cx));
-        }
+        // Deferred: a reload asks the hub for its data, and the hub is being updated now.
+        let panes = self.all_panes();
+        cx.defer(move |cx| {
+            for p in panes {
+                p.update(cx, |p, cx| p.shape_changed(cx));
+            }
+        });
         cx.notify();
     }
 

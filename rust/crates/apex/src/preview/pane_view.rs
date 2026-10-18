@@ -201,10 +201,11 @@ impl Pane {
                 chips.push(self.frame_chip(cx).into_any_element());
             }
         } else if showing {
-            if self.kind == Kind::Material {
-                chips.push(self.shape_chip().into_any_element());
-            }
             chips.push(self.frame_chip(cx).into_any_element());
+        }
+        // Also over a shape that couldn't be drawn (its cache missing), to go back to the sphere.
+        if self.kind == Kind::Material && self.view.is_some() && (showing || self.shared.borrow().shape != PreviewShape::Sphere) {
+            chips.insert(0, self.shape_chip().into_any_element());
         }
         // The recoil preview aims with its own ADS (A).
         if showing && self.reads_aim && self.kind != Kind::Weapon {
