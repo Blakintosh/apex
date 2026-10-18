@@ -300,7 +300,7 @@ impl AssetEditor {
                     inherited_of: Rc::new(move |k| for_inherited.inherited_of(k)),
                     button: &job,
                     services: services.clone(),
-                    techsets: None,
+                    techsets: runtime.techsets().cloned(),
                     overdue: Some(&overdue),
                 },
             );

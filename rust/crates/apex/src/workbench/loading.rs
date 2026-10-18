@@ -106,9 +106,12 @@ fn run(remembered: Option<String>, stocklib: Option<String>, enc: GdtEncoding, t
         // The deffiles need no GDT data and the first wave needs no schemas: they are read side by side.
         let schemas = scope.spawn(|| {
             let deffiles = ap_files::sources::DeffileDir(root.join("deffiles"));
-            let loaded = ap_gdf::load_all(&deffiles, None, &mut |_| {});
+            // material.awi lays out a material's own fields from its type's techsetdef (APE's
+            // AddTechsetdefMaterialEntries); without the library a material shows only its common fields.
+            let techsets = techset_library(&root);
+            let loaded = ap_gdf::load_all(&deffiles, techsets.clone(), &mut |_| {});
             let schemas: Vec<Arc<AssetSchema>> = loaded.schemas.iter().map(|(_, s)| s.clone()).collect();
-            let runtime = Arc::new(ap_gdf::GdfRuntime::new(None));
+            let runtime = Arc::new(ap_gdf::GdfRuntime::new(techsets));
             loaded.register_all(&runtime);
             let extensions =
                 Arc::new(crate::document::extensions_dir().map_or_else(ap_ext::Registry::default, |d| ap_ext::Registry::load(&d)));
@@ -255,6 +258,15 @@ impl Workbench {
     }
 }
 
+/// The install's techsetdefs as the material deffile reads them (the folder the preview's materials use too); `None`
+/// when the install has none, so materials keep their common fields.
+fn techset_library(root: &std::path::Path) -> Option<Arc<dyn ap_gdf::techset::TechsetdefLibrary>> {
+    let dir = ap_render::data::InstallPaths::new(root).techsetdefs;
+    let library = ap_render_data::techsets::TechsetdefLibrary::new(&dir).ok()?;
+    Some(Arc::new(library))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,3 +283,4 @@ mod tests {
         assert_eq!(loaded_line(1, 1), "Loaded 1 GDT · 1 asset from Black Ops III");
     }
 }
+
