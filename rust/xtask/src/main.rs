@@ -78,11 +78,26 @@ pub fn repo_root() -> std::path::PathBuf {
     rust_root().parent().map(std::path::Path::to_path_buf).unwrap_or_default()
 }
 
-/// The cargo target folder: `--target-dir`, else `CARGO_TARGET_DIR`, else `rust/target`.
+/// The cargo target folder: `--target-dir`, else `CARGO_TARGET_DIR`, else what cargo says (a shared
+/// `build.target-dir` in a `.cargo/config.toml` above the repo), else `rust/target`.
 pub fn target_dir(args: &[String]) -> std::path::PathBuf {
     flag_value(args, "--target-dir")
         .or_else(|| std::env::var("CARGO_TARGET_DIR").ok())
-        .map_or_else(|| rust_root().join("target"), std::path::PathBuf::from)
+        .map(std::path::PathBuf::from)
+        .or_else(cargo_target_dir)
+        .unwrap_or_else(|| rust_root().join("target"))
+}
+
+/// `target_directory` from `cargo metadata` for the workspace in `rust/`.
+fn cargo_target_dir() -> Option<std::path::PathBuf> {
+    let out = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .current_dir(rust_root())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    meta["target_directory"].as_str().map(std::path::PathBuf::from)
 }
 
 /// Runs `command` with stdout and stderr in the file `log` (a file, not a pipe: an app a scenario leaves running would
