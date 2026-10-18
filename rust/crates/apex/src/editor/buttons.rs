@@ -31,8 +31,18 @@ pub struct GroupRow {
     pub anchor: Option<usize>,
 }
 
-/// The groups the deffile shows for the asset, placed in `form`.
-pub fn place(form: &super::form::Form, groups: &[DeffileButtonGroup]) -> Vec<GroupRow> {
+/// The xanim deffile's Populate button, which Apex does not show: the Preview settings' default viewhands cover what it
+/// was for (docs/rust/parity.md, Decisions).
+fn dropped(anim: bool, button: &ap_gdf::buttons::DeffileButton) -> bool {
+    anim && button.label.eq_ignore_ascii_case("Populate")
+}
+
+/// The groups the deffile shows for the asset (an xanim's, without Populate), placed in `form`.
+pub fn place(form: &super::form::Form, groups: &[DeffileButtonGroup], anim: bool) -> Vec<GroupRow> {
+    let groups: Vec<DeffileButtonGroup> = groups
+        .iter()
+        .map(|g| DeffileButtonGroup { buttons: g.buttons.iter().filter(|b| !dropped(anim, b)).cloned().collect(), ..g.clone() })
+        .collect();
     groups
         .iter()
         .filter(|g| g.visible && !g.buttons.is_empty())
@@ -514,6 +524,14 @@ mod tests {
         // A generic word or nothing: the category stands in.
         assert_eq!(button_title(&group("Edit", "Notetracks"), "Copy"), "Notetracks → Copy");
         assert_eq!(button_title(&group("", "LODs:"), "3"), "LODs → 3");
+    }
+
+    #[test]
+    fn an_xanims_populate_button_is_not_shown_and_other_buttons_are() {
+        let button = |label: &str| ap_gdf::buttons::DeffileButton { label: label.into(), callback: String::new(), param: String::new() };
+        assert!(dropped(true, &button("Populate")) && dropped(true, &button("populate")));
+        assert!(!dropped(false, &button("Populate")), "only the xanim editor drops it");
+        assert!(!dropped(true, &button("Copy")));
     }
 
     fn run_with(written: &[(&str, &str)], error: Option<&str>) -> DeffileButtonRun {

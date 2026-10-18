@@ -425,7 +425,7 @@ impl AssetEditor {
         }
         self.synced = store.revision();
         self.groups = match (&self.overlay, read_only) {
-            (Some(overlay), false) => buttons::place(&self.form, &overlay.buttons),
+            (Some(overlay), false) => buttons::place(&self.form, &overlay.buttons, self.header.kind.eq_ignore_ascii_case("xanim")),
             _ => Vec::new(),
         };
         self.states = states;

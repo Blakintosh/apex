@@ -44,7 +44,7 @@ run() {
   loaded || fail "never loaded with $*"
   $C key ctrl-p >/dev/null; sleep 0.5; $C type vm_an94_t7_reload >/dev/null; sleep 0.5; $C key enter >/dev/null
   await 'role:tab "vm_an94_t7_reload"' || fail "the anim didn't open with $*"
-  await '#preview-stats' || fail "no stats line with $*"
+  await '#preview-frame' || fail "the preview never drew with $*"
   sleep 2.5
 }
 
@@ -53,8 +53,6 @@ run APEX_PREVIEW_ANIM_T=0.5
 [ "$(value '#note-lanes')" = "12 notes. Frame 40 of 79." ] || fail "APEX_PREVIEW_ANIM_T=0.5 opened at: $(value '#note-lanes')"
 await '#preview-frame' || fail "no Frame chip at the baseline"
 snap base; snap base2; same base base2 || fail "the baseline picture isn't steady"
-stats=$(label '#preview-stats')
-case "$stats" in authored\ motion*) ;; *) fail "baseline stats: $stats";; esac
 
 # F frames: an orbit changes the picture, F brings back the baseline (AP-PREV-38, -59: the render takes the keys).
 $C drag 740,420 0 0 >/dev/null

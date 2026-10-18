@@ -35,6 +35,12 @@ pub(super) struct AnimUi {
     /// The dock's height while its handle is dragged.
     dragging: Option<f32>,
     panel_focus: titanium::actions::FocusHandle,
+    /// The hands the preview draws for the empty Model field, and where they came from.
+    pub(super) hint: Option<(String, String)>,
+    /// The hint the Model field is showing as its placeholder.
+    pub(super) shown_hint: Option<String>,
+    /// The preview hub moved (a load finished): the hint may have.
+    _hub_follows: Option<Subscription>,
     /// The dock is a cached view (views.rs): it redraws whenever the editor is notified.
     _dock_follows: Subscription,
 }
@@ -65,6 +71,30 @@ impl AssetEditor {
             let dock = ui.dock.clone();
             window.defer(cx, move |window, cx| dock.update(cx, |d, cx| d.sync(window, cx)));
         }
+    }
+
+    /// The preview finished a load: the Model field's hint follows the hands it now draws.
+    fn hands_hint_moved(&mut self, cx: &mut Context<Self>) {
+        let now = crate::preview::hands_in_use(self.id, cx);
+        let Some(model) = self.form.find("previewModel") else { return };
+        let empty = self.states[model].value.trim().is_empty();
+        let Some(ui) = &mut self.anim else { return };
+        if ui.hint == now {
+            return;
+        }
+        ui.hint = now;
+        // The field's placeholder is fixed when it is made: a new hint on an empty field makes it again.
+        if empty && ui.hint.as_ref().map(|h| &h.0) != ui.shown_hint.as_ref() {
+            self.widgets.remove(&model);
+        }
+        cx.notify();
+    }
+
+    /// The hint for property `p` when it is the empty Model field: the hands in use and where they came from.
+    pub(super) fn model_hint(&self, p: usize) -> Option<(String, String)> {
+        let ui = self.anim.as_ref()?;
+        let empty_model = self.form.props[p].def.key.eq_ignore_ascii_case("previewModel") && self.states[p].value.trim().is_empty();
+        empty_model.then(|| ui.hint.clone()).flatten()
     }
 
     /// Ctrl+F in the xanim editor: the panel's box opens (AP-ANIM-06).
@@ -118,6 +148,9 @@ impl AssetEditor {
                 list: FlowListState::new(0),
                 dragging: None,
                 panel_focus: cx.focus_handle(),
+                hint: None,
+                shown_hint: None,
+                _hub_follows: crate::preview::hub(cx).map(|hub| cx.observe(&hub, |e: &mut AssetEditor, _, cx| e.hands_hint_moved(cx))),
                 _dock_follows: dock_follows,
             });
             window.defer(cx, move |window, cx| dock.update(cx, |d, cx| d.sync(window, cx)));
@@ -371,6 +404,8 @@ impl AssetEditor {
                 .on_click(move |_, window, cx| this.update(cx, |e, cx| e.undo_row(p, window, cx)))
         });
         let warn = st.problem.clone().map(|pr| Glyph::new(Icon::Warning, Some(Intent::Danger), pr));
+        // An empty Model field says which hands the preview draws, and where they came from.
+        let via = self.model_hint(p).map(|(_, via)| Badge::new(via));
         let label_fg = if st.disabled { Fg::Subtle } else { Fg::Muted };
         let editor: AnyElement = match self.widgets.get(&p) {
             Some(Widget::Number(f)) => f.clone().into_any_element(),
@@ -412,6 +447,7 @@ impl AssetEditor {
                     .align(Align::Center)
                     .children(mark)
                     .child(text(Text::Caption, def.label.clone()).fg(label_fg).truncate().tooltip(format!("{}\n{}", def.key, def.description)))
+                    .children(via)
                     .child(spacer())
                     .children(undo)
                     .children(warn),

@@ -9,14 +9,16 @@ type wpn_t7_loot_ar_an94_view_meme
 key enter
 expect role:tab "wpn_t7_loot_ar_an94_view_meme"
 
-# The header's buttons and the overlay a model's render has: lighting, Frame, the stats (no First person or Joints:
-# those are an anim's), no pop-out chip (that is for the compact preview).
+# The header's buttons and the overlay a model's render has: lighting and Frame (no First person or Joints: those are
+# an anim's), no pop-out chip (that is for the compact preview). The render carries no stats line or caption: they go
+# to the log, and only a real problem shows (one amber chip, #preview-problem).
 expect #preview-lock
 expect #preview-maximize
 expect #preview-popout
 expect #preview-lighting
 expect #preview-frame
-expect #preview-stats
+expect no #preview-stats
+expect no #preview-caption
 expect no #preview-fp-toggle
 expect no #preview-joints
 expect no #preview-popout-chip
@@ -45,11 +47,12 @@ type mtl_fan_palm_tree_bark_01
 key enter
 expect role:tab "mtl_fan_palm_tree_bark_01"
 expect role:button "Locked to wpn_t7_loot_ar_an94_view_meme. Click to follow the active asset again"
-# The stats start with the model's counts; a fresh fixture adds "converted by Apex (…)" after them.
-expect #preview-stats | label ^= 35,469 tris  ·  1 LOD  ·  17 bones  ·  10 materials (1 missing)
+# The render is still the model's: no stats line sits over it.
+expect #preview-lighting
+expect no #preview-stats
 click #preview-lock
 expect role:button "Lock the preview to what it shows now, even when you change assets"
-expect no #preview-stats
+expect #preview-lighting
 
 # Maximize: the Preview layout hides the Explorer, and the button says what it will do now; Ctrl+B goes back to Edit
 # (AP-PREV-56).

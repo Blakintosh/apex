@@ -140,6 +140,55 @@ pub struct ViewmodelChoice {
     pub gun: Option<String>,
     /// The hands last chosen this session: the last place hands are looked for.
     pub last_hands: Option<String>,
+    /// The user's default viewhands (the Preview settings): drawn when the anim, the box and the session name none.
+    pub default_hands: Option<String>,
+    /// Whether the default comes before the weapon's `handModel` (on) or after it (off).
+    pub prefer_default: bool,
+}
+
+/// What kind of trouble a viewmodel part is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// Its joints sit off the anim skeleton.
+    Fit,
+    /// It couldn't be loaded or drawn.
+    Draw,
+}
+
+/// Something wrong with the composition that the user can see (the preview's one amber chip), as a sentence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneProblem {
+    pub kind: ProblemKind,
+    /// "hands", "gun" or "attachment".
+    pub part: String,
+    pub text: String,
+}
+
+/// The chip's words and its tooltip for `problems` ("1 fit issue", "hands couldn't load"); `None` without any.
+pub fn problem_chip(problems: &[SceneProblem]) -> Option<(String, String)> {
+    let first = problems.first()?;
+    let n = problems.len();
+    let fits = problems.iter().filter(|p| p.kind == ProblemKind::Fit).count();
+    let label = match (n, first.kind) {
+        (1, ProblemKind::Fit) => "1 fit issue".to_owned(),
+        (1, ProblemKind::Draw) => format!("{} couldn't load", first.part),
+        _ if fits == n => format!("{n} fit issues"),
+        _ if fits == 0 => format!("{n} parts couldn't load"),
+        _ => format!("{n} issues"),
+    };
+    Some((label, problems.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n")))
+}
+
+fn draw_problem(part: &str, name: &str) -> SceneProblem {
+    SceneProblem { kind: ProblemKind::Draw, part: part.to_owned(), text: format!("The {part} {name} couldn't be loaded or drawn.") }
+}
+
+fn fit_problem(part: &str, name: &str, via: &str, d: f32, bone: &str) -> SceneProblem {
+    SceneProblem {
+        kind: ProblemKind::Fit,
+        part: part.to_owned(),
+        text: format!("The {part} {name} ({via}) has joints off the anim skeleton by up to {d:.1} in ({bone})."),
+    }
 }
 
 /// A composed viewmodel.
@@ -153,6 +202,8 @@ pub struct ViewmodelScene {
     /// The viewhands drawn, and where they came from (`None` for the anim's own `previewModel`).
     pub hands: Option<String>,
     pub hands_via: Option<String>,
+    /// What is wrong with the picture, if anything.
+    pub problems: Vec<SceneProblem>,
 }
 
 /// Largest distance (inches) a joint of an inferred model may sit from the anim skeleton's joint of the same name.
@@ -190,10 +241,30 @@ fn try_prepare(pd: &PreviewData, xmodel: &str, notes: &mut Vec<String>) -> Optio
     }
 }
 
+/// The inferred places hands are looked for, in order (AP-PREV-22): the user's default and the weapon's `handModel`
+/// (the default first when `prefer_default`), then the `previewModel` most sibling anims name, then the hands last
+/// chosen this session. Each is `(xmodel, where it came from)`.
+fn hand_candidates(
+    choice: &ViewmodelChoice,
+    weapon_hands: Option<(String, String)>,
+    siblings: impl FnOnce() -> Option<(String, String)>,
+) -> Vec<(String, String)> {
+    let named = |v: &Option<String>| v.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned);
+    let default = named(&choice.default_hands).map(|h| (h, "your default".to_owned()));
+    let (first, second) = if choice.prefer_default { (default, weapon_hands) } else { (weapon_hands, default) };
+    let mut out: Vec<(String, String)> = Vec::new();
+    out.extend(first);
+    out.extend(second);
+    out.extend(siblings());
+    out.extend(named(&choice.last_hands).map(|h| (h, "last chosen".to_owned())));
+    out
+}
+
 #[allow(clippy::too_many_arguments, reason = "C#'s ChooseHands takes the same eight: what the anim, the user and the weapon say")]
 /// The viewhands an anim plays on: its `previewModel`, else the ones chosen, else (inferred, so a first-person anim
-/// never shows a floating gun) the weapon's `handModel`, the `previewModel` most sibling anims name, or the hands
-/// last chosen this session, each only when its joints fit the anim's skeleton.
+/// never shows a floating gun) the user's default and the weapon's `handModel` (see [`hand_candidates`]), the
+/// `previewModel` most sibling anims name, or the hands last chosen this session, each only when its joints fit the
+/// anim's skeleton.
 fn choose_hands(
     pd: &PreviewData,
     fields: &HashMap<String, String>,
@@ -202,6 +273,7 @@ fn choose_hands(
     model_file: &str,
     anim_skeleton: Option<&AnimSkeleton>,
     notes: &mut Vec<String>,
+    problems: &mut Vec<SceneProblem>,
     cancel: &CancelFlag,
 ) -> Result<(String, Option<Prepared>, Option<String>)> {
     let preview_model = field(fields, "previewModel");
@@ -210,24 +282,27 @@ fn choose_hands(
     }
     if let Some(chosen) = choice.hands.as_deref().map(str::trim).filter(|h| !h.is_empty())
         && pd.data.gdt.find_typed(chosen, "xmodel").is_some()
-        && let Some(m) = try_prepare(pd, chosen, notes)
     {
-        return Ok((chosen.to_owned(), Some(m), Some("chosen".into())));
+        match try_prepare(pd, chosen, notes) {
+            Some(m) => return Ok((chosen.to_owned(), Some(m), Some("chosen".into()))),
+            None => problems.push(draw_problem("hands", chosen)),
+        }
     }
-    let mut candidates: Vec<(String, String)> = Vec::new();
-    if let Some(w) = weapon
-        && let Some(h) = w.hands.as_deref().filter(|h| !h.is_empty())
-    {
-        candidates.push((h.to_owned(), format!("handModel of {}", w.weapon)));
-    }
-    if let Some(s) = pd.weapons.common_hands(&pd.source_data(), Some(model_file)) {
-        let via = if s.anims == 1 { "previewModel of an anim on this skeleton".to_owned() } else { format!("previewModel of {} anims on this skeleton", s.anims) };
-        candidates.push((s.model, via));
-    }
-    if let Some(last) = choice.last_hands.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
-        candidates.push((last.to_owned(), "last chosen".into()));
-    }
+    let weapon_hands = weapon
+        .and_then(|w| w.hands.as_deref().filter(|h| !h.is_empty()).map(|h| (h.to_owned(), format!("handModel of {}", w.weapon))));
+    let candidates = hand_candidates(choice, weapon_hands, || {
+        pd.weapons.common_hands(&pd.source_data(), Some(model_file)).map(|s| {
+            let via = if s.anims == 1 {
+                "previewModel of an anim on this skeleton".to_owned()
+            } else {
+                format!("previewModel of {} anims on this skeleton", s.anims)
+            };
+            (s.model, via)
+        })
+    });
     let mut tried: Vec<String> = Vec::new();
+    // What went wrong with a candidate is said only when no candidate ends up drawn.
+    let mut pending: Vec<SceneProblem> = Vec::new();
     for (name, via) in candidates {
         check(cancel)?;
         if tried.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
@@ -237,7 +312,10 @@ fn choose_hands(
         if pd.data.gdt.find_typed(&name, "xmodel").is_none() {
             continue;
         }
-        let Some(model) = try_prepare(pd, &name, notes) else { continue };
+        let Some(model) = try_prepare(pd, &name, notes) else {
+            pending.push(draw_problem("hands", &name));
+            continue;
+        };
         let Some(anim_sk) = anim_skeleton else { return Ok((name, Some(model), Some(via))) };
         if model.model.lods.is_empty() {
             return Ok((name, Some(model), Some(via)));
@@ -246,10 +324,14 @@ fn choose_hands(
         match off {
             Some((d, _)) if d <= FIT_TOLERANCE => return Ok((name, Some(model), Some(via))),
             // A model sharing no joints with the anim isn't hands at all: passed over without a word.
-            Some((d, bone)) => notes.push(format!("{name} ({via}) skipped: joints off the anim skeleton by up to {d:.1} in ({bone})")),
+            Some((d, bone)) => {
+                notes.push(format!("{name} ({via}) skipped: joints off the anim skeleton by up to {d:.1} in ({bone})"));
+                pending.push(fit_problem("hands", &name, &via, d, &bone));
+            }
             None => {}
         }
     }
+    problems.extend(pending);
     Ok((String::new(), None, None))
 }
 
@@ -259,13 +341,18 @@ fn choose_gun(
     candidates: &[(String, String)],
     anim_skeleton: Option<&AnimSkeleton>,
     notes: &mut Vec<String>,
+    problems: &mut Vec<SceneProblem>,
 ) -> Option<(String, Prepared, String)> {
-    let mut misfits: Vec<(String, Prepared, String, String)> = Vec::new();
+    let mut misfits: Vec<(String, Prepared, String, String, SceneProblem)> = Vec::new();
+    let mut undrawn: Vec<SceneProblem> = Vec::new();
     for (gun, via) in candidates {
         if gun.eq_ignore_ascii_case("none") {
             return None;
         }
-        let Some(model) = try_prepare(pd, gun, notes) else { continue };
+        let Some(model) = try_prepare(pd, gun, notes) else {
+            undrawn.push(draw_problem("gun", gun));
+            continue;
+        };
         let off = if via == "chosen" || model.model.lods.is_empty() {
             None
         } else {
@@ -273,17 +360,22 @@ fn choose_gun(
         };
         match off {
             Some((d, bone)) if d > FIT_TOLERANCE => {
-                misfits.push((gun.clone(), model, via.clone(), format!("joints off the anim skeleton by up to {d:.1} in ({bone})")));
+                let why = format!("joints off the anim skeleton by up to {d:.1} in ({bone})");
+                misfits.push((gun.clone(), model, via.clone(), why, fit_problem("gun", gun, via, d, &bone)));
             }
             _ => {
-                for (g, _, v, why) in &misfits {
+                for (g, _, v, why, _) in &misfits {
                     notes.push(format!("{g} ({v}) skipped: {why}"));
                 }
                 return Some((gun.clone(), model, via.clone()));
             }
         }
     }
-    let (g, m, v, why) = misfits.into_iter().next()?;
+    let Some((g, m, v, why, problem)) = misfits.into_iter().next() else {
+        problems.extend(undrawn);
+        return None;
+    };
+    problems.push(problem);
     Some((g, m, format!("{v}; {why}")))
 }
 
@@ -300,6 +392,7 @@ pub fn prepare_viewmodel(
     cancel: &CancelFlag,
 ) -> Result<ViewmodelScene> {
     let mut notes: Vec<String> = Vec::new();
+    let mut problems: Vec<SceneProblem> = Vec::new();
     let model_file = field(fields, "model").to_owned();
     let (anim_bin, anim_mesh) = if model_file.is_empty() {
         (None, None)
@@ -315,7 +408,7 @@ pub fn prepare_viewmodel(
     check(cancel)?;
 
     let (mut hands, hands_model, hands_via) =
-        choose_hands(pd, fields, choice, weapon.as_ref(), &model_file, base_skeleton.as_deref(), &mut notes, cancel)?;
+        choose_hands(pd, fields, choice, weapon.as_ref(), &model_file, base_skeleton.as_deref(), &mut notes, &mut problems, cancel)?;
     let primary = match (&hands_model, anim_mesh) {
         (Some(m), _) => {
             notes.insert(0, match &hands_via {
@@ -356,7 +449,7 @@ pub fn prepare_viewmodel(
         gun_tag = weapon.as_ref().map_or_else(|| "tag_weapon".to_owned(), |w| w.gun_tag.clone());
     }
     let mut members: Vec<(Prepared, Option<String>)> = Vec::new();
-    if let Some((gun, gun_model, gun_via)) = choose_gun(pd, &candidates, base_skeleton.as_deref(), &mut notes) {
+    if let Some((gun, gun_model, gun_via)) = choose_gun(pd, &candidates, base_skeleton.as_deref(), &mut notes, &mut problems) {
         members.push((gun_model, Some(gun_tag.clone())));
         let via = match &for_weapon {
             Some(f) if f.gun_model.eq_ignore_ascii_case(&gun) => f.via.clone(),
@@ -367,9 +460,12 @@ pub fn prepare_viewmodel(
             && w.gun_model.eq_ignore_ascii_case(&gun)
         {
             for a in &w.attachments {
-                if let Some(am) = try_prepare(pd, &a.model, &mut notes) {
-                    members.push((am, Some(a.tag.clone())));
-                    notes.push(format!("{} at {}", a.model, a.tag));
+                match try_prepare(pd, &a.model, &mut notes) {
+                    Some(am) => {
+                        members.push((am, Some(a.tag.clone())));
+                        notes.push(format!("{} at {}", a.model, a.tag));
+                    }
+                    None => problems.push(draw_problem("attachment", &a.model)),
                 }
             }
         }
@@ -398,6 +494,7 @@ pub fn prepare_viewmodel(
         description: notes.join(" · "),
         hands: hands_model.is_some().then_some(hands),
         hands_via: if hands_model.is_some() { hands_via } else { None },
+        problems,
     })
 }
 
@@ -531,6 +628,52 @@ mod tests {
     fn options_are_the_previews() {
         assert!(model_options().skip_broken_materials && !model_options().decal_underlay);
         assert!(material_options().skip_broken_materials && material_options().decal_underlay);
+    }
+
+    fn pair(name: &str, via: &str) -> Option<(String, String)> {
+        Some((name.to_owned(), via.to_owned()))
+    }
+
+    fn names(v: &[(String, String)]) -> Vec<&str> {
+        v.iter().map(|(n, _)| n.as_str()).collect()
+    }
+
+    #[test]
+    fn hands_are_looked_for_in_the_order_the_switch_sets() {
+        let mut choice = ViewmodelChoice {
+            default_hands: Some("mine".into()),
+            prefer_default: true,
+            last_hands: Some("last".into()),
+            ..ViewmodelChoice::default()
+        };
+        let weapon = || pair("gunhands", "handModel of w");
+        let sib = || pair("sib", "previewModel of an anim on this skeleton");
+        let on = hand_candidates(&choice, weapon(), sib);
+        assert_eq!(names(&on), ["mine", "gunhands", "sib", "last"]);
+        assert_eq!(on[0].1, "your default");
+        choice.prefer_default = false;
+        assert_eq!(names(&hand_candidates(&choice, weapon(), sib)), ["gunhands", "mine", "sib", "last"]);
+    }
+
+    #[test]
+    fn a_missing_default_or_weapon_leaves_the_rest_in_order() {
+        let choice = ViewmodelChoice { default_hands: Some("  ".into()), prefer_default: true, ..ViewmodelChoice::default() };
+        assert_eq!(names(&hand_candidates(&choice, pair("gunhands", "handModel of w"), || None)), ["gunhands"]);
+        let choice = ViewmodelChoice { default_hands: Some("mine".into()), ..ViewmodelChoice::default() };
+        assert_eq!(names(&hand_candidates(&choice, None, || pair("sib", "x"))), ["mine", "sib"]);
+        assert!(hand_candidates(&ViewmodelChoice::default(), None, || None).is_empty());
+    }
+
+    #[test]
+    fn the_problem_chip_names_what_is_wrong() {
+        let fit = |t: &str| SceneProblem { kind: ProblemKind::Fit, part: "gun".into(), text: t.into() };
+        let draw = |p: &str| SceneProblem { kind: ProblemKind::Draw, part: p.into(), text: format!("{p} bad") };
+        assert_eq!(problem_chip(&[]), None);
+        assert_eq!(problem_chip(&[fit("a")]), Some(("1 fit issue".into(), "a".into())));
+        assert_eq!(problem_chip(&[draw("hands")]).map(|c| c.0), Some("hands couldn't load".into()));
+        assert_eq!(problem_chip(&[fit("a"), fit("b")]), Some(("2 fit issues".into(), "a\nb".into())));
+        assert_eq!(problem_chip(&[draw("hands"), draw("gun")]).map(|c| c.0), Some("2 parts couldn't load".into()));
+        assert_eq!(problem_chip(&[fit("a"), draw("gun")]).map(|c| c.0), Some("2 issues".into()));
     }
 
     #[test]

@@ -204,6 +204,7 @@ impl Pane {
             });
         }
         self.caption = None;
+        self.problems.clear();
         self.warnings.clear();
         self.error = error;
         if let Some(r) = &mut self.recoil {
@@ -248,7 +249,7 @@ impl Pane {
                 let f = fields.iter().find(|(k, _)| k.eq_ignore_ascii_case("filename")).map(|(_, v)| v.trim().to_owned()).unwrap_or_default();
                 (!f.is_empty()).then(|| ap_render::preview::load::anim_file(&pd, &f)).flatten()
             };
-            let choice = ViewmodelChoice { hands: None, gun: Some(plan.viewmodel.gun_model.clone()), last_hands };
+            let choice = ViewmodelChoice { hands: None, gun: Some(plan.viewmodel.gun_model.clone()), last_hands, ..ViewmodelChoice::default() };
             let scene = compose::prepare_viewmodel(&pd, &plan.idle_anim, &plan.idle_fields, &choice, raw(&plan.idle_fields).as_deref(), Some(plan.viewmodel.clone()), &flag)
                 .map_err(|e| format!("{e:#}"))?;
             let (ads, ads_note) = match (&plan.ads_anim, &plan.ads_fields) {
@@ -317,7 +318,10 @@ impl Pane {
             r.pose = Some(Box::new(RigPose::new(model, attached, rig, blend)));
             r.kick = None;
         });
-        self.caption = Some(recoil_plan::caption(&scene.description, &plan.idle_anim, ads.as_ref().and(plan.ads_anim.as_deref()), has_tag).into());
+        let caption = recoil_plan::caption(&scene.description, &plan.idle_anim, ads.as_ref().and(plan.ads_anim.as_deref()), has_tag);
+        self.log_event(&format!("caption | {caption}"));
+        self.caption = Some(caption.into());
+        self.problems = scene.problems.clone();
         self.error = (!animated).then(|| "The viewmodel has no skeleton to animate.".to_owned());
         self.frame_on(framing);
         self.push_camera(cx);
