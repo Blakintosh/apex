@@ -17,7 +17,7 @@ pub struct TypeOption {
     pub count: usize,
     /// The chip it adds: `type:weapon`.
     pub token: String,
-    value: String,
+    pub(super) value: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub struct GdtOption {
     pub count: usize,
     /// The chip it adds: `gdt:zm_weapons`, or the path when another GDT shares the short name; quoted around a space.
     pub token: String,
-    value: String,
+    pub(super) value: String,
 }
 
 /// Every type and GDT of the install.

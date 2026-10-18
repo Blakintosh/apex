@@ -25,6 +25,8 @@ pub(crate) mod filters;
 pub(crate) mod pane;
 mod rows;
 pub(crate) mod search_menu;
+pub(crate) mod suggest;
+mod suggest_view;
 pub(crate) mod view;
 
 use rows::{Row, Tree, group_marks};
@@ -95,6 +97,10 @@ pub struct Explorer {
     options: RefCell<Option<Rc<filters::Options>>>,
     /// The popover's "Find a type or GDT" box.
     find: Entity<TextInput>,
+    /// The search box's suggestions (suggest.rs): which is highlighted, whether Esc closed them.
+    suggest: suggest::Pick,
+    /// The search box has the keyboard, which is when it suggests.
+    search_focused: bool,
     /// The asset the tabs have open, which the unfiltered tree opens the GDT of (AP-BRW-10). The workbench keeps it.
     pub(crate) active: Rc<Cell<Option<RecordId>>>,
     /// How many assets each GDT held when the list was last built.
@@ -111,6 +117,8 @@ pub struct Explorer {
     pub(crate) stock: crate::stock::explorer::ExplorerStock,
     _input_events: Subscription,
     _find_events: Subscription,
+    /// The keys the suggestions take before anything else sees them (Tab would otherwise move focus on).
+    _suggest_keys: Subscription,
 }
 
 impl Explorer {
@@ -119,6 +127,10 @@ impl Explorer {
         let events = cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
             match event {
                 TextInputEvent::Change => this.on_typed(window, cx),
+                TextInputEvent::Focus | TextInputEvent::Blur => {
+                    this.search_focused = matches!(event, TextInputEvent::Focus);
+                    cx.notify();
+                }
                 // Enter opens the top result as a kept tab (AP-BRW).
                 TextInputEvent::PressEnter { .. } => {
                     this.flush_typed(cx);
@@ -127,13 +139,19 @@ impl Explorer {
                         cx.emit(Open { id, preview: false });
                     }
                 }
-                _ => {}
             }
         });
         let find = cx.new(|cx| text_input("Find a type or GDT", window, cx));
         let find_events = cx.subscribe(&find, |_: &mut Self, _, event: &TextInputEvent, cx| {
             if matches!(event, TextInputEvent::Change) {
                 cx.notify();
+            }
+        });
+        let me = cx.weak_entity();
+        let suggest_keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let Some(key) = suggest::Key::of(&event.keystroke) else { return };
+            if me.update(cx, |e, cx| e.suggest_key(key, window, cx)).unwrap_or(false) {
+                cx.stop_propagation();
             }
         });
         let mut this = Explorer {
@@ -157,6 +175,8 @@ impl Explorer {
             existing: Existing::default(),
             options: RefCell::new(None),
             find,
+            suggest: Default::default(),
+            search_focused: false,
             active: Rc::new(Cell::new(None)),
             seen: std::collections::HashMap::new(),
             filter_scroll: UniformListScrollHandle::new(),
@@ -168,6 +188,7 @@ impl Explorer {
             stock: Default::default(),
             _input_events: events,
             _find_events: find_events,
+            _suggest_keys: suggest_keys,
         };
         // Apex starts by loading the GDTs.
         this.set_loading(true, cx);
@@ -496,6 +517,56 @@ impl Explorer {
             self.auto.clear();
             crate::stock::explorer::reset_pages(self);
             self.reapply(cx);
+        }
+    }
+
+    /// What is typed in the search box while it has the keyboard and the caret is at the end of it (where suggestions
+    /// apply).
+    fn suggest_text(&self, cx: &App) -> Option<String> {
+        if !self.search_focused {
+            return None;
+        }
+        let input = self.input.read(cx);
+        let text = input.value().to_string();
+        (input.cursor() == text.len() && input.selected_range().is_empty()).then_some(text)
+    }
+
+    /// What the search box suggests for what is typed in it, and the highlighted entry.
+    pub(crate) fn suggestions(&mut self, cx: &App) -> Option<(suggest::Suggestions, usize)> {
+        let text = self.suggest_text(cx)?;
+        let options = self.filter_options(cx);
+        self.suggest.view(&text, &options)
+    }
+
+    /// A key in the search box while it suggests: true when the list took it.
+    pub(crate) fn suggest_key(&mut self, key: suggest::Key, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.suggest_text(cx) else { return false };
+        let options = self.filter_options(cx);
+        match self.suggest.press(key, &text, &options) {
+            suggest::Reply::Pass => false,
+            suggest::Reply::Taken => {
+                cx.notify();
+                true
+            }
+            suggest::Reply::Complete(next) => {
+                self.input.update(cx, |input, cx| input.replace_all(next, window, cx));
+                cx.notify();
+                true
+            }
+        }
+    }
+
+    /// Completes entry `index` of the list, which was clicked.
+    pub(crate) fn suggest_pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value().to_string();
+        let options = self.filter_options(cx);
+        let Some((suggestions, _)) = self.suggest.view(&text, &options) else { return };
+        if let Some(next) = suggest::complete(&text, &suggestions, index) {
+            self.input.update(cx, |input, cx| {
+                input.replace_all(next, window, cx);
+                input.focus(window, cx);
+            });
+            cx.notify();
         }
     }
 

@@ -7,7 +7,11 @@ use std::rc::Rc;
 use ap_model::query;
 use titanium::prelude::*;
 
+use titanium::actions::gpui::{App, Window};
+
 use super::filters::{self, Line};
+use super::suggest;
+use super::suggest_view::{self, Anchor, PickFn};
 use super::{Explorer, Grouping};
 use crate::commands::{self, Command};
 use crate::workbench::Workbench;
@@ -34,6 +38,7 @@ impl Workbench {
         let chips_target = self.explorer.clone();
         let bench = cx.entity();
         let menu_bench = cx.entity();
+        let suggestions = self.explorer.update(cx, |e, cx| e.suggestions(cx));
         let e = self.explorer.read(cx);
         let grouped_by_type = e.grouping() == Grouping::Type;
         let search = ChipSearchField::new("explorer-search", "Search assets", &e.input, e.chips())
@@ -92,11 +97,27 @@ impl Workbench {
         };
         Card::new()
             .grow()
-            .child(vstack().pad(Space::S2).child(search))
+            .child(vstack().pad(Space::S2).child(self.suggesting(search, suggestions, cx)))
             .child(self.section_line(cx))
             .child(vstack().pad_x(Space::S3).children((!note.is_empty()).then(|| text(Text::Caption, note).fg(Fg::Subtle))).children(stock_extras))
             .children(facets)
             .child(tree)
+    }
+
+    /// The search box with its suggestions hanging under it.
+    fn suggesting(
+        &self,
+        search: ChipSearchField,
+        suggestions: Option<(suggest::Suggestions, usize)>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picks = self.explorer.clone();
+        let list = suggestions.map(|(s, selected)| {
+            let pick: PickFn =
+                Rc::new(move |i, window, cx| picks.update(cx, |e, cx| e.suggest_pick(i, window, cx)));
+            suggest_view::popup(&s, selected, Anchor::Below, pick, cx)
+        });
+        suggest_view::hang(search, list)
     }
 
     /// What is listed (or how much of it, while anything filters) and the Filters, Group and ⋯ buttons (AP-BRW-09).
