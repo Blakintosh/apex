@@ -146,12 +146,12 @@ catalog! {
     Redo = "Redo", "Edit", "↷", Window, ["ctrl-shift-z", "ctrl-y"], "", false, None;
     FilterProperties = "Filter properties", "Edit", "⌕", Window, ["ctrl-f"], "find search", false, None;
     // ── Editor views (APE's View menu: Normal / Specified / Non-Default) ──
-    ShowAllProperties = "Show all properties", "Editor", "≡", Window, [], "normal view", false, None;
-    ShowSetProperties = "Show set properties", "Editor", "◉", Window, [], "view specified values held", false, None;
+    ShowAllProperties = "Show all properties", "Editor", "≡", Window, [], "normal view", true, None;
+    ShowSetProperties = "Show set properties", "Editor", "◉", Window, [], "view specified values held", true, None;
     AddProperty = "Add property", "Editor", "+", Window, [], "set key unset new show", false, None;
-    ShowChangedProperties = "Show changed properties", "Editor", "●", Window, [], "view session edits", false, None;
-    ShowProblemProperties = "Show properties with problems", "Editor", "⚠", Window, [], "view validation errors", false, None;
-    ShowOverrides = "Show overrides", "Editor", "◐", Window, [], "view specified parent differs", false, None;
+    ShowChangedProperties = "Show changed properties", "Editor", "●", Window, [], "view session edits", true, None;
+    ShowProblemProperties = "Show properties with problems", "Editor", "⚠", Window, [], "view validation errors", true, None;
+    ShowOverrides = "Show overrides", "Editor", "◐", Window, [], "view specified parent differs", true, None;
     // ── Tabs ──
     NewTab = "New tab…", "Tab", "+", Window, ["ctrl-t"], "open", false, None;
     CloseTab = "Close tab", "Tab", "✕", Window, ["ctrl-w"], "", false, None;

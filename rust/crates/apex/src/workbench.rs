@@ -720,6 +720,10 @@ impl Workbench {
         // The mouse's back and forward buttons walk the history (AP-WIN-18).
         let nav = cx.entity();
         let scope = scope.on_navigate(move |forward, window, cx| {
+            // Not over a dialog, the palette or a full-card overlay (AP-SHELL-29, AP-EDT-06).
+            if titanium::overlay::is_dialog_open(window, cx) || nav.read(cx).overlays.any_open() {
+                return;
+            }
             nav.update(cx, |b, cx| b.run(if forward { Command::Forward } else { Command::Back }, window, cx));
         });
         let tabs = self.render_tabs(cx);

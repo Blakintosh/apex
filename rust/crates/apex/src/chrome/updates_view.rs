@@ -228,6 +228,7 @@ pub const POPUP_WIDTH: f32 = 420.;
 pub const POPUP_AT: (f32, f32) = (8., 36.);
 
 /// The notes' scroll area is this high at most (`ListHeight::Tall`, 380).
+#[cfg(test)]
 pub const NOTES_HEIGHT: f32 = 380.;
 
 /// The link to every release shows once real notes did, and only for an https address (0.4.4's `HasWhatsNewUrl`).

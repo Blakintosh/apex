@@ -67,6 +67,12 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
         return Some(why);
     }
     match command {
+        // The Set view and Add property are for forms; an animation's properties live in its panel (AP-CMD-31).
+        Command::AddProperty | Command::ShowSetProperties
+            if bench.active_editor().is_some_and(|e| e.read(cx).is_anim_tab()) =>
+        {
+            Some("An animation's properties are in its panel")
+        }
         Command::GoToProperty | Command::FilterProperties | Command::AddProperty | Command::ShowAllProperties => {
             asset(active.is_some())
         }
@@ -169,6 +175,13 @@ pub fn checked(bench: &Workbench, command: Command, cx: &App) -> Option<bool> {
         Command::GroupByGdt => Some(bench.explorer.read(cx).grouping() == crate::explorer::Grouping::Gdt),
         Command::GroupByType => Some(bench.explorer.read(cx).grouping() == crate::explorer::Grouping::Type),
         Command::ToggleInspector => Some(bench.inspector),
+        // The editor's views are toggles on the open tab's view (AP-CMD-31); Radiant sync is the saved setting (AP-CMD-41).
+        Command::ShowAllProperties => bench.active_editor().map(|e| e.read(cx).view() == crate::editor::form::View::All),
+        Command::ShowSetProperties => bench.active_editor().map(|e| e.read(cx).view() == crate::editor::form::View::Set),
+        Command::ShowChangedProperties => bench.active_editor().map(|e| e.read(cx).view() == crate::editor::form::View::Changed),
+        Command::ShowProblemProperties => bench.active_editor().map(|e| e.read(cx).view() == crate::editor::form::View::Problems),
+        Command::ShowOverrides => bench.active_editor().map(|e| e.read(cx).view() == crate::editor::form::View::Overrides),
+        Command::SyncWithRadiant => Some(bench.persist.read(cx).radiant_enabled(cx)),
         Command::ShowProblemAssets => {
             Some(bench.explorer.read(cx).has_chip("is:problems") && bench.chrome.explorer_visible)
         }

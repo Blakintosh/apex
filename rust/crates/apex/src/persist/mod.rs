@@ -30,7 +30,9 @@ use ap_model::record::RecordId;
 use ap_model::store::StoreEvent;
 use titanium::prelude::*;
 
-pub use alerts::{AlertAction, Alerts};
+#[cfg(test)]
+pub use alerts::Alerts;
+pub use alerts::AlertAction;
 #[cfg(test)]
 pub(crate) use session::crash_flush;
 

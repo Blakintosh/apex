@@ -595,6 +595,11 @@ impl AssetEditor {
         opened
     }
 
+    /// The view the form shows now (the View menu's check).
+    pub fn view(&self) -> View {
+        self.view
+    }
+
     pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
         if self.view != view {
             self.view = view;

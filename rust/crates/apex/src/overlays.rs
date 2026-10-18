@@ -189,6 +189,11 @@ pub struct Overlays {
 }
 
 impl Overlays {
+    /// Table mode, Compare or Stock sounds covers the card.
+    pub fn any_open(&self) -> bool {
+        self.table.is_some() || self.compare.is_some() || self.sounds.is_some()
+    }
+
     /// The element drawn instead of the editor, when one is open.
     pub fn element(&self) -> Option<AnyElement> {
         if let Some((s, _)) = &self.sounds {

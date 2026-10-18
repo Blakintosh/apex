@@ -30,6 +30,7 @@ impl StatusLine {
         self.text.as_ref()
     }
 
+    #[cfg(test)]
     pub fn is_progress(&self) -> bool {
         self.progress
     }
