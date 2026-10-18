@@ -2,7 +2,7 @@
 //! pill goes for a width, the ruler's labels, hit testing and the snap of a dragged marker. Text widths come from the
 //! caller, so this is tested without a window.
 
-use super::model::Lane;
+use super::model::{Lane, NoteKind};
 
 /// The label column, then the track; the right inset keeps the last frame's label inside.
 pub const LABEL_WIDTH: f32 = 84.;
@@ -15,7 +15,7 @@ pub const PILL_HEIGHT: f32 = 22.;
 const ROW_GAP: f32 = 2.;
 const LANE_PAD: f32 = 3.;
 /// The table's row, its header, and the transport row and two dividers above the lanes (AP-NOTE-08).
-pub const ROW_HEIGHT: f32 = 32.;
+pub const ROW_HEIGHT: f32 = 30.;
 pub const TABLE_HEADER: f32 = 28.;
 pub const TRANSPORT_HEIGHT: f32 = 40.;
 pub const MIN_TABLE_ROWS: usize = 3;
@@ -25,6 +25,55 @@ const SNAP_PIXELS: f32 = 6.;
 pub const FINE_FACTOR: f32 = 0.25;
 const MIN_PILL_SPAN: f32 = 64.;
 const MAX_ROWS: usize = 3;
+
+/// The least a frame is wide at zoom 1, so a chip's label stays readable; the track scrolls when the frames need more
+/// than the lanes have. The zoom runs from half to four times that.
+pub const BASE_PX_PER_FRAME: f32 = 14.;
+pub const ZOOM_MIN: f32 = 0.5;
+pub const ZOOM_MAX: f32 = 4.;
+const ZOOM_STEP: f32 = 1.25;
+
+/// The whole width of the lanes' content for a viewport: the lanes' own width, or what `last_frame` frames need at
+/// `zoom`, whichever is more.
+pub fn content_width(viewport: f32, last_frame: i32, zoom: f32) -> f32 {
+    if last_frame <= 0 {
+        return viewport;
+    }
+    viewport.max(LABEL_WIDTH + RIGHT_INSET + last_frame as f32 * BASE_PX_PER_FRAME * zoom)
+}
+
+/// The farthest the track scrolls.
+pub fn max_scroll(content: f32, viewport: f32) -> f32 {
+    (content - viewport).max(0.)
+}
+
+/// A zoom one step in (`dir` > 0) or out (< 0), kept in range.
+pub fn zoom_step(zoom: f32, dir: i32) -> f32 {
+    let z = if dir > 0 { zoom * ZOOM_STEP } else if dir < 0 { zoom / ZOOM_STEP } else { zoom };
+    // Snapped to a hundredth, so a step in and a step out come back to the same number.
+    ((z * 100.).round() / 100.).clamp(ZOOM_MIN, ZOOM_MAX)
+}
+
+/// The scroll after the track grew from `old` to `new` wide, keeping the frame under `cursor` (a viewport x) where it was.
+pub fn zoom_scroll(scroll: f32, cursor: f32, old: f32, new: f32, viewport: f32) -> f32 {
+    let t = ((scroll + cursor - LABEL_WIDTH) / (old - LABEL_WIDTH - RIGHT_INSET).max(1.)).clamp(0., 1.);
+    let x = LABEL_WIDTH + t * (new - LABEL_WIDTH - RIGHT_INSET).max(1.);
+    (x - cursor).clamp(0., max_scroll(new, viewport))
+}
+
+/// The scroll that brings content x `x` into the visible track (a page over, with a margin), or the same scroll.
+pub fn reveal(scroll: f32, x: f32, content: f32, viewport: f32) -> f32 {
+    const MARGIN: f32 = 40.;
+    if x >= scroll + LABEL_WIDTH + MARGIN * 0.25 && x <= scroll + viewport - MARGIN * 0.25 {
+        return scroll;
+    }
+    (x - LABEL_WIDTH - MARGIN).clamp(0., max_scroll(content, viewport))
+}
+
+/// A pointer x in the lanes' own coordinates as an x on the whole track: the label column doesn't scroll.
+pub fn to_content(x: f32, scroll: f32) -> f32 {
+    if x >= LABEL_WIDTH { x + scroll } else { x }
+}
 
 /// A note as the lanes draw it. `frame` is the note's own, even past the clip's end.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +86,7 @@ pub struct LaneMarker {
     pub can_retime: bool,
     pub problem: bool,
     pub silent: bool,
+    pub kind: NoteKind,
     pub tip: String,
 }
 
@@ -333,6 +383,7 @@ mod tests {
             can_retime: lane != Lane::FromAnim,
             problem: false,
             silent: false,
+            kind: NoteKind::Notify,
             tip: text.into(),
         }
     }
@@ -340,6 +391,54 @@ mod tests {
     /// 6 px a character.
     fn measure(s: &str) -> f32 {
         s.chars().count() as f32 * 6.
+    }
+
+    #[test]
+    fn zoom_gives_each_frame_its_least_width_and_scrolls_when_the_lanes_are_short() {
+        // 84 frames at 14 px: 1176 plus the label column and the inset; a 600 px viewport scrolls, a 2000 px one doesn't.
+        let need = LABEL_WIDTH + RIGHT_INSET + 84. * BASE_PX_PER_FRAME;
+        assert_eq!(content_width(600., 84, 1.), need);
+        assert_eq!(content_width(2000., 84, 1.), 2000.);
+        assert_eq!(content_width(600., 0, 1.), 600.);
+        assert_eq!(max_scroll(need, 600.), need - 600.);
+        assert_eq!(max_scroll(500., 600.), 0.);
+        // Half the zoom is half the frame width.
+        assert_eq!(content_width(600., 84, 0.5), LABEL_WIDTH + RIGHT_INSET + 84. * 7.);
+    }
+
+    #[test]
+    fn zoom_steps_stay_in_range_and_come_back() {
+        assert_eq!(zoom_step(1., 1), 1.25);
+        assert_eq!(zoom_step(zoom_step(1., 1), -1), 1.);
+        assert_eq!(zoom_step(ZOOM_MAX, 1), ZOOM_MAX);
+        assert_eq!(zoom_step(ZOOM_MIN, -1), ZOOM_MIN);
+        assert_eq!(zoom_step(1., 0), 1.);
+    }
+
+    #[test]
+    fn zoom_keeps_the_frame_under_the_cursor() {
+        let (viewport, last) = (600., 100);
+        let (old, new) = (content_width(viewport, last, 1.), content_width(viewport, last, 2.));
+        let (cursor, scroll) = (300., 100.);
+        let frame = frame_at(to_content(cursor, scroll), last, old);
+        let now = zoom_scroll(scroll, cursor, old, new, viewport);
+        let after = frame_at(to_content(cursor, now), last, new);
+        assert!((frame - after).abs() < 0.01, "{frame} vs {after}");
+        // Never scrolled past either end.
+        assert_eq!(zoom_scroll(0., LABEL_WIDTH, old, new, viewport), 0.);
+        assert!(zoom_scroll(9999., 599., old, new, viewport) <= max_scroll(new, viewport));
+    }
+
+    #[test]
+    fn reveal_pages_to_a_playhead_out_of_view_and_leaves_one_in_view() {
+        let (content, viewport) = (2000., 600.);
+        assert_eq!(reveal(0., 300., content, viewport), 0.);
+        assert_eq!(reveal(0., 900., content, viewport), 900. - LABEL_WIDTH - 40.);
+        assert_eq!(reveal(500., 120., content, viewport), 0.);
+        assert_eq!(reveal(0., 5000., content, viewport), max_scroll(content, viewport));
+        // The label column doesn't scroll.
+        assert_eq!(to_content(40., 300.), 40.);
+        assert_eq!(to_content(200., 300.), 500.);
     }
 
     #[test]

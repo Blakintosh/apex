@@ -94,7 +94,11 @@ pub struct Dock {
     lanes: Vec<Lane>,
     lane_markers: Vec<LaneMarker>,
     layout: Option<Layout>,
+    /// The lanes' own width as last drawn; the track is wider when its frames need it (`layout::content_width`).
     width: f32,
+    /// The zoom (1 is the least width a frame gets) and how far the track is scrolled sideways.
+    zoom: f32,
+    scroll: f32,
     widths: HashMap<String, f32>,
     pub(super) focus: FocusHandle,
     pub(super) focus_root: FocusHandle,
@@ -136,6 +140,8 @@ impl Dock {
             lane_markers: Vec::new(),
             layout: None,
             width: 600.,
+            zoom: 1.,
+            scroll: 0.,
             widths: HashMap::new(),
             focus: cx.focus_handle().tab_index(0).tab_stop(true),
             focus_root: cx.focus_handle(),
@@ -177,6 +183,9 @@ impl Dock {
             self.playing = v.playing;
             self.looping = v.looping;
             self.label = v.label.clone();
+        }
+        if self.playing {
+            self.reveal_playhead();
         }
         let clip = markers.is_some();
         let last = view.as_ref().map_or(0, |v| if clip { v.last_frame } else { 0 });
@@ -268,6 +277,7 @@ impl Dock {
                 can_retime: self.fields.get(&r.key).is_some_and(|f| f.can_retime),
                 problem: r.problem.is_some(),
                 silent: r.marker.is_silent(),
+                kind: r.kind(),
                 tip: r.tip(),
             })
             .collect();

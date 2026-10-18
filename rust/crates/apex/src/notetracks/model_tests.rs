@@ -248,3 +248,25 @@ fn ap_note_13_a_note_whose_action_was_empty_or_none_is_added() {
     assert!(!is_added(Some("Play Fx")));
     assert!(!is_added(None));
 }
+
+#[test]
+fn a_chips_kind_follows_its_action_and_the_xanims_own_notes_are_from_anim() {
+    assert_eq!(NoteKind::of_action(Some("Sound")), NoteKind::Sound);
+    assert_eq!(NoteKind::of_action(Some("Rumble")), NoteKind::Rumble);
+    assert_eq!(NoteKind::of_action(Some("Self Notify")), NoteKind::Notify);
+    assert_eq!(NoteKind::of_action(Some("Play Fx")), NoteKind::Notify);
+    assert_eq!(NoteKind::of_action(None), NoteKind::Notify);
+    let mut rows = Rows::default();
+    rows.sync(&[gdt("customnote0", 4, "Rumble", Some("a")), export("sndnt#fire", 4)]);
+    assert_eq!(rows.get("customnote0").unwrap().kind(), NoteKind::Rumble);
+    assert_eq!(rows.get("export:sndnt#fire@4").unwrap().kind(), NoteKind::FromAnim);
+}
+
+#[test]
+fn a_parameter_named_for_a_bone_or_tag_takes_the_bone_column() {
+    assert!(is_bone_param("Tag"));
+    assert!(is_bone_param("Bone name"));
+    assert!(is_bone_param("FX tag"));
+    assert!(!is_bone_param("Parameter 2"));
+    assert!(!is_bone_param("Stage"));
+}

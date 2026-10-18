@@ -121,6 +121,43 @@ impl NoteRow {
     }
 }
 
+/// What a note does, for the colour of its chip's stripe: a sound, a rumble, any other (script) notify, or one the
+/// xanim carries itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteKind {
+    Sound,
+    Rumble,
+    Notify,
+    FromAnim,
+}
+
+impl NoteKind {
+    /// An entry note's kind from its GDT action ("Sound", "Rumble", "Self Notify", "Play Fx"...).
+    pub fn of_action(action: Option<&str>) -> NoteKind {
+        let a = action.unwrap_or_default().to_ascii_lowercase();
+        if a.contains("sound") {
+            NoteKind::Sound
+        } else if a.contains("rumble") {
+            NoteKind::Rumble
+        } else {
+            NoteKind::Notify
+        }
+    }
+}
+
+/// Whether an action parameter named `title` is a bone (a tag): the table gives it the Bone column.
+pub fn is_bone_param(title: &str) -> bool {
+    let t = title.to_ascii_lowercase();
+    t.contains("bone") || t.split(|c: char| !c.is_alphanumeric()).any(|w| w == "tag")
+}
+
+impl NoteRow {
+    /// The kind of the note's chip.
+    pub fn kind(&self) -> NoteKind {
+        if self.is_read_only() { NoteKind::FromAnim } else { NoteKind::of_action(self.marker.action.as_deref()) }
+    }
+}
+
 /// The anim's loaded clip as its preview shows it: the timeline's markers, the xanim's own notes and its last frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Clip<'a> {

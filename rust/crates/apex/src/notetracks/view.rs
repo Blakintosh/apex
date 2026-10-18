@@ -2,11 +2,15 @@
 //! row, the lanes as a scene of pills, and the table's rows.
 
 use titanium::actions::Focusable as _;
-use titanium::notes::{DockBody, LaneBand, ScrollBand, LaneKey, LanePill, LanesPointer, LanesScene, NoteLanes, NoteRowFrame, lane_text_width};
+use titanium::notes::{
+    DockBody, LaneBand, LaneKey, LanePill, LanesPointer, LanesScene, LanesWheel, NoteLanes, NoteRowFrame, NoteTableHeader, ScrollBand,
+    lane_text_width,
+};
 use titanium::prelude::*;
+use titanium::theme::Kind;
 
-use super::layout::{self, BOTTOM, LABEL_WIDTH, PILL_HEIGHT, RULER_HEIGHT, TOP};
-use super::model::{self, Lane};
+use super::layout::{self, BOTTOM, LABEL_WIDTH, PILL_HEIGHT, RULER_HEIGHT, TABLE_HEADER, TOP};
+use super::model::{self, Lane, NoteKind};
 use super::{Dock, Press};
 use crate::commands::act;
 use crate::editor::widgets::Widget;
@@ -15,6 +19,16 @@ use crate::editor::widgets::Widget;
 const EMPTY: &str = "No notes yet. + Add note (Insert) puts one at the playhead; double-click a lane to put one at its frame.";
 const NO_CLIP: &str = "The anim isn't loaded: notes edit in the table below";
 const EXPORTED: &str = "Exported in the xanim file: it has no GDT entry to edit";
+
+/// A chip's stripe: sound, rumble and script notifies take the palette's first three kinds, the xanim's own the fourth.
+fn stripe_kind(kind: NoteKind) -> Kind {
+    match kind {
+        NoteKind::Sound => Kind::A,
+        NoteKind::Rumble => Kind::B,
+        NoteKind::Notify => Kind::C,
+        NoteKind::FromAnim => Kind::D,
+    }
+}
 
 impl Dock {
     fn measure(&mut self, s: &str, window: &Window) -> f32 {
@@ -29,9 +43,61 @@ impl Dock {
         w
     }
 
+    /// The whole width of the track's content: the lanes' own, or wider when the frames need it.
+    fn content(&self) -> f32 {
+        layout::content_width(self.width, self.last_frame, self.zoom)
+    }
+
+    /// The scroll kept inside the track.
+    fn scroll_now(&self) -> f32 {
+        self.scroll.clamp(0., layout::max_scroll(self.content(), self.width))
+    }
+
+    /// The wheel over the lanes: Ctrl zooms about the pointer, otherwise the track scrolls sideways (when it can).
+    fn wheel(&mut self, w: LanesWheel, cx: &mut Context<Self>) -> bool {
+        if self.last_frame <= 0 {
+            return false;
+        }
+        if w.ctrl {
+            let dir = if w.dy < 0. || w.dx < 0. { 1 } else { -1 };
+            self.zoom_by(dir, w.x.max(LABEL_WIDTH), cx);
+            return true;
+        }
+        let (content, viewport) = (self.content(), self.width);
+        if content <= viewport + 0.5 {
+            return false;
+        }
+        let d = if w.dx.abs() > w.dy.abs() { w.dx } else { w.dy };
+        self.scroll = (self.scroll_now() + d).clamp(0., layout::max_scroll(content, viewport));
+        cx.notify();
+        true
+    }
+
+    /// One zoom step in (`dir` > 0) or out, keeping the frame under `cursor` (a lanes x) where it is.
+    fn zoom_by(&mut self, dir: i32, cursor: f32, cx: &mut Context<Self>) {
+        let (old, scroll) = (self.content(), self.scroll_now());
+        let zoom = layout::zoom_step(self.zoom, dir);
+        if (zoom - self.zoom).abs() < 1e-4 {
+            return;
+        }
+        self.zoom = zoom;
+        let new = self.content();
+        self.scroll = layout::zoom_scroll(scroll, cursor, old, new, self.width);
+        self.layout = None;
+        cx.notify();
+    }
+
+    /// While the clip plays, the track follows the playhead.
+    pub(super) fn reveal_playhead(&mut self) {
+        if self.last_frame > 0 {
+            let x = layout::x_of(self.frame, self.last_frame, self.content());
+            self.scroll = layout::reveal(self.scroll_now(), x, self.content(), self.width);
+        }
+    }
+
     fn current_layout(&mut self, window: &Window) -> layout::Layout {
         if let Some(l) = &self.layout
-            && (l.width - self.width).abs() < 0.5
+            && (l.width - self.content()).abs() < 0.5
             && l.last_frame == self.last_frame
         {
             return l.clone();
@@ -46,14 +112,15 @@ impl Dock {
         }
         let widths = &self.widths;
         let measure = |s: &str| widths.get(s).copied().unwrap_or(s.chars().count() as f32 * 6.);
-        let l = layout::layout(&self.lanes, &self.lane_markers, self.last_frame, self.width, &measure);
+        let l = layout::layout(&self.lanes, &self.lane_markers, self.last_frame, self.content(), &measure);
         self.layout = Some(l.clone());
         l
     }
 
     fn scene(&mut self, window: &Window) -> LanesScene {
         let l = self.current_layout(window);
-        let (width, last) = (self.width, self.last_frame);
+        // Everything is placed on the whole track (`width`); the lanes show `viewport` of it from `scroll`.
+        let (width, last, viewport, scroll) = (self.content(), self.last_frame, self.width, self.scroll_now());
         // The ruler's labels, measured.
         let mut probe: Vec<String> = Vec::new();
         if last > 0 {
@@ -92,6 +159,7 @@ impl Dock {
                     silent: m.silent,
                     past_end: p.past_end,
                     faded,
+                    kind: Some(stripe_kind(m.kind)),
                 }
             })
             .collect();
@@ -117,12 +185,14 @@ impl Dock {
             .as_ref()
             .filter(|_| self.tip_shown)
             .and_then(|k| l.pills.iter().find(|p| self.lane_markers[p.marker].key == *k).map(|p| (p, k)))
-            .map(|(p, _)| (p.x, p.y, SharedString::from(self.lane_markers[p.marker].tip.clone())));
+            .map(|(p, _)| (p.x - scroll, p.y, SharedString::from(self.lane_markers[p.marker].tip.clone())));
         LanesScene {
-            width,
+            width: viewport,
             height: l.height,
             track_left: LABEL_WIDTH,
             track_width: layout::track_width(width),
+            scroll_x: scroll,
+            well_width: layout::track_width(width).min(viewport - LABEL_WIDTH - 2.),
             ruler_top: TOP,
             ruler_height: RULER_HEIGHT,
             bottom: BOTTOM,
@@ -154,7 +224,15 @@ impl Dock {
     #[allow(clippy::too_many_lines, reason = "one match over the lanes' pointer events, as C#'s three handlers")]
     fn pointer(&mut self, e: LanesPointer, window: &mut Window, cx: &mut Context<Self>) {
         let Some(l) = self.layout.clone() else { return };
-        let (last, width) = (self.last_frame, self.width);
+        let (last, width) = (self.last_frame, self.content());
+        // The lanes report where the pointer is in their own view; the layout is of the whole track.
+        let at = |x: f32| layout::to_content(x, self.scroll_now());
+        let e = match e {
+            LanesPointer::Down { x, y, clicks, shift, alt } => LanesPointer::Down { x: at(x), y, clicks, shift, alt },
+            LanesPointer::Move { x, y, shift, alt, inside, pressed } => LanesPointer::Move { x: at(x), y, shift, alt, inside, pressed },
+            LanesPointer::Up { x, y } => LanesPointer::Up { x: at(x), y },
+            LanesPointer::Context { x, y } => LanesPointer::Context { x: at(x), y },
+        };
         match e {
             LanesPointer::Down { x, y, clicks, .. } => {
                 self.focus_visible = false;
@@ -368,6 +446,20 @@ impl Dock {
             .child(titanium::preview_parts::ActiveSpacer::new("dock-transport-space").on_double_click(move |_, cx| {
                 editor.update(cx, |e, cx| e.toggle_dock_folded(cx)).ok();
             }));
+        if self.has_clip && self.last_frame > 0 {
+            let (out, inn) = (this.clone(), this.clone());
+            let at = |d: &Dock| (LABEL_WIDTH + d.width) / 2.;
+            row = row
+                .child(
+                    IconButton::new("dock-zoom-out", Icon::Minus, "Zoom the timeline out (Ctrl + wheel)")
+                        .on_click(move |_, _, cx| out.update(cx, |d, cx| d.zoom_by(-1, at(d), cx))),
+                )
+                .child(text(Text::MonoSmall, format!("{:.0}%", self.zoom * 100.)).fg(Fg::Muted).tooltip("Timeline zoom"))
+                .child(
+                    IconButton::new("dock-zoom-in", Icon::Plus, "Zoom the timeline in (Ctrl + wheel)")
+                        .on_click(move |_, _, cx| inn.update(cx, |d, cx| d.zoom_by(1, at(d), cx))),
+                );
+        }
         if self.has_clip {
             let lp = this.clone();
             row = row.child(
@@ -391,7 +483,7 @@ impl Dock {
         let scene = self.scene(window);
         let selected_tip = self.selected.as_ref().and_then(|k| self.rows.get(k)).map(super::model::NoteRow::tip);
         let help = layout::announce(self.rows.len(), self.frame, self.last_frame, selected_tip.as_deref());
-        let (p, k, w, m) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
+        let (p, k, w, m, s) = (cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity());
         let natural = self.layout.as_ref().map_or(0., |l| l.height);
         let (band, _) = layout::split(self.body_height, natural);
         let lanes = NoteLanes::new("note-lanes", "Notetracks timeline", help, scene, &self.focus)
@@ -406,8 +498,10 @@ impl Dock {
                     }
                 })
             })
+            .on_wheel(move |wheel, _, cx| s.update(cx, |d, cx| d.wheel(wheel, cx)))
             .menu(move |x, y, _, cx| {
                 m.update(cx, |d, cx| {
+                    let x = layout::to_content(x, d.scroll_now());
                     let key = d.layout.as_ref().and_then(|l| l.hit(x, y)).map(|p| d.lane_markers[p.marker].key.clone());
                     key.map(|k| d.menu_for(&k, cx)).unwrap_or_default()
                 })
@@ -446,10 +540,12 @@ impl Dock {
                 }
             }
         };
-        let (action_cell, params_cell) = if row.is_read_only() {
+        let none = || text(Text::Body, "\u{2014}").fg(Fg::Subtle).into_any_element();
+        let (action_cell, params_cell, bone_cell) = if row.is_read_only() {
             (
                 text(Text::Mono, row.export_action()).fg(Fg::Muted).truncate().tooltip(EXPORTED).into_any_element(),
                 text(Text::Mono, row.export_param()).fg(Fg::Muted).truncate().tooltip(EXPORTED).into_any_element(),
+                none(),
             )
         } else {
             let mut action = hstack().grow().gap(Space::S0_5).align(Align::Center);
@@ -464,21 +560,27 @@ impl Dock {
                 }));
             }
             action = action.child(undo);
+            // A parameter named for a bone or tag has the Bone column; the others share Parameters.
+            let bone2 = f.show_param2 && model::is_bone_param(&f.param2_name);
+            let bone1 = !bone2 && f.show_param1 && model::is_bone_param(&f.param1_name);
             let mut params = hstack().grow().gap(Space::S2).align(Align::Center);
             if f.show_param1
+                && !bone1
                 && let Some(el) = field(f.param1)
             {
                 params = params.child(hstack().grow().child(el));
             }
             if f.show_param2
+                && !bone2
                 && let Some(el) = field(f.param2)
             {
                 params = params.child(hstack().width(Width::FieldShort).child(el));
             }
-            (action.into_any_element(), params.into_any_element())
+            let bone = if bone2 { field(f.param2) } else if bone1 { field(f.param1) } else { None };
+            (action.into_any_element(), params.into_any_element(), bone.unwrap_or_else(none))
         };
         let problem = row.problem.clone();
-        let warn = hstack().width(Width::Column24).children(problem.clone().map(|p| Glyph::new(Icon::Warning, Some(Intent::Danger), p)));
+        let warn = hstack().width(Width::IconSlot).children(problem.clone().map(|p| Glyph::new(Icon::Warning, Some(Intent::Danger), p)));
         let (press, menu_open) = (cx.entity(), cx.entity());
         let key = row.key.clone();
         let key2 = row.key.clone();
@@ -503,26 +605,25 @@ impl Dock {
                     })
                 });
             })
-            .child(hstack().width(Width::Column96).child(frame_cell))
-            .child(hstack().width(Width::Column64).child(text(Text::Body, row.track_text()).fg(Fg::Muted)))
-            .child(hstack().width(Width::Column180).child(action_cell))
+            .child(hstack().width(Width::Column56).child(frame_cell))
+            .child(hstack().width(Width::Column96).child(text(Text::Body, row.track_text()).fg(Fg::Muted)))
+            .child(hstack().width(Width::Column128).child(action_cell))
             .child(params_cell)
+            .child(hstack().width(Width::Column120).child(bone_cell))
             .child(warn)
             .into_any_element()
     }
 
     fn table(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let head = |t: &'static str| text(Text::Micro, t).fg(Fg::Subtle);
-        let header = hstack()
-            .gap(Space::S3)
-            .pad_x(Space::S3)
-            .pad_y(Space::S1_5)
-            .align(Align::Center)
-            .child(hstack().width(Width::Column96).child(head("Frame")))
-            .child(hstack().width(Width::Column64).child(head("Track")))
-            .child(hstack().width(Width::Column180).child(head("Action")))
+        // The header lays its cells out as a row does, so each lines up over its column.
+        let header = NoteTableHeader::new(TABLE_HEADER)
+            .child(hstack().width(Width::Column56).child(head("Frame")))
+            .child(hstack().width(Width::Column96).child(head("Track")))
+            .child(hstack().width(Width::Column128).child(head("Action")))
             .child(hstack().grow().child(head("Parameters")))
-            .child(hstack().width(Width::Column24));
+            .child(hstack().width(Width::Column120).child(head("Bone")))
+            .child(hstack().width(Width::IconSlot));
         let this = cx.entity();
         let list = FlowList::new("note-table", "Notes", &self.list, move |i, _, cx| this.update(cx, |d, cx| d.row_element(i, cx))).empty(EMPTY);
         vstack().grow().child(header).child(vstack().grow().child(list)).into_any_element()
