@@ -38,6 +38,8 @@ pub struct Chrome {
     /// Locate…'s last refusal, in the card's words (AP-SHELL-22), and whether one is being checked.
     pub(crate) locate_error: Option<SharedString>,
     pub(crate) locating: bool,
+    /// The no-install card has given Locate… the keyboard once (AP-SHELL-21); not again on every draw.
+    pub(crate) locate_focused: std::cell::Cell<bool>,
     /// The start page is showing sample data instead of an install (AP-BOOT-07).
     pub(crate) sample: bool,
     /// What's new is open now (a popup under the mark).
@@ -135,6 +137,7 @@ impl Chrome {
             explorer_width: saved.explorer_width,
             locate_error: None,
             locating: false,
+            locate_focused: std::cell::Cell::new(false),
             sample: false,
             whats_new_open: false,
             about_open: false,

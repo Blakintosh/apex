@@ -599,6 +599,19 @@ impl TableView {
 
     // ── Undo ────────────────────────────────────────────────────────────────
 
+    /// An edit made from outside the table (the bulk extension switch, AP-TBL-21) joins the table's undo stack and the
+    /// touched cells reload.
+    pub fn record_external(&mut self, batch: BatchId, records: Vec<RecordId>, text: String, cx: &mut Context<Self>) {
+        for &id in &records {
+            for c in 0..self.all.len() {
+                self.resync(id, c);
+            }
+        }
+        self.undo.push(Entry { batch, records, text, cell: None });
+        self.redo.clear();
+        self.edited(cx);
+    }
+
     /// Ctrl+Z / Ctrl+Y with the table open (AP-TBL-20): typing not yet committed is thrown away first; else the
     /// table's last edit, on each record whose newest step is still the table's.
     pub fn history(&mut self, undo: bool, window: &mut Window, cx: &mut Context<Self>) {

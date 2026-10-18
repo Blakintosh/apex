@@ -895,7 +895,11 @@ impl AssetEditor {
             Command::ShowChangedProperties => self.set_view(View::Changed, cx),
             Command::ShowProblemProperties => self.set_view(View::Problems, cx),
             Command::ShowOverrides if self.header.parent.is_some() => self.set_view(View::Overrides, cx),
-            Command::AddProperty => picker::open(cx.entity(), window, cx),
+            Command::AddProperty => {
+                // 0.4.4 switches to the Set view first, then opens the list (AP-CMD-31).
+                self.set_view(View::Set, cx);
+                picker::open(cx.entity(), window, cx)
+            }
             Command::UndoAllChanges => self.undo_all(window, cx),
             Command::GoToParent => self.open_parent(cx),
             Command::GoToReference => self.follow_focused(window, cx),

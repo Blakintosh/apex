@@ -94,6 +94,7 @@ impl AssetEditor {
         let button = |id: &'static str, label: &'static str, kind: ButtonKind, command: Command| {
             let this = this.clone();
             Button::new(id, label)
+                .tooltip(command.tip())
                 .kind(kind)
                 .size(ControlSize::Compact)
                 .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(command))))
@@ -168,6 +169,7 @@ impl AssetEditor {
         ];
         let this = cx.entity();
         let compare = Button::new("compare", "Compare")
+            .tooltip(Command::Compare.tip())
             .size(ControlSize::Compact)
             .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::Compare))));
         let crumb = text(Text::Caption, crumb_text(&h.gdt, &h.kind)).fg(Fg::Muted).tooltip(crumb_tip(&h.gdt, &h.kind));

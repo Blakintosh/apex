@@ -79,6 +79,7 @@ impl Workbench {
             return;
         }
         let selection = self.bulk_selection(cx);
+        let table = self.overlays.table.as_ref().map(|(t, _)| t.clone());
         let undo = Command::Undo.gesture_text();
         let batch = crate::table::new_batch();
         let now = clock::now();
@@ -89,11 +90,21 @@ impl Workbench {
             let done = ap_ext::asset::set_on(&mut d.store, &selection, &manifest, on, &of, batch, now);
             let status = ap_ext::asset::set_on_status(&manifest, on, &done, &undo);
             let back = format!("Turned {} {}", if on { "off" } else { "on" }, manifest.display_title());
-            d.store.record_switch(done.edited.clone(), batch, status.clone(), back, now);
+            if table.is_none() {
+                d.store.record_switch(done.edited.clone(), batch, status.clone(), back, now);
+            }
             cx.notify();
-            Some(status)
+            Some((status, done))
         });
-        if let Some(status) = status {
+        if let Some((status, done)) = status {
+            // With the table open the switch joins the table's own undo stack (AP-TBL-21), which Ctrl+Z reaches first.
+            if let Some(table) = &table {
+                let n = done.switching;
+                let verb = if on { "on" } else { "off" };
+                let title = doc.read(cx).extensions.manifest(manifest_id).map(|m| m.display_title().to_owned());
+                let text = format!("Turned {verb} {} for {n} asset{}", title.unwrap_or_default(), if n == 1 { "" } else { "s" });
+                table.update(cx, |t, cx| t.record_external(batch, done.edited.clone(), text, cx));
+            }
             self.follow_store(cx);
             self.set_note(status.into(), cx);
         }

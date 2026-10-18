@@ -48,18 +48,13 @@ AP-BRW-09, AP-UPD-09, AP-LINE-12 (already there); AP-CMD-41, AP-CMD-31, AP-SHELL
 
 ### Remaining
 
-- AP-TBL-21 / AP-BRW-45: with the table open, Ctrl+Z goes to the table's stack, which doesn't hold the bulk extension
-  switch, so the switch can't be undone until the table closes. (medium)
 - AP-PROP-10: text, choice and reference editors ignore assistive-tech SetValue (kit fields). (medium)
-- AP-CMD-31 (rest): Add property doesn't switch to Set until a pick. (low)
-- AP-CMD-06 (rest): buttons like Compare lack a "Name (keys)" tooltip. (low)
 - AP-LINE-10: table tag cells are plain text, no suggestions. (low)
 - AP-TBL-34: cells lack per-cell problem help text. (low)
-- AP-SHELL-21: Locate… not focused on open; Explorer and splitters stay enabled without an install. (low)
-- AP-SHELL-09: status line sits in the window status bar, not the sidebar foot. (low)
+- AP-SHELL-21: Explorer and splitters stay enabled without an install. (low)
+- AP-SHELL-09: status line sits in the window status bar, not the sidebar foot (skipped: moves a layout region, not small). (low)
 - AP-SHELL-28: preview resize grip at the corner, not the splitter. (low)
 - AP-SHELL-14: tab X never appears on keyboard focus (kit). (low)
-- AP-SHELL-20: recent rows lack the "name · full GDT path" tooltip (kit `ListRow` has no tooltip). (low)
 - AP-EDT-24: Tab into a toggle doesn't move the selection (kit Checkbox has no focus handle). (low)
 - AP-EDT-27: three link lists stacked, not tabbed. (low)
 - AP-PROP-31: off-list choice values show raw, not blank. (low)

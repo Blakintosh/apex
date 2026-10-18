@@ -268,7 +268,6 @@ impl Command {
     }
 
     /// "Rename… (F2)": the name, then every key (C# `TipFor`).
-    #[cfg(test)]
     pub fn tip(self) -> String {
         let info = self.info();
         if info.keys.is_empty() {

@@ -71,6 +71,7 @@ fn recent_page(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
             let gdt = ap_model::query::short_gdt(store.gdt(rec.gdt()).name());
             // The type's family dot, as the tabs and the Explorer show it; a kindless type keeps the column (AP-SHELL-20).
             ListRow::new(("recent", i), name.clone())
+                .tooltip(format!("{name} · {}", store.gdt(rec.gdt()).name()))
                 .kind(crate::explorer::kind_of(rec.type_name()))
                 .mono()
                 .detail(gdt)
@@ -114,7 +115,7 @@ fn session_card(me: &Entity<Workbench>, bench: &Workbench, changes: usize, asset
     let (headline, detail) = session_lines(changes, assets, kept);
     let run = |id: &'static str, label: &'static str, command: Command| {
         let me = me.clone();
-        Button::new(id, label).size(ControlSize::Compact).on_click(move |_, window, cx| {
+        Button::new(id, label).tooltip(command.tip()).size(ControlSize::Compact).on_click(move |_, window, cx| {
             me.update(cx, |b, cx| b.run(command, window, cx));
         })
     };
@@ -146,7 +147,7 @@ fn session_card(me: &Entity<Workbench>, bench: &Workbench, changes: usize, asset
 fn not_found(bench: &Workbench, cx: &mut Context<Workbench>) -> AnyElement {
     let (locate, sample) = (cx.entity(), cx.entity());
     let c = &bench.chrome;
-    let mut find = Button::new("locate", "Locate…").kind(ButtonKind::Primary).on_click(move |_, _, cx| locate.update(cx, |b, cx| b.locate(cx)));
+    let mut find = Button::new("locate", "Locate…").kind(ButtonKind::Primary).focus_now(!c.locate_focused.replace(true)).on_click(move |_, _, cx| locate.update(cx, |b, cx| b.locate(cx)));
     if c.locating {
         find = find.busy(true);
     }
