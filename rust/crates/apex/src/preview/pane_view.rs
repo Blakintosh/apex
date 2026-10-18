@@ -1,8 +1,9 @@
 //! How a preview draws (C# `PreviewPaneView.axaml`, AP-PREV-49): one layout on every 3D render, its chips and pills
 //! over the render so the pane spends no rows on them — lighting top left; first person, joints, Frame and the pop-out
-//! top right; Loading…, the caption and the stats bottom left; the warnings bottom right; the error centred — and for
-//! an anim, the transport under it.
+//! top right; Loading… bottom left; a problem's amber chip bottom right (no stats or caption: they go to the log); the
+//! error centred — and for an anim, the transport under it.
 
+use ap_render::preview::compose;
 use ap_render_data::lighting::PreviewLightState;
 use titanium::note_strip::{NoteStrip, StripLane, StripNote};
 use titanium::prelude::*;
@@ -22,7 +23,28 @@ fn light_name(s: PreviewLightState) -> &'static str {
     }
 }
 
+/// The amber chip a real problem shows in the viewport's corner.
+pub(super) fn problem_chip(label: String, tip: String) -> impl IntoElement {
+    panel(Surface::Overlay)
+        .id("preview-problem")
+        .border(Border::Default)
+        .radius(Radius::Sm)
+        .pad_x(Space::S1_5)
+        .pad_y(Space::S0_5)
+        .child(text(Text::MonoSmall, format!("⚠ {label}")).intent(Intent::Caution).tooltip(tip))
+}
+
 impl Pane {
+    /// What the chip says: the composition's problems, else the model's warnings (a part that couldn't be drawn).
+    pub(super) fn problem_chip(&self) -> Option<(String, String)> {
+        let warnings = text::warnings_tip(&self.warnings);
+        match compose::problem_chip(&self.problems) {
+            Some((label, tip)) if warnings.is_empty() => Some((label, tip)),
+            Some((label, tip)) => Some((label, format!("{tip}\n{warnings}"))),
+            None => (!self.warnings.is_empty()).then(|| (text::warnings(self.warnings.len()), warnings)),
+        }
+    }
+
     fn showing(&self) -> bool {
         self.view.is_some() && (self.stats.is_some() || self.anim.is_some() || self.kind == Kind::Material && self.error.is_none() && !self.loading)
     }
@@ -193,17 +215,12 @@ impl Pane {
         {
             frame = frame.bottom_left(OverlayText::new(label).tooltip("preview-software", tip));
         }
-        if showing && let Some(c) = &self.caption {
-            frame = frame.bottom_left(OverlayText::new(c.clone()).mono().lines(2).tooltip("preview-caption", c.clone()));
-        }
-        if showing && let Some(s) = &self.stats {
-            let tip = self.stats_tip.clone().unwrap_or_else(|| s.clone());
-            frame = frame.bottom_left(OverlayText::new(s.clone()).mono().tooltip("preview-stats", tip));
-        }
+        // The viewport shows nothing on top of the model unless something is wrong (the stats and where each part came
+        // from go to the log): one small amber chip, its sentence on hover.
         if showing && let Some(line) = &self.status_line {
             frame = frame.bottom_right(OverlayText::new(line.clone()).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
-        } else if showing && !self.warnings.is_empty() {
-            frame = frame.bottom_right(OverlayText::new(text::warnings(self.warnings.len())).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
+        } else if showing && let Some((label, tip)) = self.problem_chip() {
+            frame = frame.bottom_right(problem_chip(label, tip));
         }
         // 0.4.4's fallback chip: the render couldn't be drawn with the game's shaders (the reason is its tooltip).
         if self.chip

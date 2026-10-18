@@ -876,6 +876,14 @@ pub fn docked_recoil(record: RecordId, cx: &App) -> bool {
     !hub.floating && hub.active == Some(record) && hub.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon)
 }
 
+/// The viewhands an xanim's preview draws because its `previewModel` names none, and where they came from ("your
+/// default", "handModel of x"): the xanim editor's Model field shows them as its hint.
+pub fn hands_in_use(record: RecordId, cx: &App) -> Option<(String, String)> {
+    let hub = hub(cx)?;
+    let pane = hub.read(cx).own.get(&record)?.clone();
+    pane.read(cx).hands_in_use.clone()
+}
+
 /// The compact preview an xanim's editor shows (AP-PREV-58).
 pub fn compact(record: RecordId, cx: &App) -> Option<AnyElement> {
     let h = hub(cx)?;

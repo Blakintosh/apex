@@ -160,6 +160,10 @@ pub struct AnimReady {
     /// The hands and gun it drew, for the notes under empty boxes ("Drawing …").
     pub drawn_hands: Option<String>,
     pub drawn_gun: Option<String>,
+    /// The viewhands drawn and where they came from (`None` for the anim's own `previewModel`, or no hands).
+    pub hands: Option<(String, Option<String>)>,
+    /// What is wrong with the composition (the one amber chip).
+    pub problems: Vec<compose::SceneProblem>,
 }
 
 /// What an anim preview asks for.
@@ -271,6 +275,8 @@ fn finish(primary: Prepared, attached: Vec<Arc<PreparedModel>>, rig: Option<Anim
         caption,
         drawn_hands: None,
         drawn_gun: None,
+        hands: None,
+        problems: Vec::new(),
         clip: clip.clip,
     }
 }
@@ -341,6 +347,8 @@ fn composed(pd: &PreviewData, req: &AnimRequest<'_>, anim_path: Option<&Path>, c
     let mut ready = finish(scene.primary, attached, Some(scene.rig), scene.clip, caption);
     ready.drawn_hands = drawn_hands;
     ready.drawn_gun = drawn_gun;
+    ready.hands = scene.hands.clone().map(|h| (h, scene.hands_via.clone()));
+    ready.problems = scene.problems.clone();
     Ok(ready)
 }
 

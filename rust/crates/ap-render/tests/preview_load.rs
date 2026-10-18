@@ -207,12 +207,12 @@ fn ap_prev_23_the_viewhands_and_gun_come_in_the_order_the_anim_the_user_and_the_
         let scene = compose::prepare_viewmodel(&fx.pd, ANIM, &an94(&[("previewModel", hands)]), &none, raw.as_deref(), None, &cancel).expect("scene");
         assert_eq!(scene.hands.as_deref(), Some(hands));
         assert_eq!(scene.hands_via, None, "the anim's own previewModel needs no via");
-        let user = ViewmodelChoice { hands: Some(hands.into()), gun: Some("none".into()), last_hands: None };
+        let user = ViewmodelChoice { hands: Some(hands.into()), gun: Some("none".into()), last_hands: None, ..ViewmodelChoice::default() };
         let scene = compose::prepare_viewmodel(&fx.pd, ANIM, &an94(&[]), &user, raw.as_deref(), None, &cancel).expect("scene");
         assert_eq!(scene.hands.as_deref(), Some(hands));
         assert_eq!(scene.hands_via.as_deref(), Some("chosen"), "the user's choice has no tolerance to meet");
         // The session's last hands are the last resort, and only within the tolerance.
-        let last = ViewmodelChoice { hands: None, gun: Some("none".into()), last_hands: Some(hands.into()) };
+        let last = ViewmodelChoice { hands: None, gun: Some("none".into()), last_hands: Some(hands.into()), ..ViewmodelChoice::default() };
         if let Ok(scene) = compose::prepare_viewmodel(&fx.pd, ANIM, &an94(&[]), &last, raw.as_deref(), None, &cancel) {
             if scene.hands.as_deref() == Some(hands) {
                 assert_eq!(scene.hands_via.as_deref(), Some("last chosen"));
@@ -221,7 +221,7 @@ fn ap_prev_23_the_viewhands_and_gun_come_in_the_order_the_anim_the_user_and_the_
             }
         }
     }
-    let bogus = ViewmodelChoice { hands: Some("not_an_xmodel_zz".into()), gun: Some("none".into()), last_hands: None };
+    let bogus = ViewmodelChoice { hands: Some("not_an_xmodel_zz".into()), gun: Some("none".into()), last_hands: None, ..ViewmodelChoice::default() };
     if let Ok(scene) = compose::prepare_viewmodel(&fx.pd, ANIM, &an94(&[]), &bogus, raw.as_deref(), None, &cancel) {
         assert_ne!(scene.hands_via.as_deref(), Some("chosen"), "a name that is no xmodel is drawn as if the box were empty");
     }

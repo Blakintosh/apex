@@ -246,6 +246,13 @@ pub struct UiSettings {
     /// centred). Written only once there is one, so a default file is 0.4.4's byte for byte.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub main_window: Option<WindowPlacement>,
+    /// The xmodel an xanim's preview uses as viewhands when nothing else names them (Settings, Preview; new in the
+    /// port). Written only once there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_viewhands: Option<String>,
+    /// The default comes before the weapon's `handModel` (on, the default), or after it. Written only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub prefer_default_viewhands: bool,
     /// The schema the file was written with (0: 0.4.4's, which wrote none). Written as at least [`SCHEMA_VERSION`].
     pub schema_version: u32,
     /// Keys this version doesn't know, written back as they were.
@@ -279,6 +286,8 @@ impl Default for UiSettings {
             last_seen_version: None,
             sync_with_radiant: true,
             main_window: None,
+            default_viewhands: None,
+            prefer_default_viewhands: true,
             schema_version: 0,
             extra: Map::new(),
         }
@@ -317,6 +326,10 @@ impl UiSettings {
         let fitted = (HEADER + INSET + (column_width - 2.0 * INSET) * 9.0 / 16.0).round_ties_even();
         clamp(self.preview_pane_height.unwrap_or(fitted), PREVIEW_HEIGHT_RANGE)
     }
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 /// `Math.Clamp` for doubles; a NaN becomes the lower bound here, so no pane gets a NaN size.

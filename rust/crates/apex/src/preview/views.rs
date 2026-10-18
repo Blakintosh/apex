@@ -103,11 +103,9 @@ impl Pane {
             let tip = r.error_detail.clone().unwrap_or_else(|| e.clone());
             frame = frame.bottom_left(OverlayText::new(e.clone()).lines(3).tooltip("preview-recoil-error", tip));
         }
-        if let Some(c) = &self.caption {
-            frame = frame.bottom_left(OverlayText::new(c.clone()).mono().lines(2).tooltip("preview-caption", c.clone()));
-        }
-        if !self.warnings.is_empty() {
-            frame = frame.bottom_right(OverlayText::new(text::warnings(self.warnings.len())).mono().tooltip("preview-warnings", text::warnings_tip(&self.warnings)));
+        // The composition's caption goes to the log; only a problem shows (one amber chip).
+        if let Some((label, tip)) = self.problem_chip() {
+            frame = frame.bottom_right(super::pane_view::problem_chip(label, tip));
         }
         if let (Some((q, details)), Some(id)) = (&question, &ext_id) {
             let (load, dont, more) = (hub.clone(), hub.clone(), hub.clone());

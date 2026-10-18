@@ -447,6 +447,7 @@ impl Workbench {
                 Theme::set(if titanium::theme::system_is_dark(cx) { ThemeId::Graphite } else { ThemeId::Light }, cx);
             }
             Command::About => titanium::overlay::message(window, cx, "Apex", "The Black Ops III asset editor, in Rust."),
+            Command::Settings => self.open_settings(window, cx),
             Command::Exit => cx.quit(),
             Command::OpenFileMenu => self.open_menu(0, window, cx),
             Command::OpenEditMenu => self.open_menu(1, window, cx),
@@ -581,6 +582,7 @@ impl Workbench {
                 item(Command::Components),
                 item(Command::StockSounds),
                 item(Command::SyncWithRadiant).checked(self.persist.read(cx).radiant_enabled(cx)),
+                item(Command::Settings),
                 MenuEntry::Separator,
                 item(Command::CheckForUpdates),
             ])

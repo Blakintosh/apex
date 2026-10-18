@@ -12,7 +12,7 @@ use ap_gdf::{PropertyFileKind, PropertyKind};
 use ap_model::record::RecordId;
 use ap_render::camera::OrbitCamera;
 use ap_render::environment::Environment;
-use ap_render::preview::compose::{CancelFlag, ViewmodelChoice};
+use ap_render::preview::compose::{CancelFlag, SceneProblem, ViewmodelChoice};
 use ap_render::preview::load::{self, AnimReady, AnimRequest, Failure, ModelReady, Outcome};
 use ap_render::preview::playback::{AnimPose, PlaybackClock, PlaybackPose};
 use ap_render::renderer::{PreviewRenderer, SharedStats};
@@ -103,9 +103,16 @@ pub struct Pane {
     pub(super) camera: OrbitCamera,
     framed: Framed,
     frame_bounds: Option<(Vec3, Vec3)>,
+    /// Set once something is drawn (the stats go to the log, not the screen).
     pub(super) stats: Option<SharedString>,
-    pub(super) stats_tip: Option<SharedString>,
+    /// What the composition shows; only the log says it (a recoil preview also uses it as "a scene is up").
     pub(super) caption: Option<SharedString>,
+    /// What is wrong with the composition: the one amber chip, when there is anything.
+    pub(super) problems: Vec<SceneProblem>,
+    /// The viewhands an anim draws without its own `previewModel`, and where they came from (the Model field's hint).
+    pub(super) hands_in_use: Option<(String, String)>,
+    /// The default-viewhands settings this pane last loaded with.
+    viewhands_setting: (Option<String>, bool),
     pub(super) summary: Option<SharedString>,
     pub(super) warnings: Vec<String>,
     /// `APEX_PREVIEW_STATS_LOG`: the full status line in the warnings' place (AP-PREV-46).
@@ -234,8 +241,14 @@ impl Pane {
             cx.subscribe_in(&hands, window, commit),
             cx.subscribe_in(&gun, window, commit),
         ];
+        // A change to the default viewhands (Settings, Preview) redraws the anims that fall back on them.
+        if kind == Kind::Anim
+            && let Some(settings) = crate::persist::settings::get(cx)
+        {
+            subs.push(cx.observe(&settings, |this: &mut Pane, _, cx| this.viewhands_settings_changed(cx)));
+        }
         let focus_root = cx.focus_handle();
-        let recoil = (kind == Kind::Weapon).then(|| super::recoil::Recoil::new(waiter, cx));
+        let recoil =(kind == Kind::Weapon).then(|| super::recoil::Recoil::new(waiter, cx));
         if kind == Kind::Weapon {
             // The trigger is let go when the window deactivates or the keyboard leaves the preview (AP-PREV-63).
             subs.push(cx.observe_window_activation(window, |p: &mut Pane, window, _| {
@@ -284,8 +297,10 @@ impl Pane {
             framed: Framed::Not,
             frame_bounds: None,
             stats: None,
-            stats_tip: None,
             caption: None,
+            problems: Vec::new(),
+            hands_in_use: None,
+            viewhands_setting: viewhands_setting(cx),
             summary: None,
             warnings: Vec::new(),
             status_line: None,
@@ -380,7 +395,17 @@ impl Pane {
         };
         let hands = read(&self.hands).filter(|h| store.find_typed("xmodel", h).is_some());
         let gun = read(&self.gun).filter(|g| g.eq_ignore_ascii_case("none") || store.find_typed("xmodel", g).is_some());
-        ViewmodelChoice { hands, gun, last_hands: self.hub_session(cx).hands }
+        let (default_hands, prefer_default) = viewhands_setting(cx);
+        ViewmodelChoice { hands, gun, last_hands: self.hub_session(cx).hands, default_hands, prefer_default }
+    }
+
+    /// The settings moved: an anim reloads when its default viewhands, or which wins, changed.
+    fn viewhands_settings_changed(&mut self, cx: &mut Context<Self>) {
+        let now = viewhands_setting(cx);
+        if now != self.viewhands_setting {
+            self.viewhands_setting = now;
+            self.schedule_reload(cx);
+        }
     }
 
     /// A box committed: remember the hands for the session, and recompose only when what it would draw changed.
@@ -630,7 +655,7 @@ impl Pane {
     }
 
     /// A prepare or fallback event in the stats log (AP-PREV-46); inert without `APEX_PREVIEW_STATS_LOG`.
-    fn log_event(&self, what: &str) {
+    pub(super) fn log_event(&self, what: &str) {
         ap_render::preview::stats_log::append(&format!("{} | {what}", self.name));
     }
 
@@ -672,8 +697,9 @@ impl Pane {
             });
         }
         self.stats = None;
-        self.stats_tip = None;
         self.caption = None;
+        self.problems.clear();
+        self.hands_in_use = None;
         self.warnings.clear();
         if let Some(a) = &mut self.anim {
             a.timeline.clear();
@@ -782,6 +808,7 @@ impl Pane {
                 missing: m.broken_material_count(),
                 notes: &notes,
             });
+            self.log_event(&format!("stats | {stats}"));
             self.stats = Some(stats.into());
         }
         let model = m.clone();
@@ -879,9 +906,22 @@ impl Pane {
         self.anim = Some(a);
         self.reload_markers(cx);
         self.error = (!ready.animated).then(|| text::NO_SKELETON.to_owned());
+        // The provenance and counts go to the log; the viewport shows only a problem.
+        self.log_event(&format!("stats | {}", ready.stats));
+        if let Some(c) = &ready.caption {
+            self.log_event(&format!("caption | {c}"));
+        }
+        for p in &ready.problems {
+            self.log_event(&format!("problem | {}", p.text));
+        }
         self.stats = Some(ready.stats.clone().into());
-        self.stats_tip = Some(ready.stats_tip.clone().into());
         self.caption = ready.caption.clone().map(Into::into);
+        self.problems = ready.problems.clone();
+        self.hands_in_use = ready.hands.clone().and_then(|(h, via)| via.filter(|v| v != "chosen").map(|v| (h, v)));
+        // The properties panel's Model field shows the hands in use as its hint.
+        if let Some(hub) = self.hub.upgrade() {
+            hub.update(cx, |_, cx| cx.notify());
+        }
         if let Some(t) = scripted_start() {
             let seconds = t * ready.duration;
             clock.seek(seconds);
@@ -1165,6 +1205,12 @@ fn dragon_for(root: &std::path::Path) -> Option<ap_render::preview::auto_lod::Dr
     let registry = ap_files::components::ComponentRegistry::from_system()?;
     let d = registry.dragon_auto_lod(Some(&root.to_string_lossy()))?;
     ap_render::preview::auto_lod::Dragon::new(d.exe, &d.algo, d.gate_faces)
+}
+
+/// The default viewhands the settings name and whether they win over the weapon's `handModel`.
+fn viewhands_setting(cx: &App) -> (Option<String>, bool) {
+    let s = crate::persist::settings::snapshot(cx);
+    (s.default_viewhands.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned), s.prefer_default_viewhands)
 }
 
 /// `APEX_PREVIEW_ANIM_PARITY=1`: APE's own evaluation (a verification switch).

@@ -30,6 +30,21 @@ behaviour is inventoried here; the interop isn't.
 - **Menu bar (16 Oct 2026):** the port adds a Titanium menu bar (File, Edit, View, Asset, Tools, Help) as Blackbird
   has, which brings Alt+letter and F10 access (AP-WIN-02, AP-WIN-03). Apex 0.4.4's logo-mark menu and button flyouts
   map into it; their commands keep their keys.
+- **The preview shows nothing over the model unless something is wrong (18 Oct 2026):** 0.4.4's stats line and
+  composition caption (AP-PREV-25, -46, -49) are not drawn. The same text goes to the preview log
+  (`APEX_PREVIEW_STATS_LOG`); a real problem (a part that couldn't load or draw, joints off the anim skeleton, a model's
+  warnings) shows as one small amber chip bottom right, its sentence on hover. The scenarios that read
+  `#preview-stats` or `#preview-caption` now expect them absent.
+- **Default viewhands (18 Oct 2026):** Tools > Settings… has a Preview group with a *Default viewhands* xmodel and a
+  *Prefer my default over the weapon's handModel* switch (on). `ui.json` gains `DefaultViewhands` and
+  `PreferDefaultViewhands`, each written only when it differs from the default. Hands for an anim without a
+  `previewModel` are looked for in this order: hands chosen in the preview this session, then the default and the
+  weapon's `handModel` (the switch sets which comes first), then the `previewModel` most sibling anims name, then the
+  hands last chosen; an inferred pick must still fit the anim's skeleton. The xanim editor's empty Model field shows the
+  hands in use as its placeholder with a chip naming where they came from; it is never written to the GDT.
+- **xanim Populate button removed (18 Oct 2026):** the xanim deffile's *Populate* button (AP-ANIM-07's button groups,
+  AP-SHOTS-34's "xanim Populate") is not shown in the Rust form: the default viewhands cover what it was used for.
+  Other deffile buttons are unchanged.
 - **Bugs found while porting are fixed, not copied (16 Oct 2026).** Each fix is listed here with the test that pins
   it (named `ap_<area>_fix_…`); the row it changes keeps describing what 0.4.4 did, so the difference stays visible.
 - **Window chrome above the card (17 Oct 2026):** the menu bar, Undo/Redo and the caption buttons sit in a 40 px strip

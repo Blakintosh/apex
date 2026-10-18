@@ -265,14 +265,22 @@ impl AssetEditor {
         let ref_type = def.ref_type.clone();
         let source: RefSource =
             Rc::new(move |q, _, cx| Task::ready(suggestions(&document.read(cx).store, &ref_type, &q)));
+        // An empty value shows the default it means as the placeholder (AP-PROP-38); an xanim's empty Model shows the
+        // hands the preview draws instead (never written to the GDT).
+        let hint = self.model_hint(i).map(|(hands, _)| hands);
+        if let Some(ui) = &mut self.anim
+            && def.key.eq_ignore_ascii_case("previewModel")
+        {
+            ui.shown_hint = hint.clone();
+        }
+        let placeholder = hint.unwrap_or_else(|| def.default.clone());
         let field = cx.new(|cx| {
-            // An empty value shows the default it means as the placeholder (AP-PROP-38).
             let mut f = RefField::with_placeholder(
                 def.label.clone(),
                 kind_dot(&def.ref_type),
                 def.ref_type.clone(),
                 st.value.clone(),
-                def.default.clone(),
+                placeholder,
                 source,
                 window,
                 cx,

@@ -12,16 +12,16 @@ key enter
 expect role:tab "vm_an94_t7_reload"
 
 # The overlay: lighting top left, the view chips top right (First person with its options, Joints, Frame, and the
-# pop-out chip in compact mode), the caption, stats and warnings along the bottom, all on the render (AP-PREV-49, -58).
+# pop-out chip in compact mode), and nothing along the bottom unless something is wrong: the caption and stats go to the
+# log, a problem shows as one amber chip (#preview-problem) (AP-PREV-49, -58).
 expect #preview-lighting
 expect #preview-fp-toggle
 expect #preview-fp-options
 expect #preview-joints
 expect #preview-frame
 expect #preview-popout-chip
-expect #preview-caption
-expect #preview-stats
-expect #preview-warnings
+expect no #preview-caption
+expect no #preview-stats
 expect role:button "Morning"
 
 # The Lighting chip's menu: the four states, and the chip then names the one picked (AP-PREV-42).

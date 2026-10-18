@@ -85,6 +85,19 @@ fn ap_set_01_a_fresh_file_is_0_4_4s_text_plus_the_schema_version() {
 }
 
 #[test]
+fn the_default_viewhands_are_written_only_once_set_and_the_preference_only_when_off() {
+    let mut s = UiSettings::default();
+    assert!(s.default_viewhands.is_none() && s.prefer_default_viewhands, "default: none, and mine wins");
+    s.default_viewhands = Some("c_hands".into());
+    s.prefer_default_viewhands = false;
+    let json = to_json(&s);
+    assert!(json.contains("\"DefaultViewhands\": \"c_hands\"") && json.contains("\"PreferDefaultViewhands\": false"), "{json}");
+    let back = parse(&json).unwrap();
+    assert_eq!((back.default_viewhands.as_deref(), back.prefer_default_viewhands), (Some("c_hands"), false));
+    assert!(!to_json(&UiSettings::default()).contains("Viewhands"), "a default file stays 0.4.4's");
+}
+
+#[test]
 fn ap_set_12_a_fresh_0_4_4_file_reads_as_the_defaults() {
     let read = parse(DEFAULTS_044).unwrap();
     assert_eq!(read, UiSettings::default());

@@ -176,6 +176,7 @@ catalog! {
     WhatsNew = "What's new", "View", "✦", Window, [], "release notes changelog changes latest version updated", false, None;
     Components = "Components", "View", "▦", Window, [], "stock library dragon blackbird radiant plugin ultrasound installed versions use directly", false, None;
     StockSounds = "Stock sounds", "View", "♪", Window, [], "sound aliases audio banks listen play preview game shipped stock library soundalias copy", false, None;
+    Settings = "Settings…", "View", "⚙", Window, [], "preferences options preview default viewhands handmodel hands", false, None;
     About = "About Apex", "View", "ⓘ", Window, [], "version info information release", false, None;
     Exit = "Exit", "View", "✕", Window, ["alt-f4"], "quit close", false, None;
     // ── Explorer ──
