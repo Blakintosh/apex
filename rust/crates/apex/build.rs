@@ -6,6 +6,16 @@ use std::path::PathBuf;
 // allow: a build script, not the app; the app tier's IO rule doesn't apply here.
 #[allow(clippy::disallowed_methods)]
 fn main() {
+    // Installs keep DXVK's dxgi.dll and d3d11.dll (and others) beside the exe in the BO3 bin folder for the Mod Tools. Static imports
+    // resolve from the exe's folder before main runs, so these are delay-loaded instead: they load on first use, after main's
+    // SetDefaultDllDirectories(System32 | UserDirs), and so always from System32. The C# apps got this for free (.NET loads
+    // them late); without it GPUI meets DXVK, which has no CreateSwapChainForComposition.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for dll in ["d3d11.dll", "dxgi.dll", "dcomp.dll", "d3dcompiler_47.dll"] {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let icon = manifest.join("../../../Apex.Editor/Assets/apex.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
