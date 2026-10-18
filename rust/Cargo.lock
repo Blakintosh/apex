@@ -1033,7 +1033,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=a49ecc53e3f641005df562695a04268a21a51a5b#a49ecc53e3f641005df562695a04268a21a51a5b"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66a9521e964ddf294e6c05f7a1cc33ee7aafdb81#66a9521e964ddf294e6c05f7a1cc33ee7aafdb81"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7256,7 +7256,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=a49ecc53e3f641005df562695a04268a21a51a5b#a49ecc53e3f641005df562695a04268a21a51a5b"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66a9521e964ddf294e6c05f7a1cc33ee7aafdb81#66a9521e964ddf294e6c05f7a1cc33ee7aafdb81"
 dependencies = [
  "anyhow",
  "chase",
@@ -7597,7 +7597,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 [[package]]
 name = "updates"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=a49ecc53e3f641005df562695a04268a21a51a5b#a49ecc53e3f641005df562695a04268a21a51a5b"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66a9521e964ddf294e6c05f7a1cc33ee7aafdb81#66a9521e964ddf294e6c05f7a1cc33ee7aafdb81"
 dependencies = [
  "chrono",
  "serde_json",
@@ -7758,7 +7758,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "viewport"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=a49ecc53e3f641005df562695a04268a21a51a5b#a49ecc53e3f641005df562695a04268a21a51a5b"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66a9521e964ddf294e6c05f7a1cc33ee7aafdb81#66a9521e964ddf294e6c05f7a1cc33ee7aafdb81"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8934,7 +8934,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=a49ecc53e3f641005df562695a04268a21a51a5b#a49ecc53e3f641005df562695a04268a21a51a5b"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66a9521e964ddf294e6c05f7a1cc33ee7aafdb81#66a9521e964ddf294e6c05f7a1cc33ee7aafdb81"
 dependencies = [
  "windows 0.62.2",
 ]

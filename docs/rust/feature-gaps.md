@@ -59,4 +59,3 @@ Still open:
 - AP-MTX-06: long square text is clipped from the front with no ellipsis (GPUI has no prefix ellipsis). (low)
 - AP-PREV-63: stepping while minimised not ported (GPUI reports no minimised state). (low)
 - AP-DATA-82: Apex's own image folder stays out of the name index by design (indexed, a lookup falls back to a conversion made for a different setting). (not a gap)
-- AP-RND-02: render device kept until exit; no idle disposal (lives in the kit's viewport crate; dropping it drops every GPU cache). (low)

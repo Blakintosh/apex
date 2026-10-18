@@ -68,7 +68,7 @@ fn main() {
         // ── Preview: the render thread every 3D preview draws through, and a main window that shows it through
         // holes in the UI (preview/) ──
         // `APEX_PREVIEW_RENDERER=warp` draws with WARP, as a machine without a D3D11 adapter does (AP-PREV-45).
-        let host = viewport::ViewportHost::start(viewport::HostOptions { thread_name: "apex-preview".into(), force_warp: preview::force_warp(), max_fps: preview::MAX_FPS, ..Default::default() });
+        let host = viewport::ViewportHost::start(viewport::HostOptions { thread_name: "apex-preview".into(), force_warp: preview::force_warp(), max_fps: preview::MAX_FPS, device_idle: Some(preview::device_idle()), ..Default::default() });
         host.set_global(cx);
         // 1600 × 1000 centred on a first run, and never below 1100 × 640 (AP-SHELL-01, AP-SET-11).
         let options = titanium::holes::hole_window_options_sized(

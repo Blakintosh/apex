@@ -112,6 +112,12 @@ pub fn force_warp() -> bool {
     std::env::var("APEX_PREVIEW_RENDERER").is_ok_and(|v| v.eq_ignore_ascii_case("warp") || v.eq_ignore_ascii_case("gl"))
 }
 
+/// How long the render device is kept once no preview exists (0.4.4's `SharedGfxDevices.IdleTimeout`, AP-RND-02): 5 minutes,
+/// or `APEX_DEVICE_IDLE_MS` (tests).
+pub fn device_idle() -> std::time::Duration {
+    std::env::var("APEX_DEVICE_IDLE_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).map_or(std::time::Duration::from_secs(300), std::time::Duration::from_millis)
+}
+
 /// The pill a preview drawn by WARP shows, and its tooltip (AP-PREV-45): the renderer is the same, only slower.
 pub fn software_note(warp: bool, adapter: &str) -> Option<(&'static str, String)> {
     warp.then(|| {

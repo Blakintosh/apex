@@ -46,7 +46,7 @@ use crate::document::Document;
 use crate::guard::GuardedSpawn as _;
 use crate::workbench::Workbench;
 
-pub use data::{MAX_FPS, force_warp};
+pub use data::{MAX_FPS, device_idle, force_warp};
 pub use dock::DockView;
 pub use pane::Pane;
 use data::Loaded;
