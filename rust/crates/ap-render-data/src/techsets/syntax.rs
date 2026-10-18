@@ -94,6 +94,16 @@ impl TsBlock {
     pub fn name(&self) -> &str {
         self.args.first().map_or("", |a| a.text.as_str())
     }
+
+    /// Every name it declares: a technique may take several (`Technique( "unlit", "lit" )`), one body for each;
+    /// anything else is named by its first argument alone.
+    pub fn names(&self) -> Vec<&str> {
+        if self.ty == "Technique" || self.ty == "TechniqueTemplate" {
+            self.args.iter().map(|a| a.text.as_str()).collect()
+        } else {
+            vec![self.name()]
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

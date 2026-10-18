@@ -66,6 +66,12 @@ behaviour is inventoried here; the interop isn't.
   came from; a request from the keyboard (Shift+F10, the Menu key) has no point, so no marker was found and nothing
   opened. The port opens the selected note's menu, where a right press on its pill would. Test:
   `ap_note_fix_the_menu_key_opens_the_selected_notes_menu` in titanium-kit's `crates/titanium/tests/shell.rs`.
+- **Techsets: a technique with several names kept only the first (AP-DATA-89).** `Technique( "unlit", "lit" )`
+  declares one body under each name (stock `emblem`, the blak scope stencil masks), but 0.4.4 indexed it by its first
+  name alone, so such a material had no "lit" (or "depth prepass motion vector") and drew in the wrong preview stage:
+  the scope mask landed in the emissive stage instead of the prepass, too late to cut the gun out of the scope view.
+  Every name is a technique now; a later block taking one of the names wins it. Test:
+  `ap_rnd_fix_a_technique_with_several_names_is_each` in `crates/ap-render-data/tests/techsets_fixes.rs`.
 - **Preview: a shared Dragon run died with the preview that started it (AP-PREV-20).** 0.4.4 killed a Dragon run when
   the preview that started it closed, though another preview was still waiting on it; that one then showed APE's LODs
   with "Generating the LODs was cancelled.". The port kills a run only when nobody waits for it. Test:

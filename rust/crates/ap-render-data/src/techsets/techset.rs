@@ -165,11 +165,13 @@ pub(crate) fn build(name: String, material_type: MaterialType, file_path: PathBu
     let globals = build_globals(&unit);
     let elements = build_elements(&unit);
     let states = StateCache::default();
-    let techniques = unit
-        .declarations()
-        .filter(|(_, b)| b.ty == "Technique")
-        .map(|(i, b)| build_technique(&unit, &states, i, b, material_type))
-        .collect();
+    // One technique per name a block declares (`Technique( "unlit", "lit" )`), unless a later block took the name.
+    let mut techniques = Vec::new();
+    for (i, b) in unit.declarations().filter(|(_, b)| b.ty == "Technique") {
+        for name in b.names().into_iter().filter(|n| unit.find(&b.ty, n) == Some(i)) {
+            techniques.push(build_technique(&unit, &states, i, b, name, material_type));
+        }
+    }
     Techset { name, material_type, file_path, files, globals, techniques, elements, unit, states }
 }
 
@@ -219,6 +221,7 @@ fn build_technique(
     states: &StateCache,
     index: usize,
     block: &TsBlock,
+    name: &str,
     material_type: MaterialType,
 ) -> TechniqueDefinition {
     let body = unit.resolve(index);
@@ -232,12 +235,12 @@ fn build_technique(
             state_name = Some(sv.text.clone());
             state = states.get(unit, &sv.text);
             if state.is_none() {
-                unit.warn(format!("Technique '{}': State '{}' not found", block.name(), sv.text));
+                unit.warn(format!("Technique '{name}': State '{}' not found", sv.text));
             }
         } else if sv.kind == ValueKind::Call {
-            state_name = Some(block.name().to_owned());
+            state_name = Some(name.to_owned());
             let fields = unit.resolve_inline("State", sv);
-            state = Some(Arc::new(compile_state(unit, block.name(), &fields)));
+            state = Some(Arc::new(compile_state(unit, name, &fields)));
         }
     }
 
@@ -247,7 +250,7 @@ fn build_technique(
         let Some(sb) = stage_fields(unit, key, v) else { continue };
         let decl = if v.is_text() { Some(v.text.clone()) } else { v.parent.clone() };
         let Some(source) = sb.text("source").map(str::to_owned).or_else(|| technique_source.clone()) else {
-            unit.warn(format!("Technique '{}' stage {key}: no source", block.name()));
+            unit.warn(format!("Technique '{name}' stage {key}: no source"));
             continue;
         };
         let stage = match key {
@@ -276,8 +279,8 @@ fn build_technique(
     }
 
     TechniqueDefinition {
-        name: block.name().to_owned(),
-        slot: ToolsGfxTechnique::from_name(block.name()),
+        name: name.to_owned(),
+        slot: ToolsGfxTechnique::from_name(name),
         parent: block.parent.clone(),
         state_name,
         state,

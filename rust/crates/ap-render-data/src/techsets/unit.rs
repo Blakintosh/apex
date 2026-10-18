@@ -44,7 +44,9 @@ impl TechsetUnit {
                 continue;
             }
             by_key.insert(key, blocks.len());
-            symbols.insert((category(&b.ty).to_owned(), b.name().to_owned()), blocks.len());
+            for name in b.names() {
+                symbols.insert((category(&b.ty).to_owned(), name.to_owned()), blocks.len());
+            }
             blocks.push(b);
         }
         TechsetUnit { blocks, symbols, warnings: Mutex::new(warnings) }
@@ -62,9 +64,10 @@ impl TechsetUnit {
         self.symbols.get(&(category(ty).to_owned(), name.to_owned())).copied()
     }
 
-    /// The last declaration of each (type, name), in declaration order.
+    /// The last declaration of each (type, name), in declaration order: a block one of whose names no later block
+    /// takes.
     pub fn declarations(&self) -> impl Iterator<Item = (usize, &TsBlock)> {
-        self.blocks.iter().enumerate().filter(|(i, b)| self.find(&b.ty, b.name()) == Some(*i))
+        self.blocks.iter().enumerate().filter(|(i, b)| b.names().into_iter().any(|n| self.find(&b.ty, n) == Some(*i)))
     }
 
     /// A block's fields after applying its parent chain.

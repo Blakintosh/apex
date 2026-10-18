@@ -67,3 +67,25 @@ fn ap_rnd_fix_constant_call_value() {
         ]
     );
 }
+
+/// `Technique( "unlit", "lit" )` declares one body under each name (stock emblem, the blak scope masks), but 0.4.4
+/// kept only the first name, so the material had no "lit" (or "depth prepass motion vector") and drew in the wrong
+/// stage or not at all. Every name is a technique now, and a later block taking one of the names wins it.
+#[test]
+fn ap_rnd_fix_a_technique_with_several_names_is_each() {
+    let lib = library(
+        "fix-technique-names",
+        "Technique( \"unlit\", \"lit\" ) { source = \"a.hlsl\" vs = VertexShader() {} }\n\
+         Technique( \"depth prepass\", \"depth prepass motion vector\" ) { source = \"b.hlsl\" vs = VertexShader() {} }\n\
+         Technique( \"lit\" ) : \"unlit\" { defines = \"LATER\" }\n",
+    );
+    let t = lib.load("t", MaterialType::None).unwrap();
+    let names: Vec<&str> = t.techniques.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["unlit", "depth prepass", "depth prepass motion vector", "lit"]);
+    assert_eq!(t.technique("depth prepass motion vector").unwrap().stages[0].source, "b.hlsl");
+    // The later "lit" is its own block, inheriting the first one's body by name.
+    let lit = t.technique("lit").unwrap();
+    assert_eq!(lit.stages[0].source, "a.hlsl");
+    assert!(lit.technique_defines.iter().any(|d| d.to_string().starts_with("LATER")));
+    assert!(t.warnings().is_empty(), "{:?}", t.warnings());
+}
