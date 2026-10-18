@@ -82,7 +82,7 @@ impl Pane {
                     )
                     .child(
                         hstack().child(
-                            Slider::new("preview-fov", "First-person field of view", 65., 120., 1., session.fov as f32).disabled(!looks).on_change(set_fov),
+                            Slider::new("preview-fov", "First-person field of view", 65., 120., 1., session.fov as f32).large_step(5.).disabled(!looks).on_change(set_fov),
                         ),
                     );
                 if p.shows_viewmodel_choice(cx) {

@@ -58,10 +58,11 @@ impl DockView {
                     .enumerate()
                     .map(|(i, s)| {
                         let hub = self.hub.clone();
-                        MenuEntry::item(format!("{}  ·  {}", s.label, s.name), move |window, cx| {
+                        MenuEntry::item(s.label.clone(), move |window, cx| {
                             hub.update(cx, |h, cx| h.choose(i, window, cx)).ok();
                         })
-                        .checked(Some(i) == h.subject)
+                        .detail(s.name.clone())
+                        .radio(Some(i) == h.subject)
                     })
                     .collect();
                 row = row.child(MenuButton::new("preview-subject", label, entries));

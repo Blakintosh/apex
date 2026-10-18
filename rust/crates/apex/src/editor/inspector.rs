@@ -163,13 +163,35 @@ impl AssetEditor {
         (uses, used_by, family)
     }
 
-    fn link_list(&self, title: &str, tip: &str, empty: &str, links: &[Link], cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut list = vstack().gap(Space::S0_5).child(
-            hstack()
-                .gap(Space::S1)
-                .child(text(Text::BodyStrong, title.to_owned()).tooltip(tip.to_owned()))
-                .child(text(Text::Caption, links.len().to_string()).fg(Fg::Subtle)),
-        );
+    /// Uses, Used by and Family as tabs over one list (AP-EDT-27).
+    fn link_tabs(&self, links: &Links, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tabs = [
+            ("Uses", USES_EMPTY, &links.uses),
+            ("Used by", USED_BY_EMPTY, &links.used_by),
+            ("Family", FAMILY_EMPTY, &links.family),
+        ];
+        let at = self.links_tab.min(tabs.len() - 1);
+        let this = cx.entity();
+        let strip = Segmented::new(
+            "inspector-links",
+            "Links",
+            tabs.iter().map(|(title, _, l)| SharedString::from(format!("{title} {}", l.len()))).collect(),
+            at,
+        )
+        .compact()
+        .on_pick(move |i, _, cx| {
+            this.update(cx, |e, cx| {
+                e.links_tab = i;
+                e.inspector_gen += 1;
+                cx.notify();
+            })
+        });
+        let (title, empty, list) = tabs[at];
+        vstack().gap(Space::S2).child(strip).child(self.link_list(title, empty, list, cx))
+    }
+
+    fn link_list(&self, title: &str, empty: &str, links: &[Link], cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut list = vstack().gap(Space::S0_5);
         if links.is_empty() {
             list = list.child(text(Text::Caption, empty.to_owned()).fg(Fg::Subtle));
         }
@@ -302,21 +324,7 @@ impl AssetEditor {
             .children(summary)
             .child(self.property_section(cx))
             .child(divider())
-            .child(self.link_list("Uses", "Assets this one references", USES_EMPTY, &links.uses, cx))
-            .child(self.link_list(
-                "Used by",
-                "Assets that reference this one (among loaded and opened assets)",
-                USED_BY_EMPTY,
-                &links.used_by,
-                cx,
-            ))
-            .child(self.link_list(
-                "Family",
-                "Parent templates and assets derived from this one",
-                FAMILY_EMPTY,
-                &links.family,
-                cx,
-            ));
+            .child(self.link_tabs(&links, cx));
         key_scope("Inspector", &self.inspector_focus)
             .child(vstack().fill().child(Card::new().flat().grow().child(vstack().grow().scroll("inspector").child(body))))
             .into_any_element()

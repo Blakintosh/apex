@@ -152,7 +152,12 @@ pub enum CellOutcome {
 /// A choice's options for `value`: the definition's, with the value added when it isn't one (AP-PROP-49).
 fn choice_items(def: &PropertyDef, value: &str) -> (Vec<ChoiceOption>, Vec<String>, Option<usize>) {
     let state = form::PropState { value: value.to_owned(), ..Default::default() };
-    let (opts, at) = form::choice_options(def, &state);
+    let (mut opts, mut at) = form::choice_options(def, &state);
+    // A cell draws a value that isn't in the list as blank, as the C# table does (AP-PROP-31).
+    if at.is_some_and(|i| i + 1 == opts.len()) && opts.len() > def.choices.len() {
+        opts.pop();
+        at = None;
+    }
     let values = opts.iter().map(|(v, _)| v.clone()).collect();
     let options =
         opts.into_iter().map(|(v, l)| if v == l { ChoiceOption::new(v) } else { ChoiceOption::labelled(v, l) }).collect();

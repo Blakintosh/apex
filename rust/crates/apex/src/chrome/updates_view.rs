@@ -169,6 +169,7 @@ fn status_line(updates: Entity<Updates>) -> MenuEntry {
 
 /// Check now, or Retry after a failed check. A click keeps the menu open, and the line says Checking… meanwhile.
 fn check_line(updates: Entity<Updates>) -> MenuEntry {
+    let confirm = updates.clone();
     MenuEntry::element(true, move |_, cx| {
         let app = &updates.read(cx).app;
         let button = Button::new("update-check-now", app.check_now_text()).kind(ButtonKind::Ghost).size(ControlSize::Compact);
@@ -179,6 +180,12 @@ fn check_line(updates: Entity<Updates>) -> MenuEntry {
             button.disabled("Checking…")
         };
         hstack().child(button).into_any_element()
+    })
+    // Enter on the line checks too, and leaves the menu open (AP-UPD-10).
+    .on_confirm(move |_, cx| {
+        if confirm.read(cx).app.check_now_enabled() {
+            confirm.update(cx, |u, cx| u.check_now(false, cx));
+        }
     })
 }
 

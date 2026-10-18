@@ -587,7 +587,7 @@ impl Workbench {
             .menu("Help", vec![self.chrome_updates_menu(cx), item(Command::WhatsNew), item(Command::About)])
     }
 
-    fn status(&self) -> String {
+    pub(crate) fn status(&self) -> String {
         match &self.install {
             Install::Loading => "Loading GDTs…".into(),
             Install::NotFound => "No Black Ops III install found".into(),
@@ -733,7 +733,6 @@ impl Workbench {
         // ── Chrome: the sidebar (the Explorer or its strip), and the card with its 44 px top row over the editor ──
         let sidebar = self.chrome_explorer(window, cx);
         let top_row = self.chrome_top_row(tabs, cx);
-        let problems_link = self.problems_link(cx);
         // Banners float over the foot of the editor, never over the top row (AP-SHELL-12).
         let card = Card::new().holed().grow().child(top_row).child(
             titanium::shell::BannerHost::new(vstack().grow().child(self.render_editor(window, cx)))
@@ -746,14 +745,7 @@ impl Workbench {
                 .child(TitleBar::new().caption(40.).left(self.menus(cx)).right(self.chrome_title_right(cx)))
                 // The card sits 8 px in from the window's right, top and bottom (AP-SHELL-04).
                 .child(titanium::workspace::WorkArea::new(sidebar, card))
-                .children(self.chrome_popup(cx))
-                .child({
-                    let bar = self.chrome_status_bar(self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()));
-                    match problems_link {
-                        Some(link) => bar.left(link),
-                        None => bar,
-                    }
-                }),
+                .children(self.chrome_popup(cx)),
         )
     }
 }

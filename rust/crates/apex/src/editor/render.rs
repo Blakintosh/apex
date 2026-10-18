@@ -519,6 +519,11 @@ impl AssetEditor {
 
     /// One property's row: its editor, marks and actions.
     pub(super) fn prop_row(&mut self, p: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.prop_row_as(p, false, window, cx)
+    }
+
+    /// The row for property `p`; `bare` leaves the label out, for an editor a caption already names (AP-MTX-05).
+    pub(super) fn prop_row_as(&mut self, p: usize, bare: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // ── Extensions: a record table draws its own row (records.rs) ──
         if let Some(table) = self.records_row(p, window, cx) {
             return table;
@@ -538,6 +543,9 @@ impl AssetEditor {
             .inherited(st.inherited() && !st.own)
             .selected(self.selected == Some(p))
             .on_select(move |_, cx| this.update(cx, |e, cx| e.select(p, cx)));
+        if bare {
+            row = row.bare();
+        }
         if self.stock.is_some() {
             row = row.read_only(self.disabled_text());
         } else if st.disabled {
@@ -747,7 +755,7 @@ impl AssetEditor {
         });
         let (label, editor) = match selected {
             Some(p) if !self.states[p].hidden => {
-                (format!("{} · {}", grid.rows[at.0], grid.columns[at.1]), self.prop_row(p, window, cx))
+                (format!("{} · {}", grid.rows[at.0], grid.columns[at.1]), self.prop_row_as(p, true, window, cx))
             }
             _ => (String::new(), text(Text::Body, "The deffile has no property for this square").fg(Fg::Subtle).into_any_element()),
         };

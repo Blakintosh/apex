@@ -309,7 +309,10 @@ impl AssetEditor {
             input
         });
         let sub = cx.subscribe_in(&input, window, move |this: &mut Self, input, event: &TextInputEvent, window, cx| {
-            if matches!(event, TextInputEvent::PressEnter { .. } | TextInputEvent::Blur) {
+            // Text that arrives while the box has no keyboard focus came from assistive technology (SetValue): it
+            // is entered as typed (AP-PROP-10).
+            let assistive = matches!(event, TextInputEvent::Change) && !input.read(cx).focus_handle(cx).is_focused(window);
+            if assistive || matches!(event, TextInputEvent::PressEnter { .. } | TextInputEvent::Blur) {
                 let typed = input.read(cx).value().to_string();
                 if let Some(value) = text_commit(&typed, &this.states[i].value) {
                     this.write(i, Some(value), false, window, cx);

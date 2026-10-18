@@ -878,7 +878,11 @@ impl PopupMenu {
                         handler, action, ..
                     }) => {
                         if let Some(handler) = handler {
+                            // Apex patch: an element item with a handler keeps the menu open (a line that updates in
+                            // place, such as Check now).
                             handler(&ClickEvent::default(), window, cx);
+                            cx.notify();
+                            return;
                         } else if let Some(action) = action.as_ref() {
                             self.dispatch_confirm_action(action, window, cx);
                         }

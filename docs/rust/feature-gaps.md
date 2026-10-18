@@ -48,22 +48,15 @@ AP-BRW-09, AP-UPD-09, AP-LINE-12 (already there); AP-CMD-41, AP-CMD-31, AP-SHELL
 
 ### Remaining
 
-- AP-PROP-10: text, choice and reference editors ignore assistive-tech SetValue (kit fields). (medium)
-- AP-LINE-10: table tag cells are plain text, no suggestions. (low)
-- AP-TBL-34: cells lack per-cell problem help text. (low)
+Closed on 18 Oct 2026 (parity.md carries the notes): AP-PROP-10 (text, reference, choice SetValue), AP-TBL-34, AP-SHELL-09,
+AP-SHELL-14, AP-EDT-24 (stale note), AP-EDT-27, AP-PROP-31, AP-MTX-05, AP-PREV-35, AP-PREV-51, AP-PREV-55, AP-UPD-10.
+
+Still open:
+
+- AP-LINE-10: table tag cells are plain text, no suggestions (a cell has no model to suggest from). (low)
 - AP-SHELL-21: Explorer and splitters stay enabled without an install. (low)
-- AP-SHELL-09: status line sits in the window status bar, not the sidebar foot (skipped: moves a layout region, not small). (low)
-- AP-SHELL-28: preview resize grip at the corner, not the splitter. (low)
-- AP-SHELL-14: tab X never appears on keyboard focus (kit). (low)
-- AP-EDT-24: Tab into a toggle doesn't move the selection (kit Checkbox has no focus handle). (low)
-- AP-EDT-27: three link lists stacked, not tabbed. (low)
-- AP-PROP-31: off-list choice values show raw, not blank. (low)
-- AP-MTX-05: squares not 34 px; editor repeats the property label. (low)
-- AP-MTX-06: long square text clipped with no ellipsis. (low)
-- AP-PREV-55: pop-out ignores Ctrl release; overlay keys don't raise the main window. (low)
-- AP-PREV-35: slider large step (5) not set (kit). (low)
-- AP-PREV-51: subject menu shows the name inline, not as a detail (kit). (low)
+- AP-SHELL-28: preview resize grip at the corner, not over the splitter strip (8 px; the grip lives inside the preview card). (low)
+- AP-MTX-06: long square text is clipped from the front with no ellipsis (GPUI has no prefix ellipsis). (low)
 - AP-PREV-63: stepping while minimised not ported (GPUI reports no minimised state). (low)
-- AP-UPD-10: Enter on the keyboard closes the update menu (kit). (low)
-- AP-RND-02: render device kept until exit; no idle disposal. (low)
-- AP-DATA-82: Apex's own image folder missing from the name index. (low)
+- AP-DATA-82: Apex's own image folder stays out of the name index by design (indexed, a lookup falls back to a conversion made for a different setting). (not a gap)
+- AP-RND-02: render device kept until exit; no idle disposal (lives in the kit's viewport crate; dropping it drops every GPU cache). (low)

@@ -84,12 +84,28 @@ impl Render for Popout {
         let main = self.hub.read(cx).main_window(cx);
         let dock = self.hub.read(cx).dock.clone();
         let _ = window;
+        // Letting go of Ctrl ends a Ctrl+Tab walk begun here (AP-PREV-55), as in the main window.
+        let (walker, key_walker) = (bench.clone(), bench.clone());
         // The main window's shortcuts, run against the main window's workbench.
         commands::route(key_scope("Workbench", &self.focus), move |c, window, cx| {
             if !super::run(c, window, cx)
                 && let Some(bench) = bench.upgrade()
             {
                 run_in_main(&bench, main, c, window, cx);
+            }
+        })
+        .on_modifiers_changed(move |event, _, cx| {
+            if !event.modifiers.control
+                && let Some(b) = walker.upgrade()
+            {
+                b.update(cx, |b, cx| b.end_tab_walk(cx));
+            }
+        })
+        .on_key_down(move |event, _, cx| {
+            if !event.keystroke.modifiers.control
+                && let Some(b) = key_walker.upgrade()
+            {
+                b.update(cx, |b, cx| b.end_tab_walk(cx));
             }
         })
         .child(

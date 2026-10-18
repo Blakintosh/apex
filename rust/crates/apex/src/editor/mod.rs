@@ -135,6 +135,8 @@ pub struct AssetEditor {
     panel_view: Entity<views::PieceView>,
     /// The Inspector's links and the store revision they were worked out at.
     links: Option<(u64, std::rc::Rc<inspector::Links>)>,
+    /// The Inspector's links tab: 0 Uses, 1 Used by, 2 Family (AP-EDT-27).
+    links_tab: usize,
     // ── Extensions (extensions.rs, records.rs): the type's extension schemas and each record table's view state ──
     ext_schemas: Arc<Vec<ap_ext::ExtensionSchema>>,
     /// The off lines, notices and exports of the asset's extensions, worked out with its states.
@@ -246,6 +248,7 @@ impl AssetEditor {
             synced: u64::MAX,
             browse: None,
             links: None,
+            links_tab: 0,
             ext_schemas: Arc::default(),
             ext_decor: Default::default(),
             records: HashMap::new(),

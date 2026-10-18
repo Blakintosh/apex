@@ -366,7 +366,11 @@ impl Workbench {
         let (drag, reset) = (cx.entity(), cx.entity());
         // The Explorer sits on the window, 8 px in from its edge and 2 px short of the gutter.
         // The Explorer is a cached view of its own (explorer/pane.rs): a frame that changes only the editor reuses it.
-        let pane = hstack().fill().child(gap(8.)).child(cached_grow(&self.explorer_pane)).child(gap(2.));
+        let foot = self.chrome_foot(
+            self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()),
+            self.problems_link(cx),
+        );
+        let pane = hstack().fill().child(gap(8.)).child(vstack().fill().child(cached_grow(&self.explorer_pane)).child(foot)).child(gap(2.));
         hstack()
             .child(SizedPane::new(fit.sidebar).child(pane).handle(
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
@@ -641,17 +645,21 @@ impl Workbench {
         cx.notify();
     }
 
-    /// The status bar: its message, and "Mock data" at the right in a sample-data run (AP-SHELL-09).
-    pub(crate) fn chrome_status_bar(&self, message: String) -> StatusBar {
-        // 12 px, faint, two lines then an ellipsis; "Mock data" says what it is on hover (AP-SHELL-09).
-        let bar = StatusBar::new().message(message).wrap_message(2);
+    /// The sidebar's foot: the problems link, "Mock data" in a sample-data run, and the status line, 12 px, faint, two
+    /// lines then an ellipsis (AP-SHELL-09).
+    pub(crate) fn chrome_foot(&self, message: String, problems: Option<AnyElement>) -> titanium::shell::SidebarFoot {
+        let foot = titanium::shell::SidebarFoot::new(message);
+        let foot = match problems {
+            Some(link) => foot.item(link),
+            None => foot,
+        };
         if self.chrome.sample {
-            bar.right("Mock data").right_tooltip(MOCK_DATA_TIP)
+            foot.note("Mock data", MOCK_DATA_TIP)
         } else if let Some(note) = ap_files::settings::DataEnv::from_system().dev_build_note() {
             // A build that is not the release one keeps its files apart from the real app's, and says so.
-            bar.right(note).right_tooltip(DEV_BUILD_TIP)
+            foot.note(note, DEV_BUILD_TIP)
         } else {
-            bar
+            foot
         }
     }
 
