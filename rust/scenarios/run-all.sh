@@ -38,7 +38,9 @@ if [ -z "${APEX_TEST_BO3:-}" ]; then
   exit 2
 fi
 
-target=${CARGO_TARGET_DIR:-$rust/target}
+# The target folder may be shared by every workspace (build.target-dir): ask cargo rather than assume rust/target.
+target=${CARGO_TARGET_DIR:-$(cd "$rust" && cargo metadata --format-version 1 --no-deps --offline | python -c "import json,sys;print(json.load(sys.stdin)['target_directory'])")}
+target=${target:-$rust/target}
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
 # titanium-kit isn't pushed: point the git dependency at the local checkout (see docs/chase.md).
 if [ -z "${GIT_CONFIG_COUNT:-}" ]; then

@@ -21,7 +21,8 @@ cargo xtask nightly                   # tier 3: workspace tests, extended scenar
 
 [`docs/rust/testing.md`](../../docs/rust/testing.md) says which to run when, what each costs, and the rules the scenarios follow.
 
-By hand, from `rust/`:
+By hand, from `rust/`. `target/` below is the cargo target folder: `J:/cargo-target` when the `.cargo/config.toml`
+above the repo shares one between workspaces (`cargo metadata` prints `target_directory`).
 
 ```sh
 cargo build -q -p apex -p chase --features apex/chase

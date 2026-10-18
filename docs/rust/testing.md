@@ -35,6 +35,35 @@ per round.
 5. **Never run `Apex.exe` directly.** Apex runs only through Chase with `rust/chase.toml`, which gives it a scratch
    fixture with every data folder inside it.
 
+## Builds: what never changes
+
+GPUI and the rest of the dependency tree are fixed inputs. They are compiled once, into one folder, and reused by
+every checkout, worktree and agent. On 2026-10-18 per-agent target folders compiled GPUI about fifteen times at once,
+filled the disk and pegged the CPU; these rules stop that.
+
+1. **One target folder: `J:\cargo-target`.** It is set once, outside every repo, in `J:\Github\.cargo\config.toml`
+   (`[build] target-dir`), and applies to Apex, Blackbird, titanium-kit and every worktree under `J:\Github`. xtask,
+   Chase, `run-all.sh` and Blackbird's fake install ask cargo for it (`cargo metadata` → `target_directory`); nothing
+   assumes `<repo>/target`.
+2. **Never point a build anywhere else.** No `CARGO_TARGET_DIR`, no `--target-dir`, no copied or "warm" target
+   folders, no per-agent or per-worktree targets, and no build or scratch folders outside the repo or worktree
+   (no `C:\scratch`).
+3. **Dependencies do not change during feature work.** Don't edit dependency versions or features in any
+   `Cargo.toml`, run `cargo update`, change a `[profile]`, or set `RUSTFLAGS`: each of these recompiles GPUI. The one
+   exception is the titanium-kit `rev` bump, made by whoever lands kit changes, once per round. Edits to the kit
+   itself are fine: through the `paths` override they rebuild `titanium` and the crates above it, not GPUI.
+4. **Build with the standard commands only.** `cargo xtask check`, `cargo xtask smoke-ui`, and Chase's build
+   (`cargo build -p apex -p chase --features apex/chase`). No ad-hoc `--release` or `--features` builds: a release
+   build compiles GPUI again in the release profile, so leave release builds to `cargo xtask release`, `perf` and
+   `nightly`.
+5. **Expected GPUI copies, and no more:** one dev build for Apex and one for Blackbird (they enable different GPUI
+   features, and Apex vendors `gpui-component`), plus one release build when shipping or measuring. Anything else in
+   `J:\cargo-target` is a mistake.
+6. **Cargo's lock is the queue.** A second build waits for the first instead of compiling the same crates in
+   parallel. At most two agents that build run at once; read-only agents don't build.
+7. **Leave nothing running or lying around.** End every Chase session with `chase quit`. A finished agent's worktree
+   is removed once its branch lands, and unfinished work goes to a `wip/` branch, not a stray folder.
+
 ## Scenarios
 
 - `rust/scenarios/smoke/` holds the tier-2 set: `ap-brw-explorer-flows` (open and Explorer), `ap-undo-wiring` (edit and
