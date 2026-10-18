@@ -301,6 +301,46 @@ pub fn surfaces_of(path: &Path) -> Option<Vec<String>> {
     })
 }
 
+
+// ── What a deffile button may read and keep ─────────────────────────────────────────────────────────────────────────
+
+/// The largest file `ReadTextFile` reads, in bytes.
+const MAX_TEXT: u64 = 16 * 1024 * 1024;
+
+/// A deffile `ReadTextFile( path )`, read-only and inside the install: relative to AssetWorks, else to the install
+/// root. Anything outside reads as empty.
+pub fn read_install_text(root: &Path, path: &str) -> Vec<String> {
+    if path.is_empty() {
+        return Vec::new();
+    }
+    let Ok(root) = root.canonicalize() else { return Vec::new() };
+    for candidate in [root.join("AssetWorks").join(path), root.join(path)] {
+        let Ok(full) = candidate.canonicalize() else { continue };
+        if !full.starts_with(&root) || !full.is_file() {
+            continue;
+        }
+        if std::fs::metadata(&full).is_ok_and(|m| m.len() > MAX_TEXT) {
+            return Vec::new();
+        }
+        // All or nothing: a read that fails partway returns no lines rather than some of them.
+        return std::fs::read_to_string(&full).map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default();
+    }
+    Vec::new()
+}
+
+static CLIPBOARD: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// Copy and Paste (destructibledef) use a format of the deffile's own; nothing else reads it, so it stays here.
+pub fn deffile_clipboard_get(key: &str) -> String {
+    CLIPBOARD.lock().ok().and_then(|c| c.as_ref().and_then(|m| m.get(key).cloned())).unwrap_or_default()
+}
+
+pub fn deffile_clipboard_set(key: &str, value: &str) {
+    if let Ok(mut c) = CLIPBOARD.lock() {
+        c.get_or_insert_with(HashMap::new).insert(key.to_owned(), value.to_owned());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,44 +538,5 @@ mod tests {
         assert_eq!(bones_of(&dir.join("missing.xmodel_bin")), None);
         std::fs::remove_dir_all(&dir).ok();
         reset();
-    }
-}
-
-// ── What a deffile button may read and keep ─────────────────────────────────────────────────────────────────────────
-
-/// The largest file `ReadTextFile` reads, in bytes.
-const MAX_TEXT: u64 = 16 * 1024 * 1024;
-
-/// A deffile `ReadTextFile( path )`, read-only and inside the install: relative to AssetWorks, else to the install
-/// root. Anything outside reads as empty.
-pub fn read_install_text(root: &Path, path: &str) -> Vec<String> {
-    if path.is_empty() {
-        return Vec::new();
-    }
-    let Ok(root) = root.canonicalize() else { return Vec::new() };
-    for candidate in [root.join("AssetWorks").join(path), root.join(path)] {
-        let Ok(full) = candidate.canonicalize() else { continue };
-        if !full.starts_with(&root) || !full.is_file() {
-            continue;
-        }
-        if std::fs::metadata(&full).is_ok_and(|m| m.len() > MAX_TEXT) {
-            return Vec::new();
-        }
-        // All or nothing: a read that fails partway returns no lines rather than some of them.
-        return std::fs::read_to_string(&full).map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default();
-    }
-    Vec::new()
-}
-
-static CLIPBOARD: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-
-/// Copy and Paste (destructibledef) use a format of the deffile's own; nothing else reads it, so it stays here.
-pub fn deffile_clipboard_get(key: &str) -> String {
-    CLIPBOARD.lock().ok().and_then(|c| c.as_ref().and_then(|m| m.get(key).cloned())).unwrap_or_default()
-}
-
-pub fn deffile_clipboard_set(key: &str, value: &str) {
-    if let Ok(mut c) = CLIPBOARD.lock() {
-        c.get_or_insert_with(HashMap::new).insert(key.to_owned(), value.to_owned());
     }
 }
