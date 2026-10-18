@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 use futures::StreamExt as _;
 use titanium::prelude::*;
 use updates::{AppUpdateIo, AppUpdater, Block, UpdateConfig, UpdateEffect, UpdateEvent, UpdateState};
@@ -71,13 +71,15 @@ pub struct Updates {
     /// The title-bar flyout is open.
     pub(crate) open: bool,
     pub(crate) notes: Notes,
+    /// When a check last finished (or the saved time of the daily one), for the status bar's version popover.
+    pub(crate) last_checked: Option<DateTime<Local>>,
     notes_task: Option<Task<()>>,
 }
 
 impl Updates {
     pub fn new(io: Arc<AppUpdateIo>) -> Self {
         let app = AppUpdater::from_config(&io.config, io.blocked_reason());
-        Updates { app, io, task: None, report: None, reporting: false, open: false, notes: Notes::Idle, notes_task: None }
+        Updates { app, io, task: None, report: None, reporting: false, open: false, notes: Notes::Idle, last_checked: None, notes_task: None }
     }
 
     /// Once a day, after the first frame (AP-UPD-01). A dev or test run (its own data folder) never reaches the real
@@ -89,6 +91,9 @@ impl Updates {
         }
         let now = Utc::now();
         let last = last.and_then(parse_time);
+        if self.last_checked.is_none() {
+            self.last_checked = last.map(|t| t.with_timezone(&Local));
+        }
         let Some(record) = updates::check_to_record(last, now) else { return };
         // Saved before checking, so a check that never finishes isn't retried on every start.
         if let Some(settings) = crate::persist::settings::get(cx) {
@@ -144,6 +149,9 @@ impl Updates {
         let was_checking = self.app.state() == UpdateState::Checking;
         let (next, effects) = self.app.reduce(event);
         self.app = next;
+        if was_checking && self.app.state() != UpdateState::Checking {
+            self.last_checked = Some(Local::now());
+        }
         for effect in effects {
             self.run(effect, cx);
         }
@@ -226,6 +234,17 @@ impl Updates {
             Notes::Shown { url, https: true, .. } => url.clone(),
             _ => self.io.config.releases_page(),
         }
+    }
+}
+
+/// The version popover's line: when the last check finished, in the user's local time.
+pub fn last_checked_text(at: Option<DateTime<Local>>, now: DateTime<Local>) -> String {
+    let Some(at) = at else { return "Not checked yet.".to_owned() };
+    let time = at.format("%H:%M");
+    match (now.date_naive() - at.date_naive()).num_days() {
+        0 => format!("Last checked today at {time}."),
+        1 => format!("Last checked yesterday at {time}."),
+        _ => format!("Last checked {} at {time}.", at.format("%Y-%m-%d")),
     }
 }
 

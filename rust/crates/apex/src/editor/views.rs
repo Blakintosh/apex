@@ -48,7 +48,7 @@ impl Render for PieceView {
         let me = cx.entity().downgrade();
         match self.editor.upgrade() {
             Some(editor) => editor.update(cx, |e, cx| match piece {
-                Piece::Header => e.header_piece(me, cx),
+                Piece::Header => e.header_piece(me, window, cx),
                 Piece::Form => e.form_piece(cx),
                 Piece::Panel => e.panel_piece(window, cx),
             }),

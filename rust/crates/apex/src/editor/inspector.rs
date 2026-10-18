@@ -296,32 +296,10 @@ impl AssetEditor {
 
     /// The Inspector column (Ctrl+Shift+B shows and hides it).
     pub(super) fn inspector_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let problems = self.counts.problems;
-        let summary = (problems > 0).then(|| {
-            let this = cx.entity();
-            hstack()
-                .gap(Space::S2)
-                .align(Align::Center)
-                .child(
-                    text(
-                        Text::Body,
-                        format!("{problems} {} on this asset", if problems == 1 { "problem" } else { "problems" }),
-                    )
-                    .intent(Intent::Danger),
-                )
-                .child(
-                    Button::new("show-problems", "Show them")
-                        .kind(ButtonKind::Link)
-                        .size(ControlSize::Compact)
-                        .tooltip("List only the properties with problems (the editor's Problems view)")
-                        .on_click(move |_, _, cx| this.update(cx, |e, cx| e.set_view(View::Problems, cx))),
-                )
-        });
         let links = self.links_now(cx);
         let body = vstack()
             .gap(Space::S4)
             .pad(Space::S4)
-            .children(summary)
             .child(self.property_section(cx))
             .child(divider())
             .child(self.link_tabs(&links, cx));

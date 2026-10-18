@@ -6,6 +6,7 @@
 //! small. The start page is `start.rs`; the updater is `updates.rs`.
 
 pub mod crash;
+mod items;
 pub mod layout;
 pub mod panes;
 pub mod regional;
@@ -368,7 +369,7 @@ impl Workbench {
         // The Explorer is a cached view of its own (explorer/pane.rs): a frame that changes only the editor reuses it.
         let foot = self.chrome_foot(
             self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()),
-            self.problems_link(cx),
+            Some(self.chrome_status_items(cx)),
         );
         let pane = hstack().fill().child(gap(8.)).child(vstack().fill().child(cached_grow(&self.explorer_pane)).child(foot)).child(gap(2.));
         hstack()
@@ -456,34 +457,74 @@ impl Workbench {
     /// The title bar's right end: Undo and Redo, greyed when the active tab has no history to step (AP-SHELL-05,
     /// AP-UNDO-17); hidden without an install.
     pub(crate) fn chrome_title_right(&self, cx: &mut Context<Self>) -> AnyElement {
-        let ready = matches!(self.install, Install::Ready { .. });
-        let history_button = |id: &'static str, glyph: &'static str, command: Command, undo: bool| {
-            ready.then(|| {
-                let button = Button::new(id, glyph)
-                    .kind(ButtonKind::Ghost)
-                    .size(ControlSize::Compact)
-                    .tooltip(if undo { "Undo (Ctrl+Z)" } else { "Redo (Ctrl+Shift+Z or Ctrl+Y)" })
-                    .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)));
-                if self.history_live(undo, cx) { button } else { button.disabled(if undo { "Nothing to undo" } else { "Nothing to redo" }) }
-            })
+        use titanium::actions::gpui::assets::IconName;
+        if !matches!(self.install, Install::Ready { .. }) {
+            return hstack().into_any_element();
+        }
+        let button = |id: &'static str, icon: IconName, label: &'static str, tip: &'static str, command: Command, undo: bool, cx: &mut Context<Self>| {
+            let bench = cx.entity();
+            let handler = self.history_live(undo, cx).then_some(move |window: &mut Window, cx: &mut App| {
+                bench.update(cx, |b, cx| b.run(command, window, cx));
+            });
+            items::icon_button(id, icon, label, tip, handler, cx)
         };
-        let undo_button = history_button("title-undo", "↶", Command::Undo, true);
-        let redo_button = history_button("title-redo", "↷", Command::Redo, false);
-        hstack().gap(Space::S1).align(Align::Center).children(undo_button).children(redo_button).into_any_element()
+        let undo = button("title-undo", IconName::Undo2, "Undo", "Undo (Ctrl+Z)", Command::Undo, true, cx);
+        let redo = button("title-redo", IconName::Redo2, "Redo", "Redo (Ctrl+Shift+Z or Ctrl+Y)", Command::Redo, false, cx);
+        hstack().gap(Space::S1).align(Align::Center).child(undo).child(redo).into_any_element()
+    }
+
+    /// The status bar's items (AP-SHELL-09): the amber problems count, hidden at zero, and the version with its
+    /// update popover. With an asset open the count is that asset's and opens the editor's Problems view; otherwise it
+    /// is every loaded GDT's and shows the assets that have them in the Explorer.
+    pub(crate) fn chrome_status_items(&self, cx: &mut Context<Self>) -> AnyElement {
+        let bench = cx.entity();
+        let editor = self.active_editor();
+        let (count, tip) = match &editor {
+            Some(e) => (e.read(cx).problem_count(), "Show this asset's properties with problems"),
+            None => (
+                self.document.as_ref().map_or(0, |d| d.read(cx).problem_total),
+                "Validation problems in the loaded GDTs. Show only the assets that have them.",
+            ),
+        };
+        let problems = (count > 0).then(|| {
+            items::problems_item(
+                count,
+                tip,
+                move |window, cx| {
+                    bench.update(cx, |b, cx| match b.active_editor() {
+                        Some(e) => e.update(cx, |e, cx| e.show_problems(cx)),
+                        None => b.run(Command::ShowProblemAssets, window, cx),
+                    });
+                },
+                cx,
+            )
+        });
+        hstack()
+            .gap(Space::S2)
+            .align(Align::Center)
+            .children(problems)
+            .child(spacer())
+            .child(items::version_item(&self.chrome.updates))
+            .into_any_element()
     }
 
     /// The card's top row, 44 px: the open tabs, the command box, the update control while there is an update, and
     /// the session chip with Save. Its empty part drags the window (AP-SHELL-13).
     pub(crate) fn chrome_top_row(&self, tabs: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
+        // The row is a window-drag area, so the box occludes it: a press on the box is a click, never a drag (AP-SHELL-17).
+        #[allow(clippy::disallowed_methods, reason = "stopgap: the kit's TopRow should keep its trailing controls out of the drag area")]
         let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
+            use titanium::actions::gpui::{InteractiveElement as _, ParentElement as _, div};
+            div().occlude().child(
             Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
                 .kind(ButtonKind::Ghost)
                 .icon(Icon::Search)
                 .width(Width::FieldMedium)
                 .hint(Command::QuickOpen.gesture_text())
                 .tooltip(crate::commands::PALETTE_SENTENCE)
-                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx))),
+            )
         });
         let mut row = titanium::workspace::TopRow::new(layout::TOP_ROW).tabs(tabs);
         if let Some(command_box) = command_box {

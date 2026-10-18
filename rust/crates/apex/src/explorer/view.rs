@@ -179,25 +179,6 @@ impl Workbench {
         Some(row.into_any_element())
     }
 
-    /// The status bar's "<n> problems" link, which shows only the assets that have them (AP-SHELL-09, AP-SHELL-38).
-    pub(crate) fn problems_link(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let total = self.document.as_ref()?.read(cx).problem_total;
-        if total == 0 {
-            return None;
-        }
-        let label = if total == 1 { "1 problem".to_owned() } else { format!("{} problems", query::group_thousands(total)) };
-        let bench = cx.entity();
-        Some(
-            Button::new("status-problems", label)
-                .icon(Icon::Warning)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Compact)
-                .tooltip("Validation problems in the loaded GDTs. Show only the assets that have them.")
-                .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.run(Command::ShowProblemAssets, window, cx)))
-                .into_any_element(),
-        )
-    }
-
     /// Brings the Explorer into view: out of the Preview layout, and open if it was folded away. A filter set in a
     /// hidden pane is a change nobody sees.
     fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {

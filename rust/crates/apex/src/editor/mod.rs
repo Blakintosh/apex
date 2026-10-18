@@ -83,6 +83,9 @@ pub struct AssetEditor {
     pub id: RecordId,
     document: Entity<Document>,
     header: Header,
+    /// The header's asset name and breadcrumb as read-only inputs, so they can be selected and copied (AP-EDT-08).
+    name_input: Entity<TextInput>,
+    crumb_input: Entity<TextInput>,
     schema: Option<Arc<AssetSchema>>,
     overlay: Option<Arc<SchemaOverlay>>,
     form: Form,
@@ -214,10 +217,14 @@ impl AssetEditor {
         let header_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Header, false, cx));
         let form_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Form, true, cx));
         let panel_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Panel, true, cx));
+        let name_input = cx.new(|cx| text_input("", window, cx));
+        let crumb_input = cx.new(|cx| text_input("", window, cx));
         let mut editor = AssetEditor {
             id,
             document,
             header,
+            name_input,
+            crumb_input,
             schema: None,
             overlay: None,
             form: Form::default(),
@@ -601,6 +608,16 @@ impl AssetEditor {
     /// The view the form shows now (the View menu's check).
     pub fn view(&self) -> View {
         self.view
+    }
+
+    /// How many problems this asset has now (the status bar's amber count).
+    pub(crate) fn problem_count(&self) -> usize {
+        self.counts.problems
+    }
+
+    /// The status bar's problems count was clicked: the editor lists only the properties with problems.
+    pub(crate) fn show_problems(&mut self, cx: &mut Context<Self>) {
+        self.set_view(View::Problems, cx);
     }
 
     pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {

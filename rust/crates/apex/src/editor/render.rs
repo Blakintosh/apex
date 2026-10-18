@@ -22,10 +22,6 @@ pub(super) fn crumb_text(gdt: &str, kind: &str) -> String {
     format!("{gdt}  /  {kind}")
 }
 
-pub(super) fn crumb_tip(gdt: &str, kind: &str) -> String {
-    format!("{kind} in {gdt}")
-}
-
 /// What follows a parent the loaded GDTs don't hold.
 pub(super) const MISSING_PARENT: &str = ", which isn't in any loaded GDT";
 
@@ -78,18 +74,49 @@ impl AssetEditor {
         }
     }
 
-    pub(super) fn header_element(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn header_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let crumb = match &self.stock {
+            Some(panel) => format!("Stock  /  {}  /  {}", panel.zone_file, panel.kind),
+            None => crumb_text(&self.header.gdt, &self.header.kind),
+        };
+        for (input, want) in [(&self.name_input, self.header.name.to_string()), (&self.crumb_input, crumb)] {
+            if input.read(cx).value().as_ref() != want {
+                input.update(cx, |i, cx| i.set_value(want, window, cx));
+            }
+        }
         match &self.stock {
             Some(panel) => self.stock_header(panel, cx),
             None => self.normal_header(cx).into_any_element(),
         }
     }
 
+    /// The asset's name in the Title style and the breadcrumb in Caption, both selectable text: a drag or double
+    /// click selects, Ctrl+C copies. No tooltip: the name says it.
+    #[allow(clippy::disallowed_methods, reason = "stopgap: the kit has no selectable text in the Title style; this moves into it")]
+    fn header_texts(&self, cx: &App) -> (AnyElement, AnyElement) {
+        use titanium::actions::gpui::{FontWeight, Styled as _, component::input::Input, px};
+        let selectable = |state: &Entity<TextInput>, style: Text, weight: FontWeight, fg: Fg, name: &'static str| {
+            Input::new(state)
+                .readonly(true)
+                .appearance(false)
+                .aria_label(name)
+                .h(px(style.line_px() + 6.))
+                .text_size(px(style.size_px()))
+                .font_weight(weight)
+                .line_height(px(style.line_px()))
+                .font_family(style.family())
+                .text_color(Theme::get(cx).palette.fg(fg).hsla())
+                .into_any_element()
+        };
+        let name = selectable(&self.name_input, Text::Title, FontWeight::SEMIBOLD, Fg::Default, "Asset name");
+        let crumb = selectable(&self.crumb_input, Text::Caption, FontWeight::NORMAL, Fg::Muted, "Where this asset is");
+        (crumb, name)
+    }
+
     // ── Stock (stock/): a shipped asset's header. Crumbs say where the game ships it, the info line how widely, the
     // banner what to do about it, and the one way forward is a button: Use in map when Dragon carries stock assets
     // here, Create local copy otherwise (AP-LIB-10). ──
     fn stock_header(&self, panel: &crate::stock::panel::StockPanel, cx: &mut Context<Self>) -> AnyElement {
-        let h = &self.header;
         let this = cx.entity();
         let button = |id: &'static str, label: &'static str, kind: ButtonKind, command: Command| {
             let this = this.clone();
@@ -105,9 +132,7 @@ impl AssetEditor {
             actions = actions.child(button("use-in-map", "Use in map…", ButtonKind::Primary, Command::UseInMap));
         }
         actions = actions.child(button("create-local-copy", "Create local copy…", copy_kind, Command::CreateLocalCopy));
-        let crumb = text(Text::Caption, format!("Stock  /  {}  /  {}", panel.zone_file, panel.kind))
-            .fg(Fg::Muted)
-            .tooltip(format!("{} {} ships in {}", panel.kind, h.name, panel.zone_file));
+        let (crumb, name) = self.header_texts(cx);
         let banner = (!panel.banner.is_empty()).then(|| {
             hstack()
                 .gap(Space::S3)
@@ -127,7 +152,7 @@ impl AssetEditor {
                 hstack()
                     .gap(Space::S2)
                     .align(Align::Center)
-                    .child(text(Text::Title, h.name.clone()).truncate().tooltip(h.name.clone()))
+                    .child(vstack().grow().child(name))
                     .child(Badge::new("Read-only"))
                     .child(spacer())
                     .child(actions),
@@ -141,7 +166,6 @@ impl AssetEditor {
     }
 
     fn normal_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let h = &self.header;
         let this = cx.entity();
         let run = move |c: Command| {
             let this = this.clone();
@@ -172,7 +196,7 @@ impl AssetEditor {
             .tooltip(Command::Compare.tip())
             .size(ControlSize::Compact)
             .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::Compare))));
-        let crumb = text(Text::Caption, crumb_text(&h.gdt, &h.kind)).fg(Fg::Muted).tooltip(crumb_tip(&h.gdt, &h.kind));
+        let (crumb, name) = self.header_texts(cx);
         vstack()
             .gap(Space::S1)
             .pad_x(Space::S5)
@@ -182,8 +206,7 @@ impl AssetEditor {
                 hstack()
                     .gap(Space::S2)
                     .align(Align::Center)
-                    .child(text(Text::Title, h.name.clone()).truncate().tooltip(h.name.clone()))
-                    .child(spacer())
+                    .child(vstack().grow().child(name))
                     .child(compare)
                     .child(MenuButton::new("more", "More actions", more).icon(Icon::More)),
             )
@@ -304,8 +327,8 @@ impl AssetEditor {
     }
 
     /// The header and the toolbar, drawn by the header's view (views.rs).
-    pub(super) fn header_piece(&self, piece: WeakEntity<super::views::PieceView>, cx: &mut Context<Self>) -> AnyElement {
-        let header = self.header_element(cx);
+    pub(super) fn header_piece(&self, piece: WeakEntity<super::views::PieceView>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let header = self.header_element(window, cx);
         let toolbar = self.toolbar(&piece, cx);
         vstack().child(header).child(toolbar).into_any_element()
     }
@@ -820,7 +843,7 @@ impl Render for AssetEditor {
         // ── end Layout ──
         // ── The xanim editor (anim_panel/): the preview over the notetracks dock, the panel on the right ──
         let anim = if self.is_anim_tab() {
-            let anim_header = self.header_element(cx);
+            let anim_header = self.header_element(window, cx);
             let panel_at = (contents == Right::Properties).then(|| (fit.right, split.take()));
             self.anim_layout(anim_header, panel_at, window, cx)
         } else {
@@ -954,7 +977,6 @@ mod header_tests {
     #[test]
     fn ap_edt_08_header_words() {
         assert_eq!(crumb_text("zm_castle", "weapon"), "zm_castle  /  weapon");
-        assert_eq!(crumb_tip("zm_castle", "weapon"), "weapon in zm_castle");
         assert_eq!(overrides_text(1), "1 override");
         assert_eq!(overrides_text(0), "0 overrides");
         assert_eq!(overrides_text(12), "12 overrides");
