@@ -1,6 +1,6 @@
 //! What an asset's preview draws, prepared on a worker thread (C# `ToolsGfxPreviewService.PrepareModel`,
 //! `PreviewShapes`, `AnimPreviewSource`, AP-PREV-13, AP-PREV-19, AP-PREV-21 to AP-PREV-23): an xmodel, a material on
-//! APE's sphere, and an xanim on the viewmodel it plays on — the anim evaluated once on a rig that merges its own
+//! one of APE's preview shapes, and an xanim on the viewmodel it plays on — the anim evaluated once on a rig that merges its own
 //! skeleton with every drawn model (hands, gun, the gun's attachments), each skinned from it by bone name — or, in
 //! parity mode, exactly as APE plays it.
 
@@ -21,8 +21,8 @@ use super::lookup::OverlayLookup;
 use super::raw_anim::{self, RawAnim};
 use super::reuse::{Prepared, PreparedCache};
 use super::weapons::{WeaponLookup, WeaponViewmodel};
-use crate::assets::shapes::preview_sphere;
-use crate::assets::{ModelOptions, prepare_meshes, prepare_model};
+use crate::assets::shapes::{PreviewShape, preview_sphere};
+use crate::assets::{ModelOptions, prepare_meshes, prepare_model, prepare_shape};
 use crate::data::RenderData;
 
 /// A load that was superseded: the caller drops it without a word.
@@ -62,11 +62,16 @@ impl PreviewData {
         self.cache.reuse(&self.data, &self.lookup, &format!("xmodel|{xmodel}"), options, &[], || prepare_model(&self.data, xmodel, options))
     }
 
-    /// A material on APE's sphere (key `material|<name>`).
-    pub fn prepare_material(&self, material: &str) -> Result<Prepared> {
+    /// A material on a preview shape (key `material|<name>`, then `|<shape xmodel>` for any but the sphere).
+    pub fn prepare_material(&self, material: &str, shape: PreviewShape) -> Result<Prepared> {
         let options = material_options();
-        self.cache.reuse(&self.data, &self.lookup, &format!("material|{material}"), &options, &[], || {
-            prepare_meshes(&self.data, material, vec![preview_sphere(material)], None, &options)
+        let key = match shape.xmodel() {
+            None => format!("material|{material}"),
+            Some(xmodel) => format!("material|{material}|{xmodel}"),
+        };
+        self.cache.reuse(&self.data, &self.lookup, &key, &options, &[], || match shape.xmodel() {
+            None => prepare_meshes(&self.data, material, vec![preview_sphere(material)], None, &options),
+            Some(xmodel) => prepare_shape(&self.data, material, xmodel, &options),
         })
     }
 

@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ap_render::assets::kick::transform;
-use ap_render::assets::shapes::preview_sphere;
-use ap_render::assets::{Kick, ModelOptions, Overlay, PreparedModel, PreviewPose, prepare_meshes};
+use ap_render::assets::shapes::{PreviewShape, preview_sphere};
+use ap_render::assets::{DECAL_UNDERLAY_MATERIAL, Kick, ModelOptions, Overlay, PreparedModel, PreviewPose, prepare_meshes, prepare_shape};
 use ap_render::constants::M4;
 use ap_render::data::{DataOptions, RenderData};
 use ap_render::device::DeviceResources;
@@ -417,4 +417,25 @@ fn ap_rnd_37_attached_models_are_acquired_as_the_pose_names_them() {
     drop(held);
     let idle = dev.acquire(&extra).expect("idle copy");
     assert_eq!(Rc::strong_count(&idle), 1, "resident and idle: nothing draws it now");
+}
+
+#[test]
+fn ap_prev_13_every_preview_shape_draws_the_material_on_all_its_surfaces() {
+    let Some(rig) = rig() else { return };
+    let options = ModelOptions { skip_broken_materials: true, decal_underlay: true, ..ModelOptions::default() };
+    for shape in PreviewShape::ALL.into_iter().filter_map(PreviewShape::xmodel) {
+        let m = prepare_shape(&rig.data, STATIC_MATERIAL, shape, &options).unwrap_or_else(|e| panic!("{shape}: {e:#}"));
+        assert!(m.triangle_count(0) > 0, "{shape} has triangles");
+        assert!(m.lods.iter().flat_map(|l| &l.surfaces).all(|s| s.material == STATIC_MATERIAL), "{shape}: every surface is the material");
+        assert_eq!(m.materials.keys().collect::<Vec<_>>(), [STATIC_MATERIAL], "{shape}: no skinOverride swaps it");
+    }
+    // A decal lands on the dark shapes' own black plastic, on the others on the plain underlay.
+    let decals = ["mc_mtl_main_minigun_carry_decal", "mtl_wpn_t7_loot_ar_m16_decal", "mtl_attach_t7_loot_ar_an94_decals"];
+    let Some(decal) = decals.into_iter().find(|d| prepare_shape(&rig.data, d, "ape_preview_cube", &options).is_ok_and(|m| m.materials.contains_key(DECAL_UNDERLAY_MATERIAL)))
+    else {
+        eprintln!("skipped the underlay check: none of {decals:?} builds as a decal here");
+        return;
+    };
+    let dark = prepare_shape(&rig.data, decal, "ape_preview_cube_reveal_dark", &options).expect("dark");
+    assert!(dark.materials.contains_key("t7_plastic_black_matte") && !dark.materials.contains_key(DECAL_UNDERLAY_MATERIAL), "{:?}", dark.materials.keys());
 }

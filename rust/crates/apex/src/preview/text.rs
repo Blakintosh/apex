@@ -6,6 +6,7 @@ pub const LOADING: &str = "Loading…";
 /// An unexpected failure (AP-PREV-08).
 pub const FAILED: &str = "This preview failed. Reopen the asset to try again.";
 pub const LIGHTING_TIP: &str = "Lighting, for every preview";
+pub const SHAPE_TIP: &str = "What the material is drawn on, for every material preview";
 pub const JOINTS_TIP: &str = "Draw the animated skeleton over the model";
 pub const AIM_TIP: &str = "Draw scope lenses as the game does in ADS: look down the scope to see through it";
 pub const FIRST_PERSON_TIP: &str = "See the anim as the player does, through the rig's camera. The wheel changes the field of view";

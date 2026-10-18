@@ -3,6 +3,7 @@
 //! top right; Loading… bottom left; a problem's amber chip bottom right (no stats or caption: they go to the log); the
 //! error centred — and for an anim, the transport under it.
 
+use ap_render::assets::shapes::PreviewShape;
 use ap_render::preview::compose;
 use ap_render_data::lighting::PreviewLightState;
 use titanium::note_strip::{NoteStrip, StripLane, StripNote};
@@ -62,6 +63,22 @@ impl Pane {
             })
             .collect();
         OverlayChip::new("preview-lighting", light_name(current)).tooltip(text::LIGHTING_TIP).menu(entries)
+    }
+
+    /// What a material is drawn on (APE's Shape menu), for every material preview.
+    fn shape_chip(&self) -> OverlayChip {
+        let current = self.shared.borrow().shape;
+        let entries = PreviewShape::ALL
+            .iter()
+            .map(|&s| {
+                let hub = self.hub.clone();
+                MenuEntry::item(s.label(), move |_, cx| {
+                    hub.update(cx, |h, cx| h.set_shape(s, cx)).ok();
+                })
+                .checked(s == current)
+            })
+            .collect();
+        OverlayChip::new("preview-shape", current.label()).tooltip(text::SHAPE_TIP).menu(entries)
     }
 
     /// "Aim down sights": scope lenses draw as in ADS, for every preview this session.
@@ -184,6 +201,9 @@ impl Pane {
                 chips.push(self.frame_chip(cx).into_any_element());
             }
         } else if showing {
+            if self.kind == Kind::Material {
+                chips.push(self.shape_chip().into_any_element());
+            }
             chips.push(self.frame_chip(cx).into_any_element());
         }
         // The recoil preview aims with its own ADS (A).

@@ -13,4 +13,4 @@ pub use gpu_model::{GpuModel, LodBones, main_lod, shadow_lod};
 pub use kick::Kick;
 pub use material::{DeviceImages, MaterialFactory, PreparedPass, StandIn, plan_primitive, prepare_pass};
 pub use pose::{ClipPose, Overlay, PreviewPose, RigPose};
-pub use prepare::{DECAL_UNDERLAY_MATERIAL, DEFAULT_MATERIAL, ModelOptions, PreparedModel, prepare_meshes, prepare_model};
+pub use prepare::{DECAL_UNDERLAY_MATERIAL, DEFAULT_MATERIAL, ModelOptions, PreparedModel, prepare_meshes, prepare_model, prepare_shape};

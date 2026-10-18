@@ -16,6 +16,7 @@ use ap_render::preview::compose::{CancelFlag, SceneProblem, ViewmodelChoice};
 use ap_render::preview::load::{self, AnimReady, AnimRequest, Failure, ModelReady, Outcome};
 use ap_render::preview::playback::{AnimPose, PlaybackClock, PlaybackPose};
 use ap_render::renderer::{PreviewRenderer, SharedStats};
+use ap_render::assets::shapes::PreviewShape;
 use ap_render::assets::{ClipPose, RigPose};
 use ap_render_data::assets::math::Vec3;
 use titanium::actions::FocusHandle;
@@ -204,7 +205,7 @@ fn filled_slots(store: &ap_model::store::AssetStore, id: RecordId) -> usize {
 
 enum Request {
     Model { name: String, file: String, stock: bool },
-    Material { name: String },
+    Material { name: String, shape: PreviewShape },
     Anim { name: String, fields: HashMap<String, String>, file: String, choice: ViewmodelChoice, parity: bool },
 }
 
@@ -476,7 +477,7 @@ impl Pane {
                 if doc.root.is_none() {
                     return Err("Material previews need the BO3 install.".into());
                 }
-                Ok(Request::Material { name })
+                Ok(Request::Material { name, shape: self.shared.borrow().shape })
             }
             Kind::Anim => {
                 let fields = store.effective_values(self.record).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
@@ -578,7 +579,7 @@ impl Pane {
                 let (outcome, note) = load::load_model_auto(&pd, &name, &file, dragon.as_ref(), &move || flag_gen.store(true, Ordering::Relaxed), &flag);
                 Done::Model(outcome, note)
             }
-            Request::Material { name } => Done::Model(load::load_material(&pd, &name), None),
+            Request::Material { name, shape } => Done::Model(load::load_material(&pd, &name, shape), None),
             Request::Anim { name, fields, file, choice, parity } => {
                 Done::Anim(Box::new(load::load_anim(&pd, &AnimRequest { name: &name, fields: &fields, anim_file: &file, choice: &choice, parity }, &flag)))
             }
@@ -1013,6 +1014,14 @@ impl Pane {
     }
 
     /// A new lighting state brings its own sun.
+    /// A material preview loads again on the new shape, framed on it (the shapes differ in size).
+    pub fn shape_changed(&mut self, cx: &mut Context<Self>) {
+        if self.kind == Kind::Material {
+            self.framed = Framed::Not;
+            self.reload(cx);
+        }
+    }
+
     pub fn light_changed(&mut self, cx: &mut Context<Self>) {
         self.camera.sun_pitch = None;
         self.camera.sun_yaw = None;

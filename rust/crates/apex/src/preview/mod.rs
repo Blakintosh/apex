@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use ap_audio::{SoundAliasIndex, SoundHandle, SoundOutput};
 use ap_model::record::RecordId;
+use ap_render::assets::shapes::PreviewShape;
 use ap_render_data::lighting::PreviewLightState;
 use titanium::actions::gpui::{AnyWindowHandle, Global};
 use titanium::prelude::*;
@@ -93,6 +94,8 @@ impl Default for Session {
 /// lighting state and the session's choices. UI thread only.
 pub struct Shared {
     pub light: PreviewLightState,
+    /// What a material is previewed on, saved.
+    pub shape: PreviewShape,
     pub session: Session,
 }
 
@@ -193,6 +196,7 @@ impl Hub {
             .and_then(|v| light_from(&v))
             .or_else(|| light_from(&saved.preview_light_state))
             .unwrap_or(PreviewLightState::Morning);
+        let shape = saved.preview_shape.as_deref().and_then(PreviewShape::from_name).unwrap_or_default();
         let floating = saved.preview_floating;
         let weak = bench.downgrade();
         let hub = cx.new(|cx: &mut Context<Hub>| {
@@ -205,7 +209,7 @@ impl Hub {
                 document: None,
                 data: DataState::Idle,
                 synced_revision: u64::MAX,
-                shared: Rc::new(RefCell::new(Shared { light, session: Session::default() })),
+                shared: Rc::new(RefCell::new(Shared { light, shape, session: Session::default() })),
                 sound: None,
                 aliases: None,
                 active: None,
@@ -662,6 +666,18 @@ impl Hub {
         }
         for p in self.all_panes() {
             p.update(cx, |p, cx| p.light_changed(cx));
+        }
+        cx.notify();
+    }
+
+    /// What every material preview is drawn on, saved: each material preview loads again on it.
+    pub(crate) fn set_shape(&mut self, shape: PreviewShape, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().shape = shape;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_shape = Some(format!("{shape:?}"))));
+        }
+        for p in self.all_panes() {
+            p.update(cx, |p, cx| p.shape_changed(cx));
         }
         cx.notify();
     }

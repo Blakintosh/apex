@@ -132,6 +132,27 @@ impl PreparedModel {
 /// Reads and evaluates an xmodel (any thread): authored LODs from their xmesh caches (converting into Apex's cache
 /// when allowed), then auto LODs until the first without a cache.
 pub fn prepare_model(data: &RenderData, xmodel: &str, options: &ModelOptions) -> Result<PreparedModel> {
+    let (lods, skin_override) = model_lods(data, xmodel, options)?;
+    prepare_meshes(data, xmodel, lods, skin_override.as_deref(), options)
+}
+
+/// A material on one of APE's preview shapes (`ape_preview_cube` and the rest): the shape's LODs with every surface
+/// drawn with `material`, as APE draws them. A decal lands on the shape's own material when its `skinOverride` names
+/// one (the "Reveal Dark" shapes' black plastic), else on the plain underlay.
+pub fn prepare_shape(data: &RenderData, material: &str, shape: &str, options: &ModelOptions) -> Result<PreparedModel> {
+    let (mut lods, skin_override) = model_lods(data, shape, options)?;
+    let underlay = parse_skin_override(skin_override.as_deref().unwrap_or_default())
+        .into_values()
+        .find(|m| !m.eq_ignore_ascii_case("nodraw"))
+        .unwrap_or_else(|| DECAL_UNDERLAY_MATERIAL.to_owned());
+    for s in lods.iter_mut().flat_map(|m| &mut m.surfaces) {
+        material.clone_into(&mut s.material);
+    }
+    prepare_meshes_on(data, material, lods, None, options, &underlay)
+}
+
+/// An xmodel's LOD meshes and its `skinOverride`.
+fn model_lods(data: &RenderData, xmodel: &str, options: &ModelOptions) -> Result<(Vec<GpuMesh>, Option<String>)> {
     let entry = data.gdt.find_typed(xmodel, "xmodel").with_context(|| format!("xmodel '{xmodel}' not found in the GDTs"))?;
     let fields: Vec<(&String, &String)> = entry.fields.iter().collect();
     let params = XModelLodParameters::from_gdt(&fields);
@@ -177,20 +198,18 @@ pub fn prepare_model(data: &RenderData, xmodel: &str, options: &ModelOptions) ->
             Err(_) => break,
         }
     }
-    prepare_meshes(data, xmodel, lods, entry.fields.get("skinOverride").map(String::as_str), options)
+    Ok((lods, entry.fields.get("skinOverride").cloned()))
 }
 
-/// [`prepare_model`] for meshes that aren't an xmodel's (a material preview shape): each surface draws with the
+/// [`prepare_model`] for meshes that aren't an xmodel's (the material preview's sphere): each surface draws with the
 /// material it names.
 pub fn prepare_meshes(data: &RenderData, name: &str, lods: Vec<GpuMesh>, skin_override: Option<&str>, options: &ModelOptions) -> Result<PreparedModel> {
-    let mut overrides = HashMap::new();
-    // GDT values are raw: lines are separated by the literal text \r\n (real line breaks accepted too).
-    for line in skin_override.unwrap_or_default().replace("\\r\\n", "\n").replace("\\n", "\n").split(['\r', '\n']) {
-        let parts: Vec<&str> = line.split([' ', '\t']).filter(|p| !p.is_empty()).collect();
-        if parts.len() == 2 {
-            overrides.insert(parts[0].to_lowercase(), parts[1].to_owned());
-        }
-    }
+    prepare_meshes_on(data, name, lods, skin_override, options, DECAL_UNDERLAY_MATERIAL)
+}
+
+/// [`prepare_meshes`], a decal (under [`ModelOptions::decal_underlay`]) drawn over `underlay`.
+fn prepare_meshes_on(data: &RenderData, name: &str, lods: Vec<GpuMesh>, skin_override: Option<&str>, options: &ModelOptions, underlay: &str) -> Result<PreparedModel> {
+    let overrides = parse_skin_override(skin_override.unwrap_or_default());
     let hidden: HashSet<String> = options.hidden_materials.iter().map(|m| m.to_lowercase()).collect();
     // Distinct materials in surface order.
     let mut names: Vec<String> = Vec::new();
@@ -249,10 +268,23 @@ pub fn prepare_meshes(data: &RenderData, name: &str, lods: Vec<GpuMesh>, skin_ov
     }
     let mut model = PreparedModel { name: name.to_owned(), options: options.clone(), lods, overrides, materials, defaulted, warnings };
     if options.decal_underlay {
-        underlay_decals(data, &mut model);
+        underlay_decals(data, &mut model, underlay);
     }
     dedupe_warnings(&mut model.warnings);
     Ok(model)
+}
+
+/// `skinOverride` as surface material (lower-cased) → material.
+fn parse_skin_override(skin_override: &str) -> HashMap<String, String> {
+    let mut overrides = HashMap::new();
+    // GDT values are raw: lines are separated by the literal text \r\n (real line breaks accepted too).
+    for line in skin_override.replace("\\r\\n", "\n").replace("\\n", "\n").split(['\r', '\n']) {
+        let parts: Vec<&str> = line.split([' ', '\t']).filter(|p| !p.is_empty()).collect();
+        if parts.len() == 2 {
+            overrides.insert(parts[0].to_lowercase(), parts[1].to_owned());
+        }
+    }
+    overrides
 }
 
 /// Drops repeats of a warning, keeping the first, so a converter that can't run is reported once per model.
@@ -261,8 +293,8 @@ fn dedupe_warnings(warnings: &mut Vec<String>) {
     warnings.retain(|w| seen.insert(w.clone()));
 }
 
-/// Each surface drawn only as a decal gets a twin with [`DECAL_UNDERLAY_MATERIAL`] under it.
-fn underlay_decals(data: &RenderData, model: &mut PreparedModel) {
+/// Each surface drawn only as a decal gets a twin with `underlay` under it.
+fn underlay_decals(data: &RenderData, model: &mut PreparedModel, underlay: &str) {
     let is_decal = |model: &PreparedModel, s: &GpuSurface| {
         model.materials.get(&model.surface_material(s)).and_then(Option::as_ref).is_some_and(|p| p.contains_key(&Technique::GbufferDecal) || p.contains_key(&Technique::LitDecal))
     };
@@ -270,10 +302,10 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel) {
         return;
     }
     let options = ModelOptions { techniques: None, ..model.options.clone() };
-    match prepare_material(data, DECAL_UNDERLAY_MATERIAL, &options) {
+    match prepare_material(data, underlay, &options) {
         Ok(p) => {
             model.warnings.extend(p.values().flat_map(|x| x.warnings.iter().cloned()));
-            model.materials.insert(DECAL_UNDERLAY_MATERIAL.to_owned(), Some(Arc::new(p)));
+            model.materials.insert(underlay.to_lowercase(), Some(Arc::new(p)));
         }
         Err(e) => {
             model.warnings.push(format!("decal underlay: {e:#}"));
@@ -287,7 +319,7 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel) {
             let mut surfaces = Vec::new();
             for s in mesh.surfaces.drain(..) {
                 if is_decal(model, &s) {
-                    surfaces.push(GpuSurface { material: DECAL_UNDERLAY_MATERIAL.to_owned(), ..s.clone() });
+                    surfaces.push(GpuSurface { material: underlay.to_owned(), ..s.clone() });
                 }
                 surfaces.push(s);
             }

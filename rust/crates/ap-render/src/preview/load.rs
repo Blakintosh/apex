@@ -21,6 +21,7 @@ use super::files::{ANIM_EXTENSIONS, MODEL_EXTENSIONS, resolve_file};
 use super::raw_anim;
 use super::reuse::Prepared;
 use crate::assets::pose::find_view_tag;
+use crate::assets::shapes::PreviewShape;
 use crate::assets::{ClipPose, ModelOptions, PreparedModel, PreviewPose as _, RigPose};
 
 /// Why a preview shows no render.
@@ -123,9 +124,9 @@ pub fn load_model_auto(
     (outcome, note)
 }
 
-/// A material on APE's sphere.
-pub fn load_material(pd: &PreviewData, name: &str) -> Outcome<ModelReady> {
-    match pd.prepare_material(name) {
+/// A material on a preview shape.
+pub fn load_material(pd: &PreviewData, name: &str, shape: PreviewShape) -> Outcome<ModelReady> {
+    match pd.prepare_material(name, shape) {
         Ok(p) => match undrawable(&p.model) {
             Some(reason) => Outcome::Failed(Failure { error: reason.clone(), reason: Some(reason) }),
             None => Outcome::Ready(ModelReady { prepared: p }),
