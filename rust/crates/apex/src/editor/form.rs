@@ -571,9 +571,13 @@ pub fn set_count(form: &Form, states: &[PropState], own: &dyn Fn(usize) -> Optio
     form.sections[s].props.iter().filter(|&&i| !states[i].hidden && states[i].held(own(i).as_deref())).count()
 }
 
-/// A folding section's count on its heading.
-pub fn set_text(n: usize) -> String {
-    if n == 0 { "none set".to_owned() } else { format!("{n} set") }
+/// A folding section's status on its header: what was changed, else what is set, else that all is default.
+pub fn fold_status(changed: usize, held: usize) -> String {
+    match (changed, held) {
+        (0, 0) => "all default".to_owned(),
+        (0, n) => format!("{n} set"),
+        (n, _) => format!("{n} changed"),
+    }
 }
 
 /// The matrix switch's tooltip (AP-PROP-28).

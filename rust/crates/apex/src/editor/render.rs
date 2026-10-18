@@ -346,7 +346,7 @@ impl AssetEditor {
     /// section the view or filter empties stays, quieter. Picking one scrolls its heading to the top and opens it if
     /// it is folded. (0.4.4 lists no "All" entry: its "All" is never shown in the rail.)
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::FieldShort).scroll("rail");
+        let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::SectionRail).scroll("rail");
         let shown: std::collections::HashSet<usize> =
             self.lines.iter().filter_map(|l| if let Line::Section(s) = l { Some(*s) } else { None }).collect();
         let buttons: Vec<usize> = self.groups.iter().map(|g| g.section).collect();
@@ -357,25 +357,16 @@ impl AssetEditor {
             let problems =
                 section.props.iter().filter(|&&i| self.states[i].problem.is_some() && !self.states[i].hidden).count();
             let this = cx.entity();
-            let mut row = ListRow::new(("section", s), section.name.clone())
-                .compact()
+            let row = RailItem::new(("section", s), section.name.clone())
                 .selected(current == Some(s))
+                .dimmed(!shown.contains(&s))
+                .changes((changes > 0).then(|| {
+                    SharedString::from(format!("{changes} {}", if changes == 1 { "change" } else { "changes" }))
+                }))
+                .problems((problems > 0).then(|| {
+                    SharedString::from(format!("{problems} {}", if problems == 1 { "problem" } else { "problems" }))
+                }))
                 .on_click(move |_, cx| this.update(cx, |e, cx| e.go_to_section(s, cx)));
-            row = row.dimmed(!shown.contains(&s));
-            if changes > 0 {
-                row = row.trailing(Dot::new(
-                    ("changed", s),
-                    Intent::Caution,
-                    format!("{changes} {}", if changes == 1 { "change" } else { "changes" }),
-                ));
-            }
-            if problems > 0 {
-                row = row.trailing(Dot::new(
-                    ("problems", s),
-                    Intent::Danger,
-                    format!("{problems} {}", if problems == 1 { "problem" } else { "problems" }),
-                ));
-            }
             rail = rail.child(row);
         }
         rail
@@ -396,11 +387,7 @@ impl AssetEditor {
     pub(super) fn line_element(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.lines.get(i).cloned() {
             Some(Line::Section(s)) => self.section_heading(s, cx),
-            Some(Line::Subgroup(title)) => hstack()
-                .pad_x(Space::S4)
-                .pad_y(Space::S1)
-                .child(text(Text::Caption, title).fg(Fg::Muted))
-                .into_any_element(),
+            Some(Line::Subgroup(title)) => FormSubheading::new(title).into_any_element(),
             Some(Line::Prop(p)) => self.prop_row(p, window, cx),
             Some(Line::Vector(parts)) => self.vector_row(&parts, window, cx),
             Some(Line::Matrix(s)) => self.matrix(s, window, cx),
@@ -484,42 +471,39 @@ impl AssetEditor {
                     .on_click(move |_, _, cx| this.update(cx, |e, cx| e.copy_export(&id, cx))),
             )
         });
-        let title: AnyElement = if section.collapsible {
+        let changed = section.props.iter().filter(|&&i| self.states[i].was.is_some()).count();
+        let actions = || hstack().gap(Space::S2).align(Align::Center).children(tag).children(export).children(toggle);
+        if section.collapsible {
             let folded = self.folded.contains(&s);
             let own_of = |i: usize| self.own[i].clone();
-            let held = form::set_text(form::set_count(&self.form, &self.states, &own_of, s));
+            let held = form::set_count(&self.form, &self.states, &own_of, s);
+            let fields = section.props.iter().filter(|&&i| !self.states[i].hidden).count();
+            let count = format!("{fields} {}", if fields == 1 { "field" } else { "fields" });
+            let status = form::fold_status(changed, held);
             let this = cx.entity();
-            hstack()
+            let header = CollapsibleHeader::new(("fold", s), section.name.clone())
+                .count(count)
+                .status(status)
+                .open(!folded)
+                .on_toggle(move |_, cx| this.update(cx, |e, cx| e.toggle_section(s, cx)));
+            return hstack()
+                .pad_x(Space::S3)
+                .pad_y(Space::S1)
                 .gap(Space::S2)
                 .align(Align::Center)
-                .child(
-                    Button::new(("fold", s), section.name.clone())
-                        .icon(if folded { Icon::ChevronRight } else { Icon::ChevronDown })
-                        .kind(ButtonKind::Ghost)
-                        .size(ControlSize::Compact)
-                        .tooltip(if folded { "Open this section" } else { "Fold this section" })
-                        .on_click(move |_, _, cx| this.update(cx, |e, cx| e.toggle_section(s, cx))),
-                )
-                .child(text(Text::Caption, held).fg(Fg::Subtle))
-                .into_any_element()
-        } else {
-            let name = text(Text::BodyStrong, section.name.clone());
-            match &tip {
-                Some(tip) => name.tooltip(tip.clone()).into_any_element(),
-                None => name.into_any_element(),
-            }
-        };
-        hstack()
-            .pad_x(Space::S3)
-            .pad_y(Space::S2)
-            .gap(Space::S2)
-            .align(Align::Center)
-            .child(title)
-            .children(tag)
-            .child(spacer())
-            .children(export)
-            .children(toggle)
-            .into_any_element()
+                .child(vstack().grow().child(header))
+                .child(actions())
+                .into_any_element();
+        }
+        let first = self.lines.first() == Some(&Line::Section(s));
+        let mut heading = SectionHeading::new(section.name.clone())
+            .first(first)
+            .detail(if changed > 0 { format!("{changed} changed") } else { String::new() })
+            .actions(actions());
+        if let Some(tip) = tip {
+            heading = heading.tip(tip);
+        }
+        heading.into_any_element()
     }
 
     pub(super) fn label_column(&mut self, window: &Window) -> LabelColumn {

@@ -175,10 +175,11 @@ impl AssetEditor {
         let strip = Segmented::new(
             "inspector-links",
             "Links",
-            tabs.iter().map(|(title, _, l)| SharedString::from(format!("{title} {}", l.len()))).collect(),
+            tabs.iter().map(|(title, _, _)| SharedString::from(*title)).collect(),
             at,
         )
         .compact()
+        .counts(tabs.iter().map(|(_, _, l)| l.len()).collect())
         .on_pick(move |i, _, cx| {
             this.update(cx, |e, cx| {
                 e.links_tab = i;

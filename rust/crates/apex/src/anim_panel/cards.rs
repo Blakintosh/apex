@@ -37,10 +37,10 @@ fn is_set(form: &Form, states: &[PropState], i: usize) -> bool {
     !states[i].hidden && states[i].value != form.props[i].def.default
 }
 
-/// What a folded card says about its values (AP-ANIM-03): "Defaults", "1 set" or "N set".
+/// What a card's header says about its values (AP-ANIM-03): "all default", "1 set" or "N set".
 pub fn summary(form: &Form, states: &[PropState], section: usize) -> String {
     match form.sections[section].props.iter().filter(|&&i| is_set(form, states, i)).count() {
-        0 => "Defaults".into(),
+        0 => "all default".into(),
         1 => "1 set".into(),
         n => format!("{n} set"),
     }
@@ -134,7 +134,7 @@ mod tests {
         let f = form();
         let mut states: Vec<PropState> = ["", "relative", "0", "None", "None", ""].iter().map(|v| state(v)).collect();
         let settings = f.sections.iter().position(|s| s.name == "Settings").unwrap();
-        assert_eq!(summary(&f, &states, settings), "Defaults");
+        assert_eq!(summary(&f, &states, settings), "all default");
         states[2] = state("1");
         assert_eq!(summary(&f, &states, settings), "1 set");
         states[1] = state("delta");

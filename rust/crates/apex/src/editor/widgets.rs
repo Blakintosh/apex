@@ -199,6 +199,9 @@ impl AssetEditor {
         if let Some(range) = form::number_range_hint(def) {
             field.update(cx, |f, cx| f.set_range(Some(range.into()), cx));
         }
+        if def.has_range() {
+            field.update(cx, |f, cx| f.set_bounds(Some(def.min), Some(def.max), cx));
+        }
         let (step, integer) = (number::step_of(def), def.is_integer);
         let sub = cx.subscribe_in(&field, window, move |this: &mut Self, _, event: &ScrubEvent, window, cx| {
             let value = this.states[i].value.clone();

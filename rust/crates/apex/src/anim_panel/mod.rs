@@ -354,9 +354,13 @@ impl AssetEditor {
         let folded = self.anim.as_ref().is_some_and(|u| u.folded.contains(&section));
         let name = self.form.sections[section].name.clone();
         let this = cx.entity();
-        let mut header = ListRow::new(("anim-card", section), name)
-            .leading(text(Text::Micro, if folded { "▸" } else { "▾" }).fg(Fg::Muted))
-            .on_click(move |_, cx| {
+        // One row: the title, its field count beside it and what it holds at the right (tweak 8, round 1).
+        let fields = cards::row_count(&lines);
+        let header = CollapsibleHeader::new(("anim-card", section), name)
+            .count(format!("{fields} {}", if fields == 1 { "field" } else { "fields" }))
+            .status(cards::summary(&self.form, &self.states, section))
+            .open(!folded)
+            .on_toggle(move |_, cx| {
                 this.update(cx, |e, cx| {
                     if let Some(ui) = &mut e.anim
                         && !ui.folded.remove(&section)
@@ -366,12 +370,9 @@ impl AssetEditor {
                     cx.notify();
                 })
             });
-        if folded {
-            header = header.detail(cards::row_count(&lines).to_string()).trailing(text(Text::Caption, cards::summary(&self.form, &self.states, section)).fg(Fg::Subtle));
-        }
         let mut card = vstack().border(Border::Default).radius(Radius::Lg).child(header);
         if !folded {
-            let mut rows = vstack().pad_x(Space::S3).pad_y(Space::S1_5).gap(Space::S1);
+            let mut rows = vstack().pad_x(Space::S3).pad_y(Space::S2).gap(Space::S2);
             for line in lines {
                 match line {
                     Line::Prop(p) => rows = rows.child(self.panel_row(p, window, cx)),
@@ -380,7 +381,7 @@ impl AssetEditor {
                             rows = rows.child(self.panel_row(p, window, cx));
                         }
                     }
-                    Line::Subgroup(t) => rows = rows.child(text(Text::Caption, t).fg(Fg::Muted)),
+                    Line::Subgroup(t) => rows = rows.child(FormSubheading::new(t)),
                     // Deffile button groups show as their buttons (AP-ANIM-07).
                     Line::Buttons(g) => rows = rows.child(self.buttons_row(g, window, cx)),
                     Line::Matrix(_) | Line::Section(_) | Line::Off(_) | Line::Notice(..) => {}

@@ -517,8 +517,9 @@ fn ap_edt_23_a_folded_section_shows_its_heading_only_in_the_plain_form() {
     assert!(lines(&form, &states, &own_of, &filter(View::Set, "")).contains(&Line::Prop(form.find("lod1").unwrap())));
     // Its count reads "none set" / "N set".
     assert_eq!(set_count(&form, &states, &own_of, 1), 1);
-    assert_eq!(set_text(0), "none set");
-    assert_eq!(set_text(3), "3 set");
+    assert_eq!(fold_status(0, 0), "all default");
+    assert_eq!(fold_status(0, 3), "3 set");
+    assert_eq!(fold_status(2, 3), "2 changed");
 }
 
 fn run_of(n: usize) -> Vec<Line> {
