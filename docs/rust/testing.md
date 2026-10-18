@@ -41,12 +41,14 @@ GPUI and the rest of the dependency tree are fixed inputs. They are compiled onc
 every checkout, worktree and agent. On 2026-10-18 per-agent target folders compiled GPUI about fifteen times at once,
 filled the disk and pegged the CPU; these rules stop that.
 
-1. **One target folder: `J:\cargo-target`.** It is set once, outside every repo, in `J:\Github\.cargo\config.toml`
-   (`[build] target-dir`), and applies to Apex, Blackbird, titanium-kit and every worktree under `J:\Github`. xtask,
-   Chase, `run-all.sh` and Blackbird's fake install ask cargo for it (`cargo metadata` → `target_directory`); nothing
-   assumes `<repo>/target`.
+1. **One build folder: `J:\cargo-target`.** It is set once, outside every repo, in `J:\Github\.cargo\config.toml`
+   (`[build] build-dir`), and applies to Apex, Blackbird, titanium-kit and every worktree under `J:\Github`. It holds
+   every intermediate artifact, so the dependencies are compiled there once. Each workspace's own `target/` keeps only
+   its final binaries, Chase's fixture and the logs (about 1 GB), so two apps' `chase.exe` never overwrite each other.
+   (A shared `target-dir` did exactly that: each app's build replaced the other's running Chase.) xtask, Chase,
+   `run-all.sh` and Blackbird's fake install ask cargo where `target/` is (`cargo metadata` → `target_directory`).
 2. **Never point a build anywhere else.** No `CARGO_TARGET_DIR`, no `--target-dir`, no copied or "warm" target
-   folders, no per-agent or per-worktree targets, and no build or scratch folders outside the repo or worktree
+   folders, no per-agent build folders, and no build or scratch folders outside the repo or worktree
    (no `C:\scratch`).
 3. **Dependencies do not change during feature work.** Don't edit dependency versions or features in any
    `Cargo.toml`, run `cargo update`, change a `[profile]`, or set `RUSTFLAGS`: each of these recompiles GPUI. The one
@@ -57,8 +59,8 @@ filled the disk and pegged the CPU; these rules stop that.
    build compiles GPUI again in the release profile, so leave release builds to `cargo xtask release`, `perf` and
    `nightly`.
 5. **Expected GPUI copies, and no more:** one dev build for Apex and one for Blackbird (they enable different GPUI
-   features, and Apex vendors `gpui-component`), plus one release build when shipping or measuring. Anything else in
-   `J:\cargo-target` is a mistake.
+   features, and Apex vendors `gpui-component`), plus one release build when shipping or measuring. Old hashes pile
+   up as dependencies move; `cargo clean` in any workspace empties the shared folder when it gets big.
 6. **Cargo's lock is the queue.** A second build waits for the first instead of compiling the same crates in
    parallel. At most two agents that build run at once; read-only agents don't build.
 7. **Leave nothing running or lying around.** End every Chase session with `chase quit`. A finished agent's worktree
