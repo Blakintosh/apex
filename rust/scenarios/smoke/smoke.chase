@@ -2,6 +2,8 @@
 # an AN-94 xanim opens in a tab, and the preview's transport plays it. (The xtask then checks that no crash log was
 # written and prints SMOKE PASSED.) Ports smoke.ps1's UI Automation steps.
 
+# A cold release start can take longer than the default 3 s to load, and the first preview more again.
+timeout 20000
 expect role:status | value ~ Loaded
 expect role:status | value ~ GDTs
 expect no role:button "Locate…"

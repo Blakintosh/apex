@@ -19,7 +19,7 @@ rust/scenarios/run-all.sh --smoke     # also the release smoke run (builds relea
 cargo xtask nightly                   # tier 3: workspace tests, extended scenarios, perf, release smoke, one report
 ```
 
-`docs/rust/testing.md` says which to run when, what each costs, and the rules the scenarios follow.
+[`docs/rust/testing.md`](../../docs/rust/testing.md) says which to run when, what each costs, and the rules the scenarios follow.
 
 By hand, from `rust/`:
 
