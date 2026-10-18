@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use windows::Win32::Foundation::RECT;
-use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY, D3D11_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_R16_UINT};
 
@@ -81,6 +81,26 @@ pub struct MaterialPass {
     pub textures: Vec<Rc<crate::gpu::GpuTexture>>,
     /// A stage reads cb9 `time`: the pass changes from frame to frame (water, scrolling emissives).
     pub reads_scene_time: bool,
+    pub primitive: Primitive,
+    /// Why it draws with a stand-in technique instead of the material's own.
+    pub note: Option<String>,
+}
+
+/// How a pass's indices are assembled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Primitive {
+    Triangles,
+    /// Patches of this many control points, for a hull shader.
+    Patches(u32),
+}
+
+impl Primitive {
+    pub fn topology(self) -> D3D_PRIMITIVE_TOPOLOGY {
+        match self {
+            Primitive::Triangles => D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+            Primitive::Patches(n) => D3D_PRIMITIVE_TOPOLOGY(D3D11_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST.0 + n.clamp(1, 32) as i32 - 1),
+        }
+    }
 }
 
 /// A technique per preview stage (`None` where the material doesn't draw).
@@ -188,6 +208,7 @@ pub fn draw_items(rc: &RenderContext, items: &[DrawItem], pass: &ScenePass<'_>) 
     let mut object_dirty = false;
     let mut applied: Option<&ShaderBindings> = None;
     let mut last: (usize, usize, u32, usize, usize, usize) = (0, 0, u32::MAX, 0, 0, 0);
+    let mut topology = Primitive::Triangles;
     for (i, (item, mp)) in drawable.iter().enumerate() {
         let b = &mp.bindings;
         let skinned = item.bones.is_some();
@@ -235,6 +256,12 @@ pub fn draw_items(rc: &RenderContext, items: &[DrawItem], pass: &ScenePass<'_>) 
             }
         }
         last = key;
+        if mp.primitive != topology {
+            topology = mp.primitive;
+            // SAFETY: a plain IA state change.
+            unsafe { ctx.IASetPrimitiveTopology(topology.topology()) };
+        }
+        // Sets (or clears) the hull and domain stages with the rest.
         b.apply(ctx, applied);
         applied = Some(b);
         let range = pass.cascade.and_then(|c| item.shadow_range(c)).unwrap_or(item.range);
@@ -248,8 +275,16 @@ pub fn draw_items(rc: &RenderContext, items: &[DrawItem], pass: &ScenePass<'_>) 
     for b in pipelines {
         b.unbind(ctx);
     }
-    // SAFETY: unbinding the targets.
-    unsafe { ctx.OMSetRenderTargets(None, None) };
+    // SAFETY: unbinding the targets; clearing the tessellation stages so draws that set only VS/PS (the overlay) don't
+    // run through them.
+    unsafe {
+        ctx.OMSetRenderTargets(None, None);
+        if drawable.iter().any(|(_, p)| p.primitive != Primitive::Triangles) {
+            ctx.HSSetShader(None, None);
+            ctx.DSSetShader(None, None);
+            ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        }
+    }
     Ok(drawable.len())
 }
 

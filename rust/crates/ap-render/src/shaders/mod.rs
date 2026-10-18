@@ -7,8 +7,12 @@ mod compiler;
 mod layout;
 mod program;
 
+/// The DXBC builders other modules' tests use.
+#[cfg(test)]
+pub(crate) use program::tests as program_tests;
+
 pub use bindings::{ShaderBindings, Table};
 pub use code::CodeShader;
 pub use compiler::{D3DCompiler, compile_inline};
 pub use layout::{GENERIC_STRIDE, LayoutCache, VertexDecl};
-pub use program::{ProgramCache, ShaderObject, ShaderProgram, Stage, dxbc_chunks, stage_of, thread_group};
+pub use program::{ProgramCache, ShaderObject, ShaderProgram, Stage, dxbc_chunks, hull_input_control_points, stage_of, thread_group};

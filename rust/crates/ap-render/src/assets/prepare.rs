@@ -12,10 +12,10 @@ use ap_render_data::assets::math::Vec3;
 use ap_render_data::assets::xmesh::XMeshData;
 use ap_render_data::assets::{GpuMesh, GpuSurface, Lz4Files, XModelLodSlots};
 use ap_render_data::hashing::{AutoLodAlgo, XModelLodParameters};
-use ap_render_data::techsets::{MaterialType, ToolsGfxTechnique, evaluate_material};
+use ap_render_data::techsets::{MaterialType, Techset, ToolsGfxTechnique, evaluate_material};
 use rayon::prelude::*;
 
-use super::material::{PreparedPass, prepare_pass};
+use super::material::{PreparedPass, StandIn, prepare_pass};
 use crate::constants::{IDENTITY, M4};
 use crate::data::RenderData;
 use crate::passes::Technique;
@@ -296,16 +296,7 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel) {
 /// forward decal stage for decals, else the G-buffer if it has one, else OIT, else lit forward, else emissive; plus
 /// "build shadowmap depth" when present.
 fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -> Result<MaterialPasses> {
-    let own: HashMap<String, String> = if material == DECAL_UNDERLAY_MATERIAL {
-        HashMap::from([("materialType".to_owned(), "lit".to_owned()), ("colorTint".to_owned(), "0.5 0.5 0.5 1".to_owned())])
-    } else {
-        data.gdt.find_typed(material, "material").with_context(|| format!("material '{material}' not found in the GDTs"))?.fields
-    };
-    let mut fields = data.material_defaults().clone();
-    for (k, v) in &own {
-        fields.insert(k.clone(), v.clone());
-    }
-    let techset = data.techsets()?.load(own.get("materialType").map_or("", String::as_str), options.material_type)?;
+    let (material_type, fields, techset) = material_techset(data, material, options)?;
     let values = evaluate_material(&techset, &fields, None);
     let want = options.techniques.as_deref();
     let mut result = MaterialPasses::new();
@@ -314,7 +305,21 @@ fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -
             return Ok(());
         }
         if let Some(technique) = techset.technique_for(slot) {
-            result.insert(t, prepare_pass(data, &values, technique)?);
+            let mut pass = prepare_pass(data, &values, technique)?;
+            // A tessellated technique keeps an untessellated stand-in for a device that can't make it; one the preview
+            // can't draw at all (a geometry shader, a patch size that isn't a triangle's) is replaced by it now.
+            if pass.primitive.is_err() || pass.tessellates() {
+                let stand_in = stand_in(data, &material_type, &fields, slot, options).map(Arc::new);
+                if let Err(reason) = &pass.primitive {
+                    let s = stand_in.with_context(|| format!("{}: {reason}, and no untessellated technique stands in for it", technique.name))?;
+                    let mut replacement = prepare_pass(data, &s.material, &s.technique)?;
+                    replacement.warnings.insert(0, format!("{material}: {} drawn as {}'s: {reason}", technique.name, s.label));
+                    pass = replacement;
+                } else {
+                    pass.stand_in = stand_in;
+                }
+            }
+            result.insert(t, pass);
         }
         Ok(())
     };
@@ -373,9 +378,59 @@ fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -
     Ok(result)
 }
 
+/// A material's `materialType`, its fields over `material.awi`'s defaults, and its techset.
+fn material_techset(data: &RenderData, material: &str, options: &ModelOptions) -> Result<(String, HashMap<String, String>, Arc<Techset>)> {
+    let own: HashMap<String, String> = if material == DECAL_UNDERLAY_MATERIAL {
+        HashMap::from([("materialType".to_owned(), "lit".to_owned()), ("colorTint".to_owned(), "0.5 0.5 0.5 1".to_owned())])
+    } else {
+        data.gdt.find_typed(material, "material").with_context(|| format!("material '{material}' not found in the GDTs"))?.fields
+    };
+    let mut fields = data.material_defaults().clone();
+    for (k, v) in &own {
+        fields.insert(k.clone(), v.clone());
+    }
+    let material_type = own.get("materialType").cloned().unwrap_or_default();
+    let techset = data.techsets()?.load(&material_type, options.material_type)?;
+    Ok((material_type, fields, techset))
+}
+
+/// `lit_…_tess` → `lit_…`: the untessellated techset a tessellated one is (by naming convention) a version of.
+pub fn untessellated_type(material_type: &str) -> Option<&str> {
+    let t = material_type.trim();
+    let cut = t.len().checked_sub("_tess".len())?;
+    (cut > 0 && t.is_char_boundary(cut) && t[cut..].eq_ignore_ascii_case("_tess")).then(|| &t[..cut])
+}
+
+/// What draws a tessellated technique's slot without tessellation: the untessellated techset of the same name with
+/// the material's own values, else `$default`'s (the preview's approximation of any material). `None` when neither
+/// has a plain technique there.
+fn stand_in(data: &RenderData, material_type: &str, fields: &HashMap<String, String>, slot: ToolsGfxTechnique, options: &ModelOptions) -> Option<StandIn> {
+    let plain = |label: &str, techset: &Techset, fields: &HashMap<String, String>| {
+        let technique = techset.technique_for(slot)?.clone();
+        let s = StandIn { label: label.to_owned(), material: evaluate_material(techset, fields, None), technique };
+        s.is_plain().then_some(s)
+    };
+    let variant = untessellated_type(material_type)
+        .and_then(|name| Some((name, data.techsets().ok()?.load(name, options.material_type).ok()?)))
+        .and_then(|(name, techset)| plain(name, &techset, fields));
+    variant.or_else(|| {
+        let (_, fields, techset) = material_techset(data, DEFAULT_MATERIAL, options).ok()?;
+        plain(DEFAULT_MATERIAL, &techset, &fields)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::dedupe_warnings;
+    use super::{dedupe_warnings, untessellated_type};
+
+    #[test]
+    fn ap_rnd_tess_a_tessellated_techset_names_its_untessellated_version() {
+        assert_eq!(untessellated_type("lit_advanced_fullspec_parallax_tess"), Some("lit_advanced_fullspec_parallax"));
+        assert_eq!(untessellated_type(" Lit_Blend_TESS "), Some("Lit_Blend"));
+        assert_eq!(untessellated_type("lit_advanced_fullspec"), None);
+        assert_eq!(untessellated_type("_tess"), None);
+        assert_eq!(untessellated_type(""), None);
+    }
 
     #[test]
     fn ap_convmsg_fix_a_repeated_warning_is_kept_once_in_order() {

@@ -13,5 +13,5 @@ pub mod smaa_luts;
 pub mod stages;
 
 pub use context::RenderContext;
-pub use draw::{DrawItem, DrawRange, MaterialPass, MaterialState, MeshGeometry, PassSet, Technique};
+pub use draw::{DrawItem, DrawRange, MaterialPass, MaterialState, MeshGeometry, PassSet, Primitive, Technique};
 pub use frame::{FrameInputs, FrameRenderer};

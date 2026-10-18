@@ -138,6 +138,7 @@ impl GpuModel {
         obj.sort_depth = prepared.options.sort_depth;
         let hidden: Vec<String> = prepared.options.hidden_materials.iter().map(|m| m.to_lowercase()).collect();
         let mut by_material: HashMap<usize, Rc<PassSet>> = HashMap::new();
+        let mut warnings = prepared.warnings.clone();
         let mut passes_for = |passes: &Arc<MaterialPasses>| -> Result<Rc<PassSet>> {
             let key = Arc::as_ptr(passes) as usize;
             if let Some(p) = by_material.get(&key) {
@@ -145,7 +146,12 @@ impl GpuModel {
             }
             let mut set: PassSet = Default::default();
             for (t, p) in passes.iter() {
-                set[*t as usize] = Some(Rc::new(factory.create(p)?));
+                let pass = factory.create(p)?;
+                // A pass drawn by its stand-in on this device.
+                if let Some(note) = pass.note.as_ref().filter(|n| !warnings.contains(n)) {
+                    warnings.push(note.clone());
+                }
+                set[*t as usize] = Some(Rc::new(pass));
             }
             let set = Rc::new(set);
             by_material.insert(key, set.clone());
@@ -195,7 +201,7 @@ impl GpuModel {
             bounds_min: min,
             bounds_max: max,
             lod_metrics: lod_metrics(&prepared.lods),
-            warnings: prepared.warnings.clone(),
+            warnings,
             last_selection: Cell::new((0, [0; 3])),
         })
     }

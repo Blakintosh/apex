@@ -147,18 +147,19 @@ pub fn dxbc_chunks(dxbc: &[u8]) -> Vec<([u8; 4], &[u8])> {
     out
 }
 
-/// `[numthreads(x, y, z)]`: the `dcl_thread_group` instruction of a compute shader's SHEX/SHDR chunk.
-pub fn thread_group(dxbc: &[u8]) -> Option<(u32, u32, u32)> {
+/// The first instruction with `opcode` in a container's SHEX/SHDR chunk: its tokens, the opcode token first.
+fn find_instruction(dxbc: &[u8], opcode: u32) -> Option<Vec<u32>> {
     let (_, code) = dxbc_chunks(dxbc).into_iter().find(|(t, _)| t == b"SHEX" || t == b"SHDR")?;
     let tok = |i: usize| code.get(i * 4..i * 4 + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let total = tok(1)? as usize;
     let mut i = 2usize;
     while i < total {
         let t = tok(i)?;
-        let opcode = t & 0x7FF;
-        let len = if opcode == 0x35 { tok(i + 1)? as usize } else { ((t >> 24) & 0x7F) as usize };
-        if opcode == 0x9B {
-            return Some((tok(i + 1)?, tok(i + 2)?, tok(i + 3)?));
+        let op = t & 0x7FF;
+        // customdata (an immediate constant buffer, ...) carries its length in the next token.
+        let len = if op == 0x35 { tok(i + 1)? as usize } else { ((t >> 24) & 0x7F) as usize };
+        if op == opcode {
+            return (i..i + len.max(1)).map(tok).collect();
         }
         if len == 0 {
             return None;
@@ -166,6 +167,18 @@ pub fn thread_group(dxbc: &[u8]) -> Option<(u32, u32, u32)> {
         i += len;
     }
     None
+}
+
+/// `[numthreads(x, y, z)]`: the `dcl_thread_group` instruction of a compute shader's SHEX/SHDR chunk.
+pub fn thread_group(dxbc: &[u8]) -> Option<(u32, u32, u32)> {
+    let t = find_instruction(dxbc, 0x9B)?;
+    Some((*t.get(1)?, *t.get(2)?, *t.get(3)?))
+}
+
+/// The patch size a hull shader takes (`InputPatch<_, N>`): its `dcl_input_control_point_count`, whose count is bits
+/// 11..16 of the opcode token. `None` for any other stage.
+pub fn hull_input_control_points(dxbc: &[u8]) -> Option<u32> {
+    find_instruction(dxbc, 0x93).map(|t| (t[0] >> 11) & 0x3F)
 }
 
 /// The programs of one device: by caller key, and by bytecode (4,719 deps map to 3,938 blobs, made once each).
@@ -216,5 +229,44 @@ impl ProgramCache {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A DXBC container of one SHEX chunk holding these instruction tokens.
+    pub(crate) fn container(tokens: &[u32]) -> Vec<u8> {
+        let mut code = vec![0x0003_0050u32, tokens.len() as u32 + 2];
+        code.extend_from_slice(tokens);
+        let body: Vec<u8> = code.iter().flat_map(|t| t.to_le_bytes()).collect();
+        let mut out = b"DXBC".to_vec();
+        out.extend_from_slice(&[0; 16]);
+        for v in [1u32, (36 + 8 + body.len()) as u32, 1, 36] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(b"SHEX");
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// `dcl_input_control_point_count n`.
+    pub(crate) fn input_control_points(n: u32) -> u32 {
+        0x93 | (n << 11) | (1 << 24)
+    }
+
+    #[test]
+    fn ap_rnd_tess_a_hull_shader_says_how_many_control_points_its_patches_take() {
+        // hs_decls, a customdata block (stepped over by its own length), then the count.
+        let hs = container(&[0x71 | (1 << 24), 0x35, 3, 0, input_control_points(3), 0x94 | (3 << 11) | (1 << 24)]);
+        assert_eq!(hull_input_control_points(&hs), Some(3));
+        assert_eq!(hull_input_control_points(&container(&[0x71 | (1 << 24), input_control_points(32)])), Some(32));
+        // Any other stage has no patch size.
+        assert_eq!(hull_input_control_points(&container(&[0x3E | (1 << 24)])), None);
+        assert_eq!(hull_input_control_points(b"not a container"), None);
+        // The same walk still finds a compute shader's group.
+        assert_eq!(thread_group(&container(&[0x9B | (4 << 24), 8, 4, 1])), Some((8, 4, 1)));
     }
 }
