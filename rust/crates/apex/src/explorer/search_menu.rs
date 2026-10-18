@@ -12,6 +12,10 @@ use ap_model::record::RecordId;
 use titanium::actions::Focusable as _;
 use titanium::prelude::*;
 
+use titanium::actions::gpui::{App, Window};
+
+use super::suggest::{self, Key, Pick, Reply};
+use super::suggest_view::{self, Anchor, PickFn};
 use super::{Explorer, NO_MATCH, glyph_of, kind_of};
 use crate::document::Document;
 use crate::workbench::Workbench;
@@ -40,7 +44,10 @@ struct SearchMenu {
     op: &'static str,
     /// The busiest types, in the order they stay in while the menu is open.
     types: Vec<String>,
+    /// The search field's suggestions (suggest.rs), which this answers the keys of while the field has the keyboard.
+    suggest: Pick,
     _gdt_events: Subscription,
+    _keys: Option<Subscription>,
 }
 
 /// Opens the dropdown over the window, on the Explorer's query. Deferred a beat, so a command that opens it from inside
@@ -85,11 +92,37 @@ pub fn open(explorer: &Entity<Explorer>, bench: &Entity<Workbench>, window: &mut
                 prop_value,
                 op: "=",
                 types,
+                suggest: Pick::default(),
                 _gdt_events: events,
+                _keys: None,
             }
         });
+        // The palette handles ↑↓, Tab and Enter itself, before a side panel could see them: the suggestions take
+        // them first, while the search field has the keyboard and a list is showing.
+        let keys = {
+            let me = source.downgrade();
+            cx.intercept_keystrokes(move |event, window, cx| {
+                let ks = &event.keystroke;
+                let Some(key) = Key::of(ks).map(SearchKey::List).or_else(|| backspace_key(ks)) else { return };
+                if me.update(cx, |s, cx| s.on_key(key, window, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                }
+            })
+        };
+        source.update(cx, |s, _| s._keys = Some(keys));
         titanium::overlay::open_palette_with(source, initial, window, cx);
     });
+}
+
+/// A key the search field answers to besides typing.
+#[derive(Clone, Copy)]
+enum SearchKey {
+    List(Key),
+    Backspace,
+}
+
+fn backspace_key(keystroke: &titanium::actions::gpui::Keystroke) -> Option<SearchKey> {
+    (keystroke.key == "backspace" && !keystroke.modifiers.modified()).then_some(SearchKey::Backspace)
 }
 
 /// Reads the palette's text into chips, lets `change` edit them, and writes the text back when it changed anything.
@@ -149,6 +182,64 @@ impl SearchMenu {
         self.prop_value.update(cx, |i, cx| i.set_value("", window, cx));
         edit(&input, window, cx, |chips| chips.add(&raw));
         true
+    }
+
+    /// The search field's text when it has the keyboard and the caret is at its end.
+    fn typed(&self, window: &Window, cx: &App) -> Option<String> {
+        let input = self.input.as_ref()?;
+        let field = input.read(cx);
+        let text = field.value().to_string();
+        let at_end = field.cursor() == text.len() && field.selected_range().is_empty();
+        (at_end && field.focus_handle(cx).is_focused(window)).then_some(text)
+    }
+
+    /// A key while the search field has the keyboard: true when the suggestions or the filter-removing Backspace took it.
+    fn on_key(&mut self, key: SearchKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.typed(window, cx) else { return false };
+        let Some(input) = self.input.clone() else { return false };
+        let options = self.explorer.read(cx).filter_options(cx);
+        let next = match key {
+            SearchKey::Backspace => match suggest::backspace_filter(&text) {
+                Some(next) => next,
+                None => return false,
+            },
+            SearchKey::List(key) => match self.suggest.press(key, &text, &options) {
+                Reply::Pass => return false,
+                Reply::Taken => {
+                    cx.notify();
+                    return true;
+                }
+                Reply::Complete(next) => next,
+            },
+        };
+        input.update(cx, |i, cx| i.replace_all(next, window, cx));
+        cx.notify();
+        true
+    }
+
+    /// The suggestion popup for what is typed in the search field, drawn beside the fields.
+    fn suggestion_popup(&mut self, input: &Entity<TextInput>, window: &Window, cx: &mut App) -> Option<AnyElement> {
+        let typed = self.typed(window, cx)?;
+        let options = self.explorer.read(cx).filter_options(cx);
+        let (suggestions, selected) = self.suggest.view(&typed, &options)?;
+        let (me, input) = (self.me.clone(), input.clone());
+        let pick: PickFn = std::rc::Rc::new(move |i, window, cx| {
+            let typed = input.read(cx).value().to_string();
+            let suggestions = me
+                .update(cx, |s, cx| {
+                    let options = s.explorer.read(cx).filter_options(cx);
+                    s.suggest.view(&typed, &options).map(|v| v.0)
+                })
+                .ok()
+                .flatten();
+            if let Some(next) = suggestions.and_then(|s| suggest::complete(&typed, &s, i)) {
+                input.update(cx, |field, cx| {
+                    field.replace_all(next, window, cx);
+                    field.focus(window, cx);
+                });
+            }
+        });
+        Some(suggest_view::popup(&suggestions, selected, Anchor::Beside, pick, cx))
     }
 
     fn field_focused(&self, field: &Entity<TextInput>, window: &Window, cx: &App) -> bool {
@@ -236,7 +327,7 @@ impl PaletteSource for SearchMenu {
         false
     }
 
-    fn side(&mut self, text: &str, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    fn side(&mut self, text: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let input = self.input.clone()?;
         let mut chips = QueryChips::new();
         chips.set_query(text);
@@ -283,8 +374,8 @@ impl PaletteSource for SearchMenu {
         let only = |id: &'static str, name: &'static str, raw: &'static str, intent: Intent| {
             pill(id.into(), name.to_owned(), raw.to_owned(), &input, &chips, intent)
         };
-        let _ = cx;
-        Some(
+        let list = self.suggestion_popup(&input, window, cx);
+        let fields =
             vstack()
                 .gap(Space::S3)
                 .child(
@@ -323,9 +414,8 @@ impl PaletteSource for SearchMenu {
                             .child(only("search-only-off-default", "Off-default", "is:off-default", Intent::Accent))
                             .child(only("search-only-problems", "Problems", "is:problems", Intent::Danger)),
                     ),
-                )
-                .into_any_element(),
-        )
+                );
+        Some(suggest_view::hang(fields, list))
     }
 
     fn placeholder(&self) -> SharedString {
