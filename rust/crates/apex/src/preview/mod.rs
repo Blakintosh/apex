@@ -64,6 +64,8 @@ pub struct Session {
     pub fov: f64,
     pub joints: bool,
     pub looping: bool,
+    /// Scope lenses written for the preview draw as in ADS (the recoil preview uses its own ADS instead).
+    pub aim_down_sights: bool,
     pub hands: Option<String>,
     pub scripted_hands: Option<String>,
     pub scripted_gun: Option<String>,
@@ -79,6 +81,7 @@ impl Default for Session {
             fov,
             joints: var("APEX_PREVIEW_ANIM_JOINTS").is_some_and(|v| v == "1"),
             looping: true,
+            aim_down_sights: false,
             hands: hands.clone(),
             scripted_hands: hands,
             scripted_gun: var("APEX_PREVIEW_ANIM_GUN"),
@@ -659,6 +662,18 @@ impl Hub {
         }
         for p in self.all_panes() {
             p.update(cx, |p, cx| p.light_changed(cx));
+        }
+        cx.notify();
+    }
+
+    /// Scope lenses as in ADS, in every preview of the session.
+    pub(crate) fn set_aim_down_sights(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().session.aim_down_sights = on;
+        for p in self.all_panes() {
+            p.update(cx, |p, cx| {
+                p.push_camera(cx);
+                cx.notify();
+            });
         }
         cx.notify();
     }

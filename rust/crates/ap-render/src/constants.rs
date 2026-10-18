@@ -23,6 +23,9 @@ pub mod names {
     pub const BONES: &str = "CodeObjectBonesConstBuffer";
     pub const SSAO: &str = "CodeSSAOConstBuffer";
     pub const POST_FX: &str = "CodePostFxConstBuffer";
+    /// Apex's own: the preview's state for shaders written for it (`PreviewConsts`). Not an engine buffer, so APE
+    /// binds nothing there and a shader reads zeros.
+    pub const PREVIEW: &str = "ApexPreviewConstBuffer";
 }
 
 /// `CodeSceneTransforms` (512 B). "off" space = camera-relative world (world − camPos).
@@ -289,6 +292,16 @@ impl PostFxConsts {
     }
 }
 
+/// `ApexPreviewConstBuffer` (16 B): what the preview is doing that the engine would tell a shader some other way.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PreviewConsts {
+    /// The ADS fraction, 0 (hip) to 1: the preview's "Aim down sights", or the recoil preview's. A scope lens reads it
+    /// where the game reads `adsZScale`.
+    pub aim_down_sights: f32,
+    pub pad: [f32; 3],
+}
+
 // SAFETY: each is `#[repr(C)]` and made only of f32, u32 and i32 (and arrays and structs of them) laid out with no
 // implicit padding; the layout asserts below pin every size and the offsets that were checked against captures.
 unsafe impl Pod for SceneConsts {}
@@ -298,6 +311,8 @@ unsafe impl Pod for ObjectConsts {}
 unsafe impl Pod for SsaoConsts {}
 // SAFETY: as above.
 unsafe impl Pod for PostFxConsts {}
+// SAFETY: as above.
+unsafe impl Pod for PreviewConsts {}
 // SAFETY: as above.
 unsafe impl Pod for f32 {}
 // SAFETY: as above.

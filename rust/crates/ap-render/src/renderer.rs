@@ -16,7 +16,7 @@ use viewport::{Frame, Gpu, Renderer};
 
 use crate::assets::pose::MemberBones;
 use crate::assets::{GpuModel, Kick, PreparedModel, PreviewPose};
-use crate::constants::M4;
+use crate::constants::{M4, PreviewConsts};
 use crate::device::{Acquired, DeviceResources};
 use crate::environment::Environment;
 use crate::passes::lighting::SceneLighting;
@@ -50,6 +50,8 @@ pub struct PreviewStats {
     /// The model's GPU copy is being made on a worker (the previous model, if any, stays drawn meanwhile).
     pub model_loading: bool,
     pub sky_ready: bool,
+    /// A material reads the ADS state (`aim_down_sights`): the preview offers its "Aim down sights".
+    pub reads_aim: bool,
 }
 
 pub type SharedStats = Arc<Mutex<PreviewStats>>;
@@ -74,6 +76,8 @@ pub struct PreviewRenderer {
     /// Recoil on the model and the camera; `None` or all zeros draws exactly the plain frame.
     pub kick: Option<Kick>,
     pub light_state: PreviewLightState,
+    /// The ADS fraction, 0 (hip) to 1, for shaders that read the preview's ADS state (scope lenses).
+    pub aim_down_sights: f32,
     /// User sun rotation (degrees) replacing the state's.
     pub sun_pitch: Option<f32>,
     pub sun_yaw: Option<f32>,
@@ -108,6 +112,7 @@ impl PreviewRenderer {
             first_person_fov: None,
             kick: None,
             light_state: PreviewLightState::Morning,
+            aim_down_sights: 0.0,
             sun_pitch: None,
             sun_yaw: None,
             depth_to_alpha: false,
@@ -326,6 +331,7 @@ impl PreviewRenderer {
         }
         let lighting = dev.lighting(state)?;
         let rc = &dev.rc;
+        rc.upload_preview(&PreviewConsts { aim_down_sights: self.aim_down_sights.clamp(0.0, 1.0), ..PreviewConsts::default() })?;
         let targets = self.targets.as_ref().context("no targets")?;
         if let Some(t) = &mut self.timer {
             t.begin(gpu.context());
@@ -383,6 +389,7 @@ impl PreviewRenderer {
             None => (0, 0),
         };
         let animates = self.model.as_ref().is_some_and(|m| m.reads_scene_time()) || self.attached.values().any(|(m, _)| m.reads_scene_time());
+        let reads_aim = self.model.as_ref().is_some_and(|m| m.reads_aim()) || self.attached.values().any(|(m, _)| m.reads_aim());
         frame.set_continuous(animates || ticking);
         let (cpu, frames, adapter, sky_ready) = (started.elapsed().as_secs_f64() * 1000.0, self.frames, gpu.adapter_name().to_owned(), sky.is_some());
         self.with_stats(|s| {
@@ -396,6 +403,7 @@ impl PreviewRenderer {
             s.adapter = adapter;
             s.animates = animates;
             s.sky_ready = sky_ready;
+            s.reads_aim = reads_aim;
         });
         Ok(())
     }

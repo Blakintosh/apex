@@ -7,6 +7,7 @@ pub const LOADING: &str = "Loading…";
 pub const FAILED: &str = "This preview failed. Reopen the asset to try again.";
 pub const LIGHTING_TIP: &str = "Lighting, for every preview";
 pub const JOINTS_TIP: &str = "Draw the animated skeleton over the model";
+pub const AIM_TIP: &str = "Draw scope lenses as the game does in ADS: look down the scope to see through it";
 pub const FIRST_PERSON_TIP: &str = "See the anim as the player does, through the rig's camera. The wheel changes the field of view";
 pub const NO_CAMERA_TAG_TIP: &str = "This rig has no camera tag (tag_camera or tag_view) to look through, so it isn't a first-person anim";
 pub const FP_OPTIONS_TIP: &str = "Field of view, and the hands and gun the anim plays on";

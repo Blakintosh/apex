@@ -19,8 +19,15 @@ pub const FIRST_CODE_SAMPLER_SLOT: i32 = 12;
 /// The constant buffer the compiler gives material parameters.
 pub const GLOBALS_NAME: &str = "$Globals";
 
-const CODE_CONSTANT_BUFFERS: [&str; 5] =
-    ["CodeSceneConstBuffer", "CodeObjectConstBuffer", "CodeObjectBonesConstBuffer", "CodeSSAOConstBuffer", "CodePostFxConstBuffer"];
+/// The engine's buffers, and Apex's preview state (`ApexPreviewConstBuffer`, read by shaders written for the preview).
+const CODE_CONSTANT_BUFFERS: [&str; 6] = [
+    "CodeSceneConstBuffer",
+    "CodeObjectConstBuffer",
+    "CodeObjectBonesConstBuffer",
+    "CodeSSAOConstBuffer",
+    "CodePostFxConstBuffer",
+    "ApexPreviewConstBuffer",
+];
 
 /// A material SRV slot and the texture element bound to it.
 #[derive(Clone, Debug)]

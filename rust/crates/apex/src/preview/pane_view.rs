@@ -64,6 +64,15 @@ impl Pane {
         OverlayChip::new("preview-lighting", light_name(current)).tooltip(text::LIGHTING_TIP).menu(entries)
     }
 
+    /// "Aim down sights": scope lenses draw as in ADS, for every preview this session.
+    fn aim_chip(&self) -> OverlayChip {
+        let hub = self.hub.clone();
+        let on = self.shared.borrow().session.aim_down_sights;
+        OverlayChip::new("preview-aim", "Aim down sights").toggled(on).tooltip(text::AIM_TIP).on_click(move |_, _, cx| {
+            hub.update(cx, |h, cx| h.set_aim_down_sights(!on, cx)).ok();
+        })
+    }
+
     fn frame_chip(&self, cx: &mut Context<Self>) -> OverlayChip {
         let this = cx.entity();
         OverlayChip::new("preview-frame", "Frame").tooltip(text::frame_tip()).on_click(move |_, _, cx| this.update(cx, |p, cx| p.frame(cx)))
@@ -176,6 +185,10 @@ impl Pane {
             }
         } else if showing {
             chips.push(self.frame_chip(cx).into_any_element());
+        }
+        // The recoil preview aims with its own ADS (A).
+        if showing && self.reads_aim && self.kind != Kind::Weapon {
+            chips.push(self.aim_chip().into_any_element());
         }
         if self.compact {
             let hub = self.hub.clone();

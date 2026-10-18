@@ -1,5 +1,6 @@
 //! What every pass of a device shares (C# `RenderContext`): state, layout and program caches, the fullscreen quad,
-//! the engine constant buffers (b9 scene, b10 object, b11 bones, b13 post-FX), the per-pass instance buffer (t30)
+//! the engine constant buffers (b9 scene, b10 object, b11 bones, b13 post-FX) and Apex's preview state, the per-pass
+//! instance buffer (t30)
 //! and ToolsGfx's default code textures. One per device ([`viewport::Gpu::shared`]).
 
 use std::cell::{Cell, RefCell};
@@ -13,7 +14,7 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
 use super::quad::FullscreenQuad;
-use crate::constants::{BONES_SIZE, ObjectConsts, PostFxConsts, SceneConsts};
+use crate::constants::{BONES_SIZE, ObjectConsts, PostFxConsts, PreviewConsts, SceneConsts};
 use crate::gpu::{GpuBuffer, GpuTexture, TextureData, bytes_of, bytes_of_slice};
 use crate::shaders::{CodeShader, LayoutCache, ProgramCache, ShaderProgram};
 use crate::states::StateFactory;
@@ -42,6 +43,8 @@ pub struct RenderContext {
     /// b11 of draws without bones: zeros.
     pub bones_cb: GpuBuffer,
     pub post_fx_cb: GpuBuffer,
+    /// `ApexPreviewConstBuffer`, bound by name to every scene draw that reads it.
+    pub preview_cb: GpuBuffer,
     /// `gObjectInstanceData` t30.
     pub instance_data: GpuBuffer,
     pub gpu_skin_base: GpuTexture,
@@ -50,6 +53,7 @@ pub struct RenderContext {
     pub black: GpuTexture,
     pub white: GpuTexture,
     scene: Cell<SceneConsts>,
+    preview: Cell<Option<PreviewConsts>>,
     bone_pool: RefCell<Vec<GpuBuffer>>,
     bones_uploaded: RefCell<HashMap<usize, usize>>,
     in_frame: Cell<bool>,
@@ -68,6 +72,8 @@ impl RenderContext {
         post_object_cb.update(context, bytes_of(&ObjectConsts::for_post_fx()))?;
         let post_fx_cb = GpuBuffer::constant(d, size_of::<PostFxConsts>(), "cb13 postfx")?;
         post_fx_cb.update(context, bytes_of(&PostFxConsts::preview_defaults()))?;
+        let preview_cb = GpuBuffer::constant(d, size_of::<PreviewConsts>(), "ApexPreviewConstBuffer")?;
+        preview_cb.update(context, bytes_of(&PreviewConsts::default()))?;
         let instance_data = GpuBuffer::dynamic_structured(d, size_of::<ObjectConsts>(), MAX_INSTANCES, "t30 gObjectInstanceData")?;
         instance_data.update_zero_padded(context, &[], 0)?;
         Ok(RenderContext {
@@ -85,6 +91,7 @@ impl RenderContext {
             post_object_cb,
             bones_cb: GpuBuffer::immutable_constant(d, &vec![0u8; BONES_SIZE], "cb11 zero bones")?,
             post_fx_cb,
+            preview_cb,
             instance_data,
             gpu_skin_base: solid(d, DXGI_FORMAT_R32G32B32A32_FLOAT, &[0; 16], "gpuSkinBase")?,
             gpu_skin_quat: solid(d, DXGI_FORMAT_R10G10B10A2_UNORM, &[0; 4], "gpuSkinQuat")?,
@@ -92,6 +99,7 @@ impl RenderContext {
             black: solid(d, DXGI_FORMAT_R8G8B8A8_UNORM, &[0, 0, 0, 0], "$black")?,
             white: solid(d, DXGI_FORMAT_R8G8B8A8_UNORM, &[255; 4], "$white")?,
             scene: Cell::new(SceneConsts::default()),
+            preview: Cell::new(Some(PreviewConsts::default())),
             bone_pool: RefCell::new(Vec::new()),
             bones_uploaded: RefCell::new(HashMap::new()),
             in_frame: Cell::new(false),
@@ -116,6 +124,15 @@ impl RenderContext {
     pub fn upload_scene(&self, scene: &SceneConsts) -> Result<()> {
         self.scene.set(*scene);
         self.scene_cb.update(&self.context, bytes_of(scene))
+    }
+
+    /// Uploads the preview state when it changed.
+    pub fn upload_preview(&self, preview: &PreviewConsts) -> Result<()> {
+        if self.preview.get() != Some(*preview) {
+            self.preview_cb.update(&self.context, bytes_of(preview))?;
+            self.preview.set(Some(*preview));
+        }
+        Ok(())
     }
 
     /// The current b9 with `renderTargetSize/InvSize` of a `width`×`height` target, in `target_scene_cb`.

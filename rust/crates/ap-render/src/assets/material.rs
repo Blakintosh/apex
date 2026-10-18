@@ -98,6 +98,8 @@ pub struct PreparedPass {
     pub missing_images: Vec<String>,
     /// A stage reads cb9 `time`.
     pub reads_scene_time: bool,
+    /// A stage reads `ApexPreviewConstBuffer` (the preview's ADS state).
+    pub reads_aim: bool,
     /// How its draws are assembled, or why the preview can't draw it as it is (its images aren't loaded then).
     pub primitive: Result<Primitive, String>,
     /// What draws it instead when its tessellation can't be made on the device.
@@ -139,7 +141,8 @@ pub fn prepare_pass(data: &RenderData, material: &EvaluatedMaterial, technique: 
         images.push(PreparedImage { binding_name: binding, texture, image: Mutex::new(r.image), released: Default::default() });
     }
     let reads_scene_time = stages.iter().any(reads_scene_time);
-    Ok(PreparedPass { technique: technique.clone(), stages, images, warnings, missing_images: missing, reads_scene_time, primitive, stand_in: None })
+    let reads_aim = stages.iter().any(|s| s.reflection.find_binding(names::PREVIEW).is_some());
+    Ok(PreparedPass { technique: technique.clone(), stages, images, warnings, missing_images: missing, reads_scene_time, reads_aim, primitive, stand_in: None })
 }
 
 /// Whether a stage's program reads cb9 `time` (scrolling, flowing, pulsing materials).

@@ -105,6 +105,8 @@ pub struct Pane {
     frame_bounds: Option<(Vec3, Vec3)>,
     /// Set once something is drawn (the stats go to the log, not the screen).
     pub(super) stats: Option<SharedString>,
+    /// A material on show reads the ADS state (a scope lens): the "Aim down sights" chip shows.
+    pub(super) reads_aim: bool,
     /// What the composition shows; only the log says it (a recoil preview also uses it as "a scene is up").
     pub(super) caption: Option<SharedString>,
     /// What is wrong with the composition: the one amber chip, when there is anything.
@@ -297,6 +299,7 @@ impl Pane {
             framed: Framed::Not,
             frame_bounds: None,
             stats: None,
+            reads_aim: false,
             caption: None,
             problems: Vec::new(),
             hands_in_use: None,
@@ -750,6 +753,10 @@ impl Pane {
             stats.model_error.as_deref(),
         );
         self.apply_problem(problem, cx);
+        if stats.reads_aim != self.reads_aim {
+            self.reads_aim = stats.reads_aim;
+            cx.notify();
+        }
         if ap_render::preview::stats_log::path().is_none() {
             return;
         }
@@ -986,6 +993,11 @@ impl Pane {
         let fov = self.looks_through(cx).then(|| ap_render::camera::preview_fov(session.fov));
         let (camera, sun_pitch, sun_yaw) = (self.camera.camera(), self.camera.sun_pitch, self.camera.sun_yaw);
         let joints = session.joints;
+        // The recoil preview's own ADS, as it moves; elsewhere the session's toggle.
+        let aim = match &self.recoil {
+            Some(r) if self.kind == Kind::Weapon => r.driver.ads(),
+            _ => f32::from(u8::from(session.aim_down_sights)),
+        };
         if let Some(a) = &self.anim {
             a.clock.set_show_joints(joints);
             a.clock.set_looping(session.looping);
@@ -996,6 +1008,7 @@ impl Pane {
             r.sun_yaw = sun_yaw;
             r.light_state = light;
             r.first_person_fov = fov;
+            r.aim_down_sights = aim;
         });
     }
 

@@ -55,6 +55,8 @@ pub struct Recoil {
     shown_trace: u64,
     pub readout: Readout,
     shown_kick: Option<Kick>,
+    /// The ADS fraction the viewport last got (scope lenses read it).
+    shown_ads: f32,
     load_cancel: Option<CancelFlag>,
     pub fire_focus: FocusHandle,
 }
@@ -86,6 +88,7 @@ impl Recoil {
             shown_trace: u64::MAX,
             readout,
             shown_kick: None,
+            shown_ads: 0.0,
             load_cancel: None,
             fire_focus: cx.focus_handle(),
         }
@@ -546,12 +549,15 @@ impl Pane {
         {
             b.set_weight(weight);
         }
-        if (kick != r.shown_kick || reweigh)
+        let aims = r.shown_ads != weight;
+        if (kick != r.shown_kick || reweigh || aims)
             && let Some(v) = &self.view
         {
             r.shown_kick = kick;
+            r.shown_ads = weight;
             v.handle.update(move |rd| {
                 rd.kick = kick;
+                rd.aim_down_sights = weight;
                 if reweigh && let Some(p) = rd.pose.as_mut() {
                     p.refresh();
                 }

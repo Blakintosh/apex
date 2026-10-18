@@ -106,6 +106,11 @@ impl PreparedModel {
         self.materials.values().flatten().any(|m| m.values().any(|p| p.reads_scene_time))
     }
 
+    /// Whether a material reads the preview's ADS state (a scope lens written for the preview).
+    pub fn reads_aim(&self) -> bool {
+        self.materials.values().flatten().any(|m| m.values().any(|p| p.reads_aim))
+    }
+
     /// The material a surface draws with (`skinOverride` applied), lower-cased.
     pub fn surface_material(&self, surface: &GpuSurface) -> String {
         let m = surface.material.to_lowercase();

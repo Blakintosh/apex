@@ -299,6 +299,7 @@ fn assign_code_resources<'b>(rc: &RenderContext, drawable: &[(&'b DrawItem, &'b 
         b.try_set_constant_buffer(names::SCENE, Some(&pass.scene_cb.buffer))?;
         b.try_set_constant_buffer(names::OBJECT, Some(&rc.object_cb.buffer))?;
         b.try_set_constant_buffer(names::BONES, Some(&rc.bones_cb.buffer))?;
+        b.try_set_constant_buffer(names::PREVIEW, Some(&rc.preview_cb.buffer))?;
         b.try_set_resource("gObjectInstanceData", rc.instance_data.srv.as_ref())?;
         b.try_set_resource("gpuSkinBase", rc.gpu_skin_base.srv.as_ref())?;
         b.try_set_resource("gpuSkinQuat", rc.gpu_skin_quat.srv.as_ref())?;
