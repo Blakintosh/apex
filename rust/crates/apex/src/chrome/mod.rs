@@ -460,19 +460,21 @@ impl Workbench {
     /// The title bar's right end: Undo and Redo, greyed when the active tab has no history to step (AP-SHELL-05,
     /// AP-UNDO-17); hidden without an install.
     pub(crate) fn chrome_title_right(&self, cx: &mut Context<Self>) -> AnyElement {
-        use titanium::actions::gpui::assets::IconName;
         if !matches!(self.install, Install::Ready { .. }) {
             return hstack().into_any_element();
         }
-        let button = |id: &'static str, icon: IconName, label: &'static str, tip: &'static str, command: Command, undo: bool, cx: &mut Context<Self>| {
-            let bench = cx.entity();
-            let handler = self.history_live(undo, cx).then_some(move |window: &mut Window, cx: &mut App| {
-                bench.update(cx, |b, cx| b.run(command, window, cx));
-            });
-            items::icon_button(id, icon, label, tip, handler, cx)
+        let undo = IconButton::new("title-undo", Icon::Undo, "Undo").tooltip("Undo (Ctrl+Z)");
+        let undo = if self.history_live(true, cx) {
+            undo.on_click(cx.listener(|b, _, window, cx| b.run(Command::Undo, window, cx)))
+        } else {
+            undo.disabled("Nothing to undo")
         };
-        let undo = button("title-undo", IconName::Undo2, "Undo", "Undo (Ctrl+Z)", Command::Undo, true, cx);
-        let redo = button("title-redo", IconName::Redo2, "Redo", "Redo (Ctrl+Shift+Z or Ctrl+Y)", Command::Redo, false, cx);
+        let redo = IconButton::new("title-redo", Icon::Redo, "Redo").tooltip("Redo (Ctrl+Shift+Z or Ctrl+Y)");
+        let redo = if self.history_live(false, cx) {
+            redo.on_click(cx.listener(|b, _, window, cx| b.run(Command::Redo, window, cx)))
+        } else {
+            redo.disabled("Nothing to redo")
+        };
         hstack().gap(Space::S1).align(Align::Center).child(undo).child(redo).into_any_element()
     }
 
@@ -490,17 +492,19 @@ impl Workbench {
             ),
         };
         let problems = (count > 0).then(|| {
-            items::problems_item(
-                count,
-                tip,
-                move |window, cx| {
+            Button::new("status-problems", ap_model::query::group_thousands(count))
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Compact)
+                .icon(Icon::Warning)
+                .intent(Intent::Caution)
+                .accessible_name("Problems")
+                .tooltip(tip)
+                .on_click(move |_, window, cx| {
                     bench.update(cx, |b, cx| match b.active_editor() {
                         Some(e) => e.update(cx, |e, cx| e.show_problems(cx)),
                         None => b.run(Command::ShowProblemAssets, window, cx),
                     });
-                },
-                cx,
-            )
+                })
         });
         hstack()
             .gap(Space::S2)
@@ -515,22 +519,16 @@ impl Workbench {
     /// the session chip with Save. Its empty part drags the window (AP-SHELL-13).
     pub(crate) fn chrome_top_row(&self, tabs: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
-        // The row is a window-drag area, so the box occludes it: a press on the box is a click, never a drag (AP-SHELL-17).
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "stopgap (remaining.md #32): the kit's TopRow should keep its trailing controls out of the drag area"
-        )]
+        // The row is a window-drag area; TopRow keeps its trailing controls out of it, so a press on the box is a click,
+        // never a drag (AP-SHELL-17).
         let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
-            use titanium::actions::gpui::{InteractiveElement as _, ParentElement as _, div};
-            div().occlude().child(
             Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
                 .kind(ButtonKind::Ghost)
                 .icon(Icon::Search)
                 .width(Width::FieldMedium)
                 .hint(Command::QuickOpen.gesture_text())
                 .tooltip(crate::commands::PALETTE_SENTENCE)
-                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx))),
-            )
+                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
         });
         let mut row = titanium::workspace::TopRow::new(layout::TOP_ROW).tabs(tabs);
         if let Some(command_box) = command_box {
