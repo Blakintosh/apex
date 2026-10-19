@@ -296,6 +296,21 @@ Other agents are working on these. Don't start them again.
   moving between monitors), AP-WIN-16 (closing with edits or a Stock copy running), AP-WIN-18 (side buttons and middle
   click), AP-WIN-20 (coming to the front over another app)
 
+### 32. Kit gaps behind Apex's stopgaps
+- **Rows:** none of their own: each is a Titanium component Apex draws from GPUI today, under an
+  `#[allow(clippy::disallowed_methods)]` that titanium-lint (TI-ARCH-03) reports until it's gone
+- **Touches:** titanium-kit `crates/titanium/src/{button,shell,primitives,field}.rs` and a new suggestion popup; then
+  `apex/src/chrome/items.rs`, `apex/src/chrome/mod.rs` (`chrome_top_row`), `apex/src/editor/render.rs`
+  (`header_texts`), `apex/src/explorer/suggest_view.rs`
+- **Work:** four kit components, each with its story and rustdoc sections, then delete the stopgap:
+  - `IconButton` with a Redo icon, and an amber (changed) text button: the title bar's Undo/Redo and the status
+    bar's problems count and version (`chrome/items.rs`)
+  - the top row keeping its trailing controls out of the window-drag area, so the command box needs no `occlude()`
+    wrapper (`chrome/mod.rs`)
+  - selectable read-only text in the Title and Caption styles: the asset header (`editor/render.rs`)
+  - a suggestion popup that hangs from a text box without taking its focus (`explorer/suggest_view.rs`)
+- **Difficulty:** Sonnet (Opus for the drag area) · **Deps:** a titanium-kit commit and a `rev` bump
+
 ## Checks only a human can do
 
 An agent can't do these. Run them on a real machine once the package they belong to has landed.

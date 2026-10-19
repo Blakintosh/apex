@@ -92,7 +92,10 @@ impl AssetEditor {
 
     /// The asset's name in the Title style and the breadcrumb in Caption, both selectable text: a drag or double
     /// click selects, Ctrl+C copies. No tooltip: the name says it.
-    #[allow(clippy::disallowed_methods, reason = "stopgap: the kit has no selectable text in the Title style; this moves into it")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "stopgap (remaining.md #32): the kit has no selectable text in the Title style; this moves into it"
+    )]
     fn header_texts(&self, cx: &App) -> (AnyElement, AnyElement) {
         use titanium::actions::gpui::{FontWeight, Styled as _, component::input::Input, px};
         let selectable = |state: &Entity<TextInput>, style: Text, weight: FontWeight, fg: Fg, name: &'static str| {

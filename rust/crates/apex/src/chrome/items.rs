@@ -2,7 +2,7 @@
 //! no amber text button: the title bar's Undo and Redo, and the status bar's problems count and version.
 #![allow(
     clippy::disallowed_methods,
-    reason = "stopgap: Titanium's IconButton has no Redo and no amber text button; these move into the kit"
+    reason = "stopgap (remaining.md #32): Titanium's IconButton has no Redo and no amber text button; these move into the kit"
 )]
 
 use std::rc::Rc;

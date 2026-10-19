@@ -4,7 +4,10 @@
 //! The kit has no popup that hangs from a text box without taking its focus (its `Combobox` and `SuggestField` own
 //! their input), so this draws the card from GPUI directly, with the kit's palette and tokens. It should move into the
 //! kit as a component; until then this is the only file in Apex that styles with GPUI itself.
-#![allow(clippy::disallowed_methods, reason = "the popup is a kit component in all but where it lives: see the module docs")]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "stopgap (remaining.md #32): the popup is a kit component in all but where it lives; see the module docs"
+)]
 
 use std::rc::Rc;
 

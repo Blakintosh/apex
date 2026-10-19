@@ -516,7 +516,10 @@ impl Workbench {
     pub(crate) fn chrome_top_row(&self, tabs: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
         // The row is a window-drag area, so the box occludes it: a press on the box is a click, never a drag (AP-SHELL-17).
-        #[allow(clippy::disallowed_methods, reason = "stopgap: the kit's TopRow should keep its trailing controls out of the drag area")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "stopgap (remaining.md #32): the kit's TopRow should keep its trailing controls out of the drag area"
+        )]
         let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
             use titanium::actions::gpui::{InteractiveElement as _, ParentElement as _, div};
             div().occlude().child(
