@@ -17,6 +17,18 @@ expect #right-split | value = 392 px
 drag 40 0 #right-split
 expect #right-split | value = 352 px
 
+# Each splitter answers only its own drag: the Explorer's leaves the column alone, and the column's the Explorer.
+drag 40 0 #explorer-split
+expect #explorer-split | value = 288 px
+expect #right-split | value = 352 px
+drag -40 0 #right-split
+expect #right-split | value = 392 px
+expect #explorer-split | value = 288 px
+drag 40 0 #right-split
+expect #right-split | value = 352 px
+drag -40 0 #explorer-split
+expect #explorer-split | value = 248 px
+
 # The Preview layout: the Explorer is its strip, the column's splitter is a plain line, the View menu says Restore.
 key ctrl-shift-m
 expect role:button "Show Explorer"

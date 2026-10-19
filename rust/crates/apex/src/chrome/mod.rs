@@ -371,7 +371,10 @@ impl Workbench {
             self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()),
             Some(self.chrome_status_items(cx)),
         );
-        let pane = hstack().fill().child(gap(8.)).child(vstack().fill().child(cached_grow(&self.explorer_pane)).child(foot)).child(gap(2.));
+        // The column grows into what the gaps leave: at the pane's full width it would hang 10 px past the pane, its
+        // scrollbar under the splitter's grab strip, taking the splitter's presses.
+        let pane =
+            hstack().fill().child(gap(8.)).child(vstack().grow().fill().child(cached_grow(&self.explorer_pane)).child(foot)).child(gap(2.));
         hstack()
             .child(SizedPane::new(fit.sidebar).child(pane).handle(
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
