@@ -446,7 +446,8 @@ fn ap_rnd_08_a_tessellated_decal_lands_on_an_underlay_drawn_through_its_tessella
     // The blak tessellated decals; skipped on an install without them. Their programs may not be in APE's caches yet,
     // so this data compiles what is missing (into the rig's temp cache).
     let data = RenderData::open(&rig.data.install.root, DataOptions { apex_cache_root: Some(rig._cache.path().to_path_buf()), ..DataOptions::default() }).expect("install data");
-    let decals = ["tess_test_decal_conform", "tess_test_decal"];
+    // mud_puddle_decal_hd is lit_decal_reveal_plus_height: a volume decal that only tessellates in the preview.
+    let decals = ["tess_test_decal_conform", "tess_test_decal", "mud_puddle_decal_hd"];
     let options = ModelOptions { skip_broken_materials: true, decal_underlay: true, ..ModelOptions::default() };
     let mut checked = 0;
     for decal in decals {

@@ -14,7 +14,7 @@ use ap_render_data::assets::{GpuMesh, GpuSurface, Lz4Files, XModelLodSlots};
 use ap_render_data::hashing::{AutoLodAlgo, XModelLodParameters};
 use ap_render_data::shaders::ShaderStage;
 use ap_render_data::techsets::{MaterialType, TechniqueDefinition, Techset, ToolsGfxTechnique, evaluate_material};
-use ap_render_data::techsets::StageBinding;
+use ap_render_data::techsets::{EvaluatedMaterial, StageBinding};
 use rayon::prelude::*;
 
 use super::material::{PreparedImage, PreparedPass, StandIn, prepare_pass};
@@ -325,7 +325,7 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel, underlay: &str)
         let tessellated = model.materials.get(&decal).and_then(Option::as_ref).and_then(|p| p.get(&Technique::GbufferDecal)).filter(|p| p.tessellates());
         let base = model.materials.get(&underlay.to_lowercase()).and_then(Option::as_ref);
         let twin = match (tessellated, base) {
-            (Some(decal_pass), Some(base)) => base.get(&Technique::Gbuffer).and_then(|u| tessellated_twin(u, decal_pass)).map(|pass| {
+            (Some(decal_pass), Some(base)) => base.get(&Technique::Gbuffer).and_then(|u| through_tessellation(u, decal_pass)).map(|pass| {
                 let name = format!("{}|{decal}", underlay.to_lowercase());
                 let mut passes = MaterialPasses::new();
                 passes.insert(Technique::Gbuffer, pass);
@@ -353,30 +353,52 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel, underlay: &str)
         .collect();
 }
 
-/// `underlay`'s pass drawn through `decal`'s tessellation: the decal's stages and images up to the domain program,
-/// the underlay's pixel program, images and state. `None` when the two programs don't link (the pixel program reads
-/// an input the domain program doesn't write).
-fn tessellated_twin(underlay: &PreparedPass, decal: &PreparedPass) -> Option<PreparedPass> {
-    let pixel = underlay.stages.iter().find(|s| s.stage.stage == ShaderStage::Pixel)?;
-    let domain = decal.stages.iter().find(|s| s.stage.stage == ShaderStage::Domain)?;
+/// `base`'s pass drawn through `geometry`'s tessellation: `geometry`'s stages and images up to the domain program,
+/// `base`'s pixel program, images and state. `None` when the two programs don't link (the pixel program reads an input
+/// the domain program doesn't write).
+fn through_tessellation(base: &PreparedPass, geometry: &PreparedPass) -> Option<PreparedPass> {
+    let pixel = base.stages.iter().find(|s| s.stage.stage == ShaderStage::Pixel)?;
+    let domain = geometry.stages.iter().find(|s| s.stage.stage == ShaderStage::Domain)?;
     if !links(domain, pixel) {
         return None;
     }
-    let stages: Vec<_> = decal.stages.iter().filter(|s| s.stage.stage != ShaderStage::Pixel).cloned().chain(std::iter::once(pixel.clone())).collect();
+    let stages: Vec<_> = geometry.stages.iter().filter(|s| s.stage.stage != ShaderStage::Pixel).cloned().chain(std::iter::once(pixel.clone())).collect();
     let names = |stage: &StageBinding| stage.textures.iter().map(|t| t.binding.name.to_lowercase()).collect::<Vec<_>>();
-    let geometry: HashSet<String> = decal.stages.iter().filter(|s| s.stage.stage != ShaderStage::Pixel).flat_map(names).collect();
-    let images = decal.images.iter().filter(|i| geometry.contains(&i.binding_name.to_lowercase())).chain(&underlay.images).map(PreparedImage::duplicate).collect();
+    let bound: HashSet<String> = geometry.stages.iter().filter(|s| s.stage.stage != ShaderStage::Pixel).flat_map(names).collect();
+    let images = geometry.images.iter().filter(|i| bound.contains(&i.binding_name.to_lowercase())).chain(&base.images).map(PreparedImage::duplicate).collect();
     Some(PreparedPass {
-        technique: TechniqueDefinition { name: format!("{} through {}", underlay.technique.name, decal.technique.name), ..underlay.technique.clone() },
+        technique: TechniqueDefinition { name: format!("{} through {}", base.technique.name, geometry.technique.name), ..base.technique.clone() },
         stages,
         images,
-        warnings: Vec::new(),
-        missing_images: Vec::new(),
-        reads_scene_time: underlay.reads_scene_time || decal.reads_scene_time,
-        reads_aim: false,
-        primitive: decal.primitive.clone(),
+        warnings: base.warnings.clone(),
+        missing_images: base.missing_images.clone(),
+        reads_scene_time: base.reads_scene_time || geometry.reads_scene_time,
+        reads_aim: base.reads_aim,
+        primitive: geometry.primitive.clone(),
         stand_in: None,
     })
+}
+
+/// The techset whose tessellation shows a height decal's height in the preview (its domain program raises the surface
+/// by Height x Height Map x reveal when nothing is under it; blak `lit_decal_reveal_height`).
+pub const HEIGHT_PREVIEW_TECHSET: &str = "lit_decal_reveal_height";
+
+/// A height decal that doesn't tessellate (`lit_decal_reveal_plus_height`, a volume decal) drawn through
+/// [`HEIGHT_PREVIEW_TECHSET`]'s tessellation with its own pixel program, so the preview shows its height (Radiant draws
+/// it as it is). `None` when that techset isn't there or the programs don't link.
+fn height_preview(data: &RenderData, fields: &HashMap<String, String>, own: &PreparedPass, options: &ModelOptions) -> Option<PreparedPass> {
+    let techset = data.techsets().ok()?.load(HEIGHT_PREVIEW_TECHSET, options.material_type).ok()?;
+    let mut values = evaluate_material(&techset, fields, None);
+    without_tool_depth(&mut values);
+    let geometry = prepare_pass(data, &values, techset.technique_for(ToolsGfxTechnique::Gbuffer)?).ok()?;
+    geometry.tessellates().then(|| through_tessellation(own, &geometry)).flatten()
+}
+
+/// Black for the plugin-bound scene depth and viewport ([`TOOL_BOUND_DEPTH`]).
+fn without_tool_depth(values: &mut EvaluatedMaterial) {
+    for t in values.textures.values_mut().filter(|t| TOOL_BOUND_DEPTH.iter().any(|n| t.name.eq_ignore_ascii_case(n))) {
+        "$black_reveal".clone_into(&mut t.image_name);
+    }
 }
 
 /// Whether `pixel` reads only what `domain` writes, where it writes it (same semantic, register and components).
@@ -394,9 +416,7 @@ fn links(domain: &StageBinding, pixel: &StageBinding) -> bool {
 fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -> Result<MaterialPasses> {
     let (material_type, fields, techset) = material_techset(data, material, options)?;
     let mut values = evaluate_material(&techset, &fields, None);
-    for t in values.textures.values_mut().filter(|t| TOOL_BOUND_DEPTH.iter().any(|n| t.name.eq_ignore_ascii_case(n))) {
-        "$black_reveal".clone_into(&mut t.image_name);
-    }
+    without_tool_depth(&mut values);
     let want = options.techniques.as_deref();
     let mut result = MaterialPasses::new();
     let mut add = |t: Technique, slot: ToolsGfxTechnique, requested_as: Option<Technique>| -> Result<()> {
@@ -468,6 +488,14 @@ fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -
         add(Technique::Emissive, emissive, None)?;
     }
     add(Technique::ShadowDepth, ToolsGfxTechnique::BuildShadowmapDepth, None)?;
+    // A height decal that doesn't tessellate shows its height through the height decal's tessellation.
+    if want.is_none()
+        && values.constants.contains_key("heightDecalHeight")
+        && let Some(own) = result.get(&Technique::GbufferDecal).filter(|p| !p.tessellates())
+        && let Some(pass) = height_preview(data, &fields, own, options)
+    {
+        result.insert(Technique::GbufferDecal, pass);
+    }
     // APE fails a material whose image can't be loaded (Material_ResolveTextures), so it draws with $default too.
     if options.skip_broken_materials
         && let Some(image) = result.values().flat_map(|p| p.missing_images.iter()).next()
