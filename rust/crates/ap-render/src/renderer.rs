@@ -373,7 +373,7 @@ impl PreviewRenderer {
         }
         let lighting = dev.lighting(&light)?;
         let rc = &dev.rc;
-        rc.upload_preview(&PreviewConsts { aim_down_sights: self.aim_down_sights.clamp(0.0, 1.0), ..PreviewConsts::default() })?;
+        rc.upload_preview(&PreviewConsts { aim_down_sights: self.aim_down_sights.clamp(0.0, 1.0), in_preview: 1.0, ..PreviewConsts::default() })?;
         let targets = self.targets.as_ref().context("no targets")?;
         if let Some(t) = &mut self.timer {
             t.begin(gpu.context());

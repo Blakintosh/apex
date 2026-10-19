@@ -299,7 +299,10 @@ pub struct PreviewConsts {
     /// The ADS fraction, 0 (hip) to 1: the preview's "Aim down sights", or the recoil preview's. A scope lens reads it
     /// where the game reads `adsZScale`.
     pub aim_down_sights: f32,
-    pub pad: [f32; 3],
+    /// 1 in every frame Apex draws (`apexPreview.y`): a shader that shows something only a compile would otherwise
+    /// (a height decal's height, `blak_gbuffer_tess_decal_conform.hlsl`) shows it here. Radiant never binds b12.
+    pub in_preview: f32,
+    pub pad: [f32; 2],
 }
 
 // SAFETY: each is `#[repr(C)]` and made only of f32, u32 and i32 (and arrays and structs of them) laid out with no
