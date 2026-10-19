@@ -89,7 +89,7 @@ impl Pane {
         }
         let mut frame = ViewportFrame::new("preview-recoil").body(body.child(overlay));
         if self.view.is_some() && self.caption.is_some() {
-            frame = frame.top_left(self.lighting_chip());
+            frame = frame.top_left(self.lighting_chip(cx));
         }
         if let Some(recovering) = &self.recovering {
             frame = frame.center(OverlayText::new(recovering.clone()).fg(Fg::Muted));

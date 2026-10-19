@@ -108,6 +108,8 @@ pub struct Pane {
     pub(super) stats: Option<SharedString>,
     /// A material on show reads the ADS state (a scope lens): the "Aim down sights" chip shows.
     pub(super) reads_aim: bool,
+    /// Why the chosen sky isn't lighting the render (its bake failed): part of the problem chip.
+    pub(super) light_error: Option<String>,
     /// What the composition shows; only the log says it (a recoil preview also uses it as "a scene is up").
     pub(super) caption: Option<SharedString>,
     /// What is wrong with the composition: the one amber chip, when there is anything.
@@ -301,6 +303,7 @@ impl Pane {
             frame_bounds: None,
             stats: None,
             reads_aim: false,
+            light_error: None,
             caption: None,
             problems: Vec::new(),
             hands_in_use: None,
@@ -754,6 +757,10 @@ impl Pane {
             stats.model_error.as_deref(),
         );
         self.apply_problem(problem, cx);
+        if stats.light_error != self.light_error {
+            self.light_error = stats.light_error.clone();
+            cx.notify();
+        }
         if stats.reads_aim != self.reads_aim {
             self.reads_aim = stats.reads_aim;
             cx.notify();
@@ -761,8 +768,8 @@ impl Pane {
         if ap_render::preview::stats_log::path().is_none() {
             return;
         }
-        let light = self.shared.borrow().light;
-        let line = ap_render::preview::stats_log::line(&stats, &format!("{light:?}"), self.warnings.len());
+        let light = super::pane_view::light_name(&self.shared.borrow().light);
+        let line = ap_render::preview::stats_log::line(&stats, &light, self.warnings.len());
         if self.status_line.as_deref() != Some(line.as_str()) {
             if stats.width > 0 && !stats.gpu_ms.is_nan() {
                 ap_render::preview::stats_log::append(&format!("{} | {line}", self.name));
@@ -990,7 +997,7 @@ impl Pane {
     pub fn push_camera(&self, cx: &App) {
         let Some(v) = &self.view else { return };
         let session = self.hub_session(cx);
-        let light = self.shared.borrow().light;
+        let light = self.shared.borrow().light.clone();
         let fov = self.looks_through(cx).then(|| ap_render::camera::preview_fov(session.fov));
         let (camera, sun_pitch, sun_yaw) = (self.camera.camera(), self.camera.sun_pitch, self.camera.sun_yaw);
         let joints = session.joints;
@@ -1007,7 +1014,7 @@ impl Pane {
             r.camera = camera;
             r.sun_pitch = sun_pitch;
             r.sun_yaw = sun_yaw;
-            r.light_state = light;
+            r.light = light;
             r.first_person_fov = fov;
             r.aim_down_sights = aim;
         });
@@ -1043,8 +1050,8 @@ impl Pane {
                 cx.notify();
             }
             a => {
-                let light = self.shared.borrow().light;
-                let sun = self.view.as_ref().and_then(|v| v.env.state(light).sun.as_ref().map(|s| (s.pitch, s.yaw)));
+                let light = self.shared.borrow().light.clone();
+                let sun = self.view.as_ref().and_then(|v| v.env.lighting(&light).sun.map(|s| (s.pitch, s.yaw)));
                 super::input::apply(&mut self.camera, a, sun);
                 self.push_camera(cx);
             }

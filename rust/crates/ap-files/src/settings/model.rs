@@ -257,6 +257,10 @@ pub struct UiSettings {
     /// Written only once chosen; the app reads a value it doesn't know as `Sphere`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_shape: Option<String>,
+    /// The SSI lighting the preview instead of a lighting state (its sky's light baked by Apex; new in the port).
+    /// Written only while one is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_sky: Option<String>,
     /// The schema the file was written with (0: 0.4.4's, which wrote none). Written as at least [`SCHEMA_VERSION`].
     pub schema_version: u32,
     /// Keys this version doesn't know, written back as they were.
@@ -293,6 +297,7 @@ impl Default for UiSettings {
             default_viewhands: None,
             prefer_default_viewhands: true,
             preview_shape: None,
+            preview_sky: None,
             schema_version: 0,
             extra: Map::new(),
         }

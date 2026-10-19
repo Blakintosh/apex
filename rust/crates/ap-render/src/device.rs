@@ -9,13 +9,12 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use anyhow::Result;
-use ap_render_data::lighting::PreviewLightState;
 use viewport::Gpu;
 
 use crate::assets::background::Pending;
 use crate::assets::{DeviceImages, GpuModel, PreparedModel};
 use crate::renderer::Waker;
-use crate::environment::Environment;
+use crate::environment::{Environment, Light};
 use crate::passes::lighting::{LightingResources, UnusedInputs};
 use crate::passes::{FrameRenderer, RenderContext};
 
@@ -28,8 +27,10 @@ pub struct DeviceResources {
     pub frame: FrameRenderer,
     pub images: DeviceImages,
     pub unused: UnusedInputs,
-    lighting: RefCell<HashMap<usize, Rc<LightingResources>>>,
-    skies: RefCell<HashMap<usize, Option<Rc<GpuModel>>>>,
+    /// By light, and whether it was lit finally (an SSI's provisional lighting is replaced once its bake is done).
+    lighting: RefCell<HashMap<(Light, bool), Rc<LightingResources>>>,
+    /// By skybox model.
+    skies: RefCell<HashMap<String, Option<Rc<GpuModel>>>>,
     models: RefCell<Vec<(Weak<PreparedModel>, std::rc::Weak<GpuModel>)>>,
     idle: RefCell<VecDeque<Rc<GpuModel>>>,
     /// Models being made on workers.
@@ -74,28 +75,35 @@ impl DeviceResources {
         Ok(r)
     }
 
-    /// t21–t54 lighting textures of a state.
-    pub fn lighting(&self, state: PreviewLightState) -> Result<Rc<LightingResources>> {
-        if let Some(l) = self.lighting.borrow().get(&(state as usize)) {
+    /// t21–t54 lighting textures of a light.
+    pub fn lighting(&self, light: &Light) -> Result<Rc<LightingResources>> {
+        let key = (light.clone(), self.env.is_final(light));
+        if let Some(l) = self.lighting.borrow().get(&key) {
             return Ok(l.clone());
         }
-        let l = Rc::new(LightingResources::new(&self.rc.device, self.env.state(state), &self.env.env_brdf)?);
-        self.lighting.borrow_mut().insert(state as usize, l.clone());
+        let l = Rc::new(LightingResources::new(&self.rc.device, &self.env.lighting(light), &self.env.env_brdf)?);
+        let mut cache = self.lighting.borrow_mut();
+        // A provisional SSI lighting goes once its final one is made.
+        if key.1 {
+            cache.remove(&(light.clone(), false));
+        }
+        cache.insert(key, l.clone());
         Ok(l)
     }
 
-    /// The state's skybox on this device, once its CPU half is ready (`None` while it isn't, or when there is none).
-    pub fn sky(&self, state: PreviewLightState) -> Option<Rc<GpuModel>> {
-        if let Some(s) = self.skies.borrow().get(&(state as usize)) {
+    /// The light's skybox on this device, once its CPU half is ready (`None` while it isn't, or when there is none).
+    pub fn sky(&self, light: &Light) -> Option<Rc<GpuModel>> {
+        let model = self.env.sky_model(light).to_lowercase();
+        if let Some(s) = self.skies.borrow().get(&model) {
             return s.clone();
         }
-        let prepared = self.env.sky_if_loaded(state)?;
+        let prepared = self.env.sky_if_loaded(light)?;
         let gpu = prepared.ok().and_then(|p| {
             let m = GpuModel::create(&self.rc, &self.images, &self.env.data, &p).ok().map(Rc::new);
             p.release_image_data();
             m
         });
-        self.skies.borrow_mut().insert(state as usize, gpu.clone());
+        self.skies.borrow_mut().insert(model, gpu.clone());
         gpu
     }
 

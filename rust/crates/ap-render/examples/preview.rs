@@ -166,7 +166,7 @@ impl Preview {
         self.light = i;
         let state = PreviewLightState::ALL[i];
         if let Shown::Ready { handle, .. } = &self.shown {
-            handle.update(move |r| r.light_state = state);
+            handle.update(move |r| r.light = ap_render::environment::Light::Preset(state));
         }
         cx.notify();
     }

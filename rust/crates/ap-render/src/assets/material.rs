@@ -74,6 +74,11 @@ impl PreparedImage {
         self.image.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// Another binding of the same image (data shared; released on its own).
+    pub fn duplicate(&self) -> PreparedImage {
+        PreparedImage { binding_name: self.binding_name.clone(), texture: self.texture.clone(), image: Mutex::new(self.image()), released: self.is_released().into() }
+    }
+
     pub fn is_released(&self) -> bool {
         self.released.load(std::sync::atomic::Ordering::Acquire)
     }

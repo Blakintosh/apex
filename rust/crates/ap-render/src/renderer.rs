@@ -11,14 +11,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use ap_render_data::lighting::PreviewLightState;
 use viewport::{Frame, Gpu, Renderer};
 
 use crate::assets::pose::MemberBones;
 use crate::assets::{GpuModel, Kick, PreparedModel, PreviewPose};
 use crate::constants::{M4, PreviewConsts};
 use crate::device::{Acquired, DeviceResources};
-use crate::environment::Environment;
+use crate::environment::{Environment, Light};
 use crate::passes::lighting::SceneLighting;
 use crate::passes::overlay::LineOverlayPass;
 use crate::passes::{DrawItem, FrameInputs};
@@ -52,6 +51,8 @@ pub struct PreviewStats {
     pub sky_ready: bool,
     /// A material reads the ADS state (`aim_down_sights`): the preview offers its "Aim down sights".
     pub reads_aim: bool,
+    /// Why the chosen sky isn't lighting the preview (its bake failed; the frame is lit as Day).
+    pub light_error: Option<String>,
 }
 
 pub type SharedStats = Arc<Mutex<PreviewStats>>;
@@ -75,7 +76,10 @@ pub struct PreviewRenderer {
     pub first_person_fov: Option<f32>,
     /// Recoil on the model and the camera; `None` or all zeros draws exactly the plain frame.
     pub kick: Option<Kick>,
-    pub light_state: PreviewLightState,
+    /// One of APE's lighting states, or an SSI (its probe baked on first use).
+    pub light: Light,
+    /// Bake an SSI's probe when it hasn't got one (off in the bake's own renderer).
+    pub bake_skies: bool,
     /// The ADS fraction, 0 (hip) to 1, for shaders that read the preview's ADS state (scope lenses).
     pub aim_down_sights: f32,
     /// User sun rotation (degrees) replacing the state's.
@@ -98,7 +102,8 @@ pub struct PreviewRenderer {
     failed: Vec<usize>,
     overlay: Option<LineOverlayPass>,
     timer: Option<GpuTimer>,
-    sky_requested: Vec<PreviewLightState>,
+    sky_requested: Vec<Light>,
+    bake_requested: Vec<String>,
     frames: u64,
 }
 
@@ -111,7 +116,8 @@ impl PreviewRenderer {
             camera: PreviewCamera::default(),
             first_person_fov: None,
             kick: None,
-            light_state: PreviewLightState::Morning,
+            light: Light::default(),
+            bake_skies: true,
             aim_down_sights: 0.0,
             sun_pitch: None,
             sun_yaw: None,
@@ -128,12 +134,20 @@ impl PreviewRenderer {
             overlay: None,
             timer: None,
             sky_requested: Vec::new(),
+            bake_requested: Vec::new(),
             frames: 0,
         }
     }
 
     pub fn environment(&self) -> &Arc<Environment> {
         &self.env
+    }
+
+    /// The last frame's HDR lit buffer (RT33, R11G11B10 float, before exposure and tonemapping).
+    pub fn read_hdr(&self, gpu: &Gpu) -> Result<crate::gpu::ReadbackImage> {
+        let t = self.targets.as_ref().context("no frame drawn")?.get(crate::targets::id::HDR)?;
+        let texture: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D = windows::core::Interface::cast(&t.resource)?;
+        crate::gpu::read_subresource(gpu.device(), gpu.context(), &texture, 0, 0)
     }
 
     fn with_stats(&self, f: impl FnOnce(&mut PreviewStats)) {
@@ -235,29 +249,53 @@ impl PreviewRenderer {
         }
     }
 
-    /// The state's sky on the device, starting its CPU half when it isn't ready (the frame draws the clear colour).
-    fn sky(&mut self, dev: &DeviceResources, state: PreviewLightState) -> Option<Rc<GpuModel>> {
-        if let Some(s) = dev.sky(state) {
+    /// The light's sky on the device, starting its CPU half when it isn't ready (the frame draws the clear colour).
+    fn sky(&mut self, dev: &DeviceResources, light: &Light) -> Option<Rc<GpuModel>> {
+        if let Some(s) = dev.sky(light) {
             return Some(s);
         }
-        if self.env.sky_if_loaded(state).is_some() {
+        if self.env.sky_if_loaded(light).is_some() {
             return None;
         }
         match &self.waker {
             None => {
-                let _ = self.env.sky(state);
-                dev.sky(state)
+                let _ = self.env.sky(light);
+                dev.sky(light)
             }
             Some(waker) => {
-                if !self.sky_requested.contains(&state) {
-                    self.sky_requested.push(state);
-                    let (env, waker) = (self.env.clone(), waker.clone());
+                if !self.sky_requested.contains(light) {
+                    self.sky_requested.push(light.clone());
+                    let (env, waker, light) = (self.env.clone(), waker.clone(), light.clone());
                     rayon::spawn(move || {
-                        let _ = env.sky(state);
+                        let _ = env.sky(&light);
                         waker();
                     });
                 }
                 None
+            }
+        }
+    }
+
+    /// Starts an SSI's bake when it hasn't got one: on a worker with a waker (the frame lights provisionally until
+    /// it is done), else now.
+    fn bake(&mut self, light: &Light) {
+        let Light::Ssi(name) = light else { return };
+        if !self.bake_skies || self.env.baked(name).is_some() {
+            return;
+        }
+        match &self.waker {
+            None => {
+                let _ = self.env.bake(name);
+            }
+            Some(waker) => {
+                if !self.bake_requested.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                    self.bake_requested.push(name.clone());
+                    let (env, waker, name) = (self.env.clone(), waker.clone(), name.clone());
+                    rayon::spawn(move || {
+                        let _ = env.bake(&name);
+                        waker();
+                    });
+                }
             }
         }
     }
@@ -272,7 +310,11 @@ impl PreviewRenderer {
         }
         self.sync_model(&dev);
         self.sync_attached(&dev);
-        let state = if self.env.has_state(self.light_state) { self.light_state } else { self.env.lighting.states[0].state };
+        let light = match &self.light {
+            Light::Preset(s) if !self.env.has_state(*s) => Light::Preset(self.env.lighting.states[0].state),
+            l => l.clone(),
+        };
+        self.bake(&light);
 
         // A pose bound to another model (the host swaps model and pose one after the other) isn't applied.
         let model_ptr = self.gpu_model.as_ref().map(|(p, _)| Arc::as_ptr(p));
@@ -289,7 +331,7 @@ impl PreviewRenderer {
         if let Some(k) = kick.filter(Kick::moves_view) {
             camera = kicked(&camera, &k.view());
         }
-        let mut builder = self.env.scene_builder(state, camera, w, h)?;
+        let mut builder = self.env.scene_builder(&light, camera, w, h)?;
         builder.sun_pitch_override = self.sun_pitch;
         builder.sun_yaw_override = self.sun_yaw;
         builder.time = scene_time(self.time_override.unwrap_or(frame.time));
@@ -321,7 +363,7 @@ impl PreviewRenderer {
         }
         // The SSI skybox at the camera origin (t30 world translation), sortDepth 1.
         let mut sky_items = Vec::new();
-        let sky = self.sky(&dev, state);
+        let sky = self.sky(&dev, &light);
         if let Some(sky) = &sky {
             sky_items = sky.select_for_frame(&main, None, origin, None);
             let world = translation(camera.position);
@@ -329,7 +371,7 @@ impl PreviewRenderer {
                 it.object.world_matrix = world;
             }
         }
-        let lighting = dev.lighting(state)?;
+        let lighting = dev.lighting(&light)?;
         let rc = &dev.rc;
         rc.upload_preview(&PreviewConsts { aim_down_sights: self.aim_down_sights.clamp(0.0, 1.0), ..PreviewConsts::default() })?;
         let targets = self.targets.as_ref().context("no targets")?;
@@ -392,6 +434,7 @@ impl PreviewRenderer {
         let reads_aim = self.model.as_ref().is_some_and(|m| m.reads_aim()) || self.attached.values().any(|(m, _)| m.reads_aim());
         frame.set_continuous(animates || ticking);
         let (cpu, frames, adapter, sky_ready) = (started.elapsed().as_secs_f64() * 1000.0, self.frames, gpu.adapter_name().to_owned(), sky.is_some());
+        let light_error = self.env.light_error(&light);
         self.with_stats(|s| {
             s.cpu_ms = cpu;
             s.gpu_ms = gpu_ms;
@@ -404,6 +447,7 @@ impl PreviewRenderer {
             s.animates = animates;
             s.sky_ready = sky_ready;
             s.reads_aim = reads_aim;
+            s.light_error = light_error;
         });
         Ok(())
     }

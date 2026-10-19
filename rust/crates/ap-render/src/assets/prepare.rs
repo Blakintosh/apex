@@ -12,10 +12,12 @@ use ap_render_data::assets::math::Vec3;
 use ap_render_data::assets::xmesh::XMeshData;
 use ap_render_data::assets::{GpuMesh, GpuSurface, Lz4Files, XModelLodSlots};
 use ap_render_data::hashing::{AutoLodAlgo, XModelLodParameters};
-use ap_render_data::techsets::{MaterialType, Techset, ToolsGfxTechnique, evaluate_material};
+use ap_render_data::shaders::ShaderStage;
+use ap_render_data::techsets::{MaterialType, TechniqueDefinition, Techset, ToolsGfxTechnique, evaluate_material};
+use ap_render_data::techsets::StageBinding;
 use rayon::prelude::*;
 
-use super::material::{PreparedPass, StandIn, prepare_pass};
+use super::material::{PreparedImage, PreparedPass, StandIn, prepare_pass};
 use crate::constants::{IDENTITY, M4};
 use crate::data::RenderData;
 use crate::passes::Technique;
@@ -293,7 +295,9 @@ fn dedupe_warnings(warnings: &mut Vec<String>) {
     warnings.retain(|w| seen.insert(w.clone()));
 }
 
-/// Each surface drawn only as a decal gets a twin with `underlay` under it.
+/// Each surface drawn only as a decal gets a twin with `underlay` under it. A tessellated decal's twin draws through
+/// the decal's own vertex, hull and domain programs (with the underlay's pixel program and state), so it has the
+/// decal's relief and the decal lands on it exactly.
 fn underlay_decals(data: &RenderData, model: &mut PreparedModel, underlay: &str) {
     let is_decal = |model: &PreparedModel, s: &GpuSurface| {
         model.materials.get(&model.surface_material(s)).and_then(Option::as_ref).is_some_and(|p| p.contains_key(&Technique::GbufferDecal) || p.contains_key(&Technique::LitDecal))
@@ -312,14 +316,34 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel, underlay: &str)
             return;
         }
     }
+    let mut twins: HashMap<String, String> = HashMap::new();
+    let decals: Vec<String> = model.lods.iter().flat_map(|m| &m.surfaces).filter(|s| is_decal(model, s)).map(|s| model.surface_material(s)).collect();
+    for decal in decals {
+        if twins.contains_key(&decal) {
+            continue;
+        }
+        let tessellated = model.materials.get(&decal).and_then(Option::as_ref).and_then(|p| p.get(&Technique::GbufferDecal)).filter(|p| p.tessellates());
+        let base = model.materials.get(&underlay.to_lowercase()).and_then(Option::as_ref);
+        let twin = match (tessellated, base) {
+            (Some(decal_pass), Some(base)) => base.get(&Technique::Gbuffer).and_then(|u| tessellated_twin(u, decal_pass)).map(|pass| {
+                let name = format!("{}|{decal}", underlay.to_lowercase());
+                let mut passes = MaterialPasses::new();
+                passes.insert(Technique::Gbuffer, pass);
+                model.materials.insert(name.clone(), Some(Arc::new(passes)));
+                name
+            }),
+            _ => None,
+        };
+        twins.insert(decal, twin.unwrap_or_else(|| underlay.to_owned()));
+    }
     let lods = std::mem::take(&mut model.lods);
     model.lods = lods
         .into_iter()
         .map(|mut mesh| {
             let mut surfaces = Vec::new();
             for s in mesh.surfaces.drain(..) {
-                if is_decal(model, &s) {
-                    surfaces.push(GpuSurface { material: underlay.to_owned(), ..s.clone() });
+                if let Some(twin) = twins.get(&model.surface_material(&s)) {
+                    surfaces.push(GpuSurface { material: twin.clone(), ..s.clone() });
                 }
                 surfaces.push(s);
             }
@@ -329,12 +353,50 @@ fn underlay_decals(data: &RenderData, model: &mut PreparedModel, underlay: &str)
         .collect();
 }
 
+/// `underlay`'s pass drawn through `decal`'s tessellation: the decal's stages and images up to the domain program,
+/// the underlay's pixel program, images and state. `None` when the two programs don't link (the pixel program reads
+/// an input the domain program doesn't write).
+fn tessellated_twin(underlay: &PreparedPass, decal: &PreparedPass) -> Option<PreparedPass> {
+    let pixel = underlay.stages.iter().find(|s| s.stage.stage == ShaderStage::Pixel)?;
+    let domain = decal.stages.iter().find(|s| s.stage.stage == ShaderStage::Domain)?;
+    if !links(domain, pixel) {
+        return None;
+    }
+    let stages: Vec<_> = decal.stages.iter().filter(|s| s.stage.stage != ShaderStage::Pixel).cloned().chain(std::iter::once(pixel.clone())).collect();
+    let names = |stage: &StageBinding| stage.textures.iter().map(|t| t.binding.name.to_lowercase()).collect::<Vec<_>>();
+    let geometry: HashSet<String> = decal.stages.iter().filter(|s| s.stage.stage != ShaderStage::Pixel).flat_map(names).collect();
+    let images = decal.images.iter().filter(|i| geometry.contains(&i.binding_name.to_lowercase())).chain(&underlay.images).map(PreparedImage::duplicate).collect();
+    Some(PreparedPass {
+        technique: TechniqueDefinition { name: format!("{} through {}", underlay.technique.name, decal.technique.name), ..underlay.technique.clone() },
+        stages,
+        images,
+        warnings: Vec::new(),
+        missing_images: Vec::new(),
+        reads_scene_time: underlay.reads_scene_time || decal.reads_scene_time,
+        reads_aim: false,
+        primitive: decal.primitive.clone(),
+        stand_in: None,
+    })
+}
+
+/// Whether `pixel` reads only what `domain` writes, where it writes it (same semantic, register and components).
+fn links(domain: &StageBinding, pixel: &StageBinding) -> bool {
+    pixel.reflection.inputs.iter().filter(|i| i.system_value == 0 && i.read_write_mask != 0).all(|i| {
+        domain.reflection.outputs.iter().any(|o| {
+            o.semantic_name.eq_ignore_ascii_case(&i.semantic_name) && o.semantic_index == i.semantic_index && o.register == i.register && o.mask & i.read_write_mask == i.read_write_mask
+        })
+    })
+}
+
 /// The preview stage a techset draws in: SSS forward (+ its depth prepass) for subsurface scattering, the deferred or
 /// forward decal stage for decals, else the G-buffer if it has one, else OIT, else lit forward, else emissive; plus
 /// "build shadowmap depth" when present.
 fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -> Result<MaterialPasses> {
     let (material_type, fields, techset) = material_techset(data, material, options)?;
-    let values = evaluate_material(&techset, &fields, None);
+    let mut values = evaluate_material(&techset, &fields, None);
+    for t in values.textures.values_mut().filter(|t| TOOL_BOUND_DEPTH.iter().any(|n| t.name.eq_ignore_ascii_case(n))) {
+        "$black_reveal".clone_into(&mut t.image_name);
+    }
     let want = options.techniques.as_deref();
     let mut result = MaterialPasses::new();
     let mut add = |t: Technique, slot: ToolsGfxTechnique, requested_as: Option<Technique>| -> Result<()> {
@@ -414,6 +476,11 @@ fn prepare_material(data: &RenderData, material: &str, options: &ModelOptions) -
     }
     Ok(result)
 }
+
+/// The scene depth and viewport a conforming decal's domain shader reads (the blak `*_conform` decals), which Radiant's
+/// TessTopology plugin binds over the techset's white placeholders. The preview has no such plugin: black is "nothing
+/// under it", so the search finds no surface and the decal stays flat on its underlay.
+const TOOL_BOUND_DEPTH: [&str; 2] = ["iSceneDepth", "iConformViewport"];
 
 /// A material's `materialType`, its fields over `material.awi`'s defaults, and its techset.
 fn material_techset(data: &RenderData, material: &str, options: &ModelOptions) -> Result<(String, HashMap<String, String>, Arc<Techset>)> {

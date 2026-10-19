@@ -8,14 +8,13 @@ use std::sync::Arc;
 use ap_gdt::edits::fold_key;
 use ap_model::store::AssetStore;
 use ap_render::data::{DataOptions, InstallPaths, RenderData};
-use ap_render::environment::Environment;
+use ap_render::environment::{Environment, Light};
 use ap_render::preview::compose::PreviewData;
 use ap_render::preview::lookup::OverlayLookup;
 use ap_render::preview::reuse::PreparedCache;
 use ap_render::preview::weapons::WeaponLookup;
 use ap_render_data::assets::gdt::GdtEntry;
 use ap_stock::{StockEvent, StockLibrary};
-use ap_render_data::lighting::PreviewLightState;
 
 /// Everything a preview draws with.
 #[derive(Clone)]
@@ -131,7 +130,7 @@ pub fn software_note(warp: bool, adapter: &str) -> Option<(&'static str, String)
 /// Loads the data for the install at `root` (blocking: a background task). `host_error` is the viewport host's own
 /// failure (no device, no composition), which makes the renderer unavailable for the whole process. `stock_root` is the
 /// stock library's cache folder, so a stock asset's preview finds its helper-written caches (AP-PREV-02).
-pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLightState, stock_root: Option<PathBuf>) -> Loaded {
+pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: Light, stock_root: Option<PathBuf>) -> Loaded {
     if let Some(e) = host_error {
         return Err(format!("D3D11 interop unavailable: {e}"));
     }
@@ -147,7 +146,7 @@ pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: PreviewLig
     let data = Arc::new(data);
     let env = Environment::load(data.clone()).map_err(|e| format!("preview lighting unavailable: {e:#}"))?;
     // The default state's skybox, so the first frame has it.
-    let _ = env.sky(light);
+    let _ = env.sky(&light);
     Ok(Ready {
         pd: PreviewData { data, lookup, cache: Arc::new(PreparedCache::default()), weapons: Arc::new(WeaponLookup::default()) },
         env: Arc::new(env),

@@ -37,6 +37,7 @@ use std::sync::Arc;
 use ap_audio::{SoundAliasIndex, SoundHandle, SoundOutput};
 use ap_model::record::RecordId;
 use ap_render::assets::shapes::PreviewShape;
+use ap_render::environment::Light;
 use ap_render_data::lighting::PreviewLightState;
 use titanium::actions::gpui::{AnyWindowHandle, Global};
 use titanium::prelude::*;
@@ -93,7 +94,8 @@ impl Default for Session {
 /// What every preview reads while the hub may be busy (a pane never reaches into the hub's entity for it): the
 /// lighting state and the session's choices. UI thread only.
 pub struct Shared {
-    pub light: PreviewLightState,
+    /// A lighting state, or an SSI whose sky Apex bakes.
+    pub light: Light,
     /// What a material is previewed on, saved.
     pub shape: PreviewShape,
     pub session: Session,
@@ -191,11 +193,13 @@ impl Hub {
     pub fn install(bench: &Entity<Workbench>, window: &mut Window, cx: &mut App) -> Entity<Hub> {
         let saved = crate::persist::settings::snapshot(cx);
         // APEX_PREVIEW_LIGHTSTATE wins over the saved state (AP-PREV-42).
-        let light = std::env::var("APEX_PREVIEW_LIGHTSTATE")
-            .ok()
-            .and_then(|v| light_from(&v))
-            .or_else(|| light_from(&saved.preview_light_state))
-            .unwrap_or(PreviewLightState::Morning);
+        let light = match std::env::var("APEX_PREVIEW_LIGHTSTATE").ok().and_then(|v| light_from(&v)) {
+            Some(s) => Light::Preset(s),
+            None => match saved.preview_sky.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(ssi) => Light::Ssi(ssi.to_owned()),
+                None => Light::Preset(light_from(&saved.preview_light_state).unwrap_or(PreviewLightState::Morning)),
+            },
+        };
         let shape = saved.preview_shape.as_deref().and_then(PreviewShape::from_name).unwrap_or_default();
         let floating = saved.preview_floating;
         let weak = bench.downgrade();
@@ -603,7 +607,7 @@ impl Hub {
             DataState::Idle => {
                 let root = self.document.as_ref().and_then(|d| d.read(cx).root.clone());
                 let host_error = ViewportHost::global(cx).and_then(|h| h.status().error);
-                let light = self.shared.borrow().light;
+                let light = self.shared.borrow().light.clone();
                 let stock_root = self.stock_library(cx).and_then(|l| l.cache_root());
                 let work = cx.guarded_spawn(move || data::load(root, host_error, light, stock_root));
                 let task = cx.spawn(async move |hub, cx| {
@@ -658,11 +662,19 @@ impl Hub {
         }
     }
 
-    /// One lighting state for every preview, saved (AP-PREV-42).
-    pub(crate) fn set_light(&mut self, state: PreviewLightState, cx: &mut Context<Self>) {
-        self.shared.borrow_mut().light = state;
+    /// One lighting state (or SSI) for every preview, saved (AP-PREV-42).
+    pub(crate) fn set_light(&mut self, light: Light, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().light = light.clone();
         if let Some(s) = crate::persist::settings::get(cx) {
-            s.update(cx, |s, _| s.update(|u| u.preview_light_state = format!("{state:?}")));
+            s.update(cx, |s, _| {
+                s.update(|u| match &light {
+                    Light::Preset(state) => {
+                        u.preview_light_state = format!("{state:?}");
+                        u.preview_sky = None;
+                    }
+                    Light::Ssi(name) => u.preview_sky = Some(name.clone()),
+                })
+            });
         }
         for p in self.all_panes() {
             p.update(cx, |p, cx| p.light_changed(cx));

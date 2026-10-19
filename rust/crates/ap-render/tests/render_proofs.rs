@@ -439,3 +439,54 @@ fn ap_prev_13_every_preview_shape_draws_the_material_on_all_its_surfaces() {
     let dark = prepare_shape(&rig.data, decal, "ape_preview_cube_reveal_dark", &options).expect("dark");
     assert!(dark.materials.contains_key("t7_plastic_black_matte") && !dark.materials.contains_key(DECAL_UNDERLAY_MATERIAL), "{:?}", dark.materials.keys());
 }
+
+#[test]
+fn ap_rnd_08_a_tessellated_decal_lands_on_an_underlay_drawn_through_its_tessellation() {
+    let Some(mut rig) = rig() else { return };
+    // The blak tessellated decals; skipped on an install without them. Their programs may not be in APE's caches yet,
+    // so this data compiles what is missing (into the rig's temp cache).
+    let data = RenderData::open(&rig.data.install.root, DataOptions { apex_cache_root: Some(rig._cache.path().to_path_buf()), ..DataOptions::default() }).expect("install data");
+    let decals = ["tess_test_decal_conform", "tess_test_decal"];
+    let options = ModelOptions { skip_broken_materials: true, decal_underlay: true, ..ModelOptions::default() };
+    let mut checked = 0;
+    for decal in decals {
+        let Ok(m) = prepare_meshes(&data, decal, vec![preview_sphere(decal)], None, &options) else { continue };
+        let Some(Some(passes)) = m.materials.get(decal) else { continue };
+        if !passes.get(&ap_render::passes::Technique::GbufferDecal).is_some_and(|p| p.tessellates()) {
+            continue;
+        }
+        let twin = format!("{DECAL_UNDERLAY_MATERIAL}|{decal}");
+        let underlay = m.materials.get(&twin).and_then(Option::as_ref).unwrap_or_else(|| panic!("{decal}: no tessellated underlay in {:?}", m.materials.keys()));
+        assert!(underlay[&ap_render::passes::Technique::Gbuffer].tessellates(), "{decal}: the underlay has the decal's relief");
+        assert!(m.lods[0].surfaces.iter().any(|s| s.material == twin), "{decal}: the twin surface draws it");
+        rig.r.model = Some(Arc::new(m));
+        rig.shoot();
+        assert!(rig.r.stats.lock().unwrap().model_error.is_none(), "{decal}: drawn");
+        checked += 1;
+    }
+    if checked == 0 {
+        eprintln!("skipped: none of {decals:?} is a tessellated decal here");
+    }
+}
+
+#[test]
+fn ap_prev_42_a_baked_sky_lights_like_the_led_and_a_sky_that_cant_draw_lights_as_day() {
+    use ap_render::environment::{Environment, Light};
+    use ap_render_data::lighting::PreviewLightState;
+    let Some(rig) = rig() else { return };
+    let env = Arc::new(Environment::load(rig.data.clone()).expect("lighting"));
+    // APE's Day state, baked as if it were any other SSI: its probe exposure and colour come back within 5%.
+    let day = env.state(PreviewLightState::Day).clone();
+    let bake = env.bake(&day.ssi_name).expect("bake");
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.05 * b.abs();
+    assert!(near(bake.exposure, day.global_probe_exposure()), "P {} vs the LED's {}", bake.exposure, day.global_probe_exposure());
+    let (c, l) = (bake.average_cube_color, day.average_global_probe_color());
+    assert!(near(c.x, l.x) && near(c.y, l.y) && near(c.z, l.z), "colour {c:?} vs the LED's {l:?}");
+    assert_eq!(bake.reflection_mips.len(), day.probe_state().reflection_mips.len());
+    assert_eq!(bake.irradiance_textures.each_ref().map(Vec::len), day.probe_state().irradiance_textures.each_ref().map(Vec::len));
+    // An SSI with no drawable sky: the bake says why, and the light falls back to Day.
+    let nothing = Light::Ssi("no_such_ssi_zz".into());
+    assert!(env.bake("no_such_ssi_zz").is_err());
+    assert!(env.light_error(&nothing).is_some());
+    assert_eq!(env.lighting(&nothing).ssi_name, day.ssi_name);
+}

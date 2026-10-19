@@ -122,7 +122,7 @@ fn ap_rnd_42_frames_match_the_c_sharp_renderer() {
             }
             other => panic!("unknown case kind {other}"),
         };
-        shooter.renderer.light_state = case.state;
+        shooter.renderer.light = ap_render::environment::Light::Preset(case.state);
         shooter.renderer.pose = pose;
         let img = shooter.shoot(Some(model), case.camera, case.size).expect("frame");
         img.save_png(&out.join(&case.file)).expect("save");

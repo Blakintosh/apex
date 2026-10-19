@@ -17,7 +17,7 @@ use crate::assets::image_cache::{CachedImage, ImageCache, ImageClass};
 use crate::assets::math::{Vec2, Vec3};
 
 /// APE's preview lighting presets (`HKCU\Software\Treyarch\APE\Preview\LightState`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PreviewLightState {
     Morning = 0,
     Day = 1,
@@ -197,6 +197,17 @@ pub struct PreviewLighting {
 }
 
 impl PreviewLighting {
+    /// This preset lit by another SSI: its sun and sky, with `probe` (a bake of that sky) or, until there is one, this
+    /// preset's probe.
+    pub fn with_ssi(&self, ssi_name: &str, sun: Option<SunParameters>, probe: Option<Arc<LedProbeState>>) -> PreviewLighting {
+        PreviewLighting { ssi_name: ssi_name.to_owned(), sun, probe_state: probe.unwrap_or_else(|| Arc::clone(&self.probe_state)), ..self.clone() }
+    }
+
+    /// The probe's data (the LED's, or a bake's).
+    pub fn probe_state(&self) -> &LedProbeState {
+        &self.probe_state
+    }
+
     /// t40 `gSunShadowTree` (`StructuredBuffer<uint>`).
     pub fn sun_shadow_tree(&self) -> &[u32] {
         self.sun_shadow_tree_source.sun_shadow_tree.mips.first().map_or(&[], Vec::as_slice)

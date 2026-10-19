@@ -4,6 +4,7 @@
 //! error centred — and for an anim, the transport under it.
 
 use ap_render::assets::shapes::PreviewShape;
+use ap_render::environment::Light;
 use ap_render::preview::compose;
 use ap_render_data::lighting::PreviewLightState;
 use titanium::note_strip::{NoteStrip, StripLane, StripNote};
@@ -15,13 +16,39 @@ use super::subjects::Kind;
 use super::text;
 use crate::commands::{Command, act};
 
-fn light_name(s: PreviewLightState) -> &'static str {
+fn state_name(s: PreviewLightState) -> &'static str {
     match s {
         PreviewLightState::Morning => "Morning",
         PreviewLightState::Day => "Day",
         PreviewLightState::Sunset => "Sunset",
         PreviewLightState::Night => "Night",
     }
+}
+
+/// The lighting chip's words: the state, or the SSI's name.
+pub(super) fn light_name(light: &Light) -> String {
+    match light {
+        Light::Preset(s) => state_name(*s).to_owned(),
+        Light::Ssi(name) => name.clone(),
+    }
+}
+
+/// The SSIs that can light the preview besides APE's four states: those whose skybox is an xmodel of the loaded GDTs
+/// (most of the game's skies ship without one), by name, with their skybox. APE's own states' SSIs are left out.
+pub(super) fn skies(store: &ap_model::store::AssetStore) -> Vec<(String, String)> {
+    const PRESET_SSIS: [&str; 4] = ["default_morning", "default_day", "default_sunset", "default_night"];
+    let mut skies: Vec<(String, String)> = store
+        .records()
+        .filter(|(_, r)| r.type_name().eq_ignore_ascii_case("ssi") && !PRESET_SSIS.iter().any(|p| p.eq_ignore_ascii_case(r.name())))
+        .filter_map(|(id, r)| {
+            let sky = store.value(id, "skyboxmodel").or_else(|| store.inherited_value(id, "skyboxmodel")).unwrap_or_default().trim().to_owned();
+            let model = store.find_typed("xmodel", &sky)?;
+            store.record(model).type_name().eq_ignore_ascii_case("xmodel").then(|| (r.name().to_owned(), sky))
+        })
+        .collect();
+    skies.sort_by_key(|(n, _)| n.to_lowercase());
+    skies.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0));
+    skies
 }
 
 /// The amber chip a real problem shows in the viewport's corner.
@@ -39,10 +66,15 @@ impl Pane {
     /// What the chip says: the composition's problems, else the model's warnings (a part that couldn't be drawn).
     pub(super) fn problem_chip(&self) -> Option<(String, String)> {
         let warnings = text::warnings_tip(&self.warnings);
-        match compose::problem_chip(&self.problems) {
+        let chip = match compose::problem_chip(&self.problems) {
             Some((label, tip)) if warnings.is_empty() => Some((label, tip)),
             Some((label, tip)) => Some((label, format!("{tip}\n{warnings}"))),
             None => (!self.warnings.is_empty()).then(|| (text::warnings(self.warnings.len()), warnings)),
+        };
+        match (&self.light_error, chip) {
+            (None, chip) => chip,
+            (Some(e), None) => Some((text::SKY_NOT_BAKED.into(), format!("{e}\n{}", text::SKY_FALLBACK))),
+            (Some(e), Some((label, tip))) => Some((label, format!("{tip}\n{e}\n{}", text::SKY_FALLBACK))),
         }
     }
 
@@ -50,19 +82,24 @@ impl Pane {
         self.view.is_some() && (self.stats.is_some() || self.anim.is_some() || self.kind == Kind::Material && self.error.is_none() && !self.loading)
     }
 
-    pub(super) fn lighting_chip(&self) -> OverlayChip {
-        let current = self.shared.borrow().light;
-        let entries = PreviewLightState::ALL
-            .iter()
-            .map(|&s| {
-                let hub = self.hub.clone();
-                MenuEntry::item(light_name(s), move |_, cx| {
-                    hub.update(cx, |h, cx| h.set_light(s, cx)).ok();
-                })
-                .checked(s == current)
+    pub(super) fn lighting_chip(&self, cx: &App) -> OverlayChip {
+        let current = self.shared.borrow().light.clone();
+        let item = |light: Light, label: String| {
+            let hub = self.hub.clone();
+            let chosen = light == current;
+            MenuEntry::item(label, move |_, cx| {
+                hub.update(cx, |h, cx| h.set_light(light.clone(), cx)).ok();
             })
-            .collect();
-        OverlayChip::new("preview-lighting", light_name(current)).tooltip(text::LIGHTING_TIP).menu(entries)
+            .checked(chosen)
+        };
+        let mut entries: Vec<MenuEntry> = PreviewLightState::ALL.iter().map(|&s| item(Light::Preset(s), state_name(s).to_owned())).collect();
+        let skies = skies(&self.document.read(cx).store);
+        if !skies.is_empty() {
+            entries.push(MenuEntry::Separator);
+            entries.push(MenuEntry::Header(text::SKIES_HEADER.into()));
+            entries.extend(skies.into_iter().map(|(ssi, sky)| item(Light::Ssi(ssi.clone()), ssi).detail(sky)));
+        }
+        OverlayChip::new("preview-lighting", light_name(&current)).tooltip(text::LIGHTING_TIP).menu(entries)
     }
 
     /// What a material is drawn on (APE's Shape menu), for every material preview.
@@ -234,7 +271,7 @@ impl Pane {
             let this = cx.entity();
             frame = frame
                 .body(viewport(&v.handle).focus(&self.focus_view).on_input(move |e, _, cx| this.update(cx, |p, cx| p.input(e, cx))))
-                .top_left(self.lighting_chip());
+                .top_left(self.lighting_chip(cx));
         }
         for chip in self.view_chips(cx) {
             frame = frame.top_right(chip);

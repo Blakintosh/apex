@@ -189,7 +189,7 @@ impl RenderData {
     }
 
     /// The install's converter, or why it can't be used (missing, won't load, an export missing).
-    fn ispc(&self) -> Result<&IspcDll, &str> {
+    pub(crate) fn ispc(&self) -> Result<&IspcDll, &str> {
         self.ispc.get_or_init(|| IspcDll::load(&self.install.root).map_err(|e| e.to_string())).as_ref().map_err(String::as_str)
     }
 

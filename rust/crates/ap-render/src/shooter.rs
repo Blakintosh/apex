@@ -10,7 +10,7 @@ use ap_render_data::lighting::PreviewLightState;
 use viewport::{Gpu, GpuOptions, Image, Renderer, render_offscreen};
 
 use crate::assets::PreparedModel;
-use crate::environment::Environment;
+use crate::environment::{Environment, Light};
 use crate::renderer::PreviewRenderer;
 use crate::scene::PreviewCamera;
 
@@ -28,7 +28,7 @@ impl Shooter {
 
     pub fn on(gpu: Gpu, env: Arc<Environment>) -> Result<Shooter> {
         let mut renderer = PreviewRenderer::new(env);
-        renderer.light_state = PreviewLightState::Morning;
+        renderer.light = Light::Preset(PreviewLightState::Morning);
         renderer.time_override = Some(Duration::ZERO);
         renderer.device_created(&gpu)?;
         Ok(Shooter { gpu, renderer })

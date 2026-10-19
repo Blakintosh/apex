@@ -28,6 +28,7 @@ pub mod passes;
 pub mod targets;
 pub mod data;
 pub mod assets;
+pub mod bake;
 pub mod camera;
 pub mod device;
 pub mod ispc;
