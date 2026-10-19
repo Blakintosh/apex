@@ -1,0 +1,67 @@
+# titanium-lint's settings for Apex (titanium-kit's docs/titanium.md, "Lints"). `titanium-lint gen-clippy` writes every
+# clippy.toml listed here from the kit's tier sources; `titanium-lint lint` runs the syn rules.
+
+[vars]
+# The crate that does the app's IO. The tier sources name it in their reasons.
+io = "ap-files"
+
+[[clippy.file]]
+path = "crates/apex/clippy.toml"
+tier = "app"
+
+[[clippy.file]]
+path = "crates/ap-gdf/clippy.toml"
+tier = "core"
+
+[[clippy.file]]
+path = "crates/ap-gdt/clippy.toml"
+tier = "core"
+
+[[clippy.file]]
+path = "crates/ap-model/clippy.toml"
+tier = "core"
+
+[[clippy.file]]
+path = "crates/ap-audio/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/ap-ext/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/ap-files/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/ap-render/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/ap-render-data/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/ap-stock/clippy.toml"
+tier = "platform"
+
+[lint]
+# Explorer, Inspector and Stock sounds are the names of Apex's panes and windows, as its copy writes them.
+proper-nouns = [
+  "Apex", "Black Ops III", "Radiant", "Mod Tools", "Workshop", "Steam", "VS Code", "Explorer", "Inspector", "Stock sounds",
+]
+services = ["ap_files"]
+exclude = ["vendor", "spikes"]
+
+# The one wrapper the rest of the app goes through may allow the API it wraps (TI-ARCH-03).
+[[lint.escape]]
+path = "crates/apex/src/guard.rs"
+reason = "GuardedSpawn is the one place plain background spawning is wrapped"
+
+[[lint.escape]]
+path = "crates/apex/src/clock.rs"
+reason = "the one place the app reads the monotonic and wall clocks; everything else takes a Timestamp"
+
+[[lint.escape]]
+path = "crates/apex/src/chrome/crash.rs"
+reason = "the fatal-error box: its test switch writes the text to a file, and a crash can't wait for ap-files"
