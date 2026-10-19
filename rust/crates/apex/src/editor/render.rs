@@ -92,27 +92,12 @@ impl AssetEditor {
 
     /// The asset's name in the Title style and the breadcrumb in Caption, both selectable text: a drag or double
     /// click selects, Ctrl+C copies. No tooltip: the name says it.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "stopgap (remaining.md #32): the kit has no selectable text in the Title style; this moves into it"
-    )]
-    fn header_texts(&self, cx: &App) -> (AnyElement, AnyElement) {
-        use titanium::actions::gpui::{FontWeight, Styled as _, component::input::Input, px};
-        let selectable = |state: &Entity<TextInput>, style: Text, weight: FontWeight, fg: Fg, name: &'static str| {
-            Input::new(state)
-                .readonly(true)
-                .appearance(false)
-                .aria_label(name)
-                .h(px(style.line_px() + 6.))
-                .text_size(px(style.size_px()))
-                .font_weight(weight)
-                .line_height(px(style.line_px()))
-                .font_family(style.family())
-                .text_color(Theme::get(cx).palette.fg(fg).hsla())
-                .into_any_element()
+    fn header_texts(&self, _: &App) -> (AnyElement, AnyElement) {
+        let selectable = |state: &Entity<TextInput>, style: Text, fg: Fg, name: &'static str| {
+            TextField::new(state).selectable().style(style).fg(fg).accessible_name(name).into_any_element()
         };
-        let name = selectable(&self.name_input, Text::Title, FontWeight::SEMIBOLD, Fg::Default, "Asset name");
-        let crumb = selectable(&self.crumb_input, Text::Caption, FontWeight::NORMAL, Fg::Muted, "Where this asset is");
+        let name = selectable(&self.name_input, Text::Title, Fg::Default, "Asset name");
+        let crumb = selectable(&self.crumb_input, Text::Caption, Fg::Muted, "Where this asset is");
         (crumb, name)
     }
 
