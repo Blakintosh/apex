@@ -3,7 +3,10 @@
 //! zeroed object, the data window as RGBA halves, all reads under one global lock (Imf_2_1 crashes when several threads
 //! read at once). The DLL is never copied. A C++ exception from a bad file ends the reading
 //! thread (see [`reader_filter`]) and is reported as an error.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "the FFI boundary to the install's OpenEXR DLL; every unsafe block carries a SAFETY comment"
+)]
 
 use std::collections::HashMap;
 use std::ffi::c_void;

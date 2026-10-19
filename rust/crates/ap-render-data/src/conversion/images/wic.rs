@@ -4,7 +4,10 @@
 //! {E3FED78F-E8DB-4ACF-84C1-E97F6136B327}) and to 64bppRGBA for everything else, which is scaled by `(float)u16 ×
 //! (1/65535f)`. WIC does every conversion (CMYK, YCbCr, Lab, premultiplied alpha, half floats), so no format is refused
 //! that 0.4.4 accepts.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "the FFI boundary to Windows Imaging Component; every unsafe block carries a SAFETY comment"
+)]
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
