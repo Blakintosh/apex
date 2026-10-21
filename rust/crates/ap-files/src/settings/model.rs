@@ -216,6 +216,33 @@ pub struct UiSettings {
     pub preview_light_state: String,
     /// The preview is popped out to its own window.
     pub preview_floating: bool,
+    // ── The Explorer's View options (issue #1). Each is written only when it differs from the default, so a 0.4.4
+    // file writes back as itself (AP-SET-12). ──
+    /// `Name` sorts A→Z with numbers in order; `File` keeps the order in the GDT file.
+    #[serde(skip_serializing_if = "is_name")]
+    pub explorer_sort: String,
+    /// Assets sit in a folder per type inside each GDT; off, they sit straight under the GDT.
+    #[serde(skip_serializing_if = "is_true")]
+    pub explorer_type_folders: bool,
+    /// A GDT's name beside each result of a search or a by-type listing.
+    #[serde(skip_serializing_if = "is_true")]
+    pub explorer_gdt_names: bool,
+    /// The "stock" mark on an asset that overrides a stock one.
+    #[serde(skip_serializing_if = "is_true")]
+    pub explorer_stock_marks: bool,
+    /// Ticks on the Explorer's scrollbar for changed rows and rows with problems.
+    #[serde(skip_serializing_if = "is_true")]
+    pub explorer_scroll_marks: bool,
+    /// 24 px rows instead of 30.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explorer_compact: bool,
+    /// The search fields (Name, Type, GDT, Property, Only) stay open under the search box.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explorer_search_fields: bool,
+    /// The preview is turned off: nothing loads until it's on again (issue #1). Written only when on, so a 0.4.4 file
+    /// writes back as itself (AP-SET-12).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub preview_off: bool,
     /// Where that window was; `None`: not placed yet.
     pub preview_window: Option<WindowPlacement>,
     /// Pinned assets, by name.
@@ -280,6 +307,14 @@ impl Default for UiSettings {
             theme: "System".to_owned(),
             preview_light_state: "Morning".to_owned(),
             preview_floating: false,
+            preview_off: false,
+            explorer_sort: "Name".to_owned(),
+            explorer_type_folders: true,
+            explorer_gdt_names: true,
+            explorer_stock_marks: true,
+            explorer_scroll_marks: true,
+            explorer_compact: false,
+            explorer_search_fields: false,
             preview_window: None,
             pinned: Vec::new(),
             pinned_gdts: Vec::new(),
@@ -345,4 +380,8 @@ fn is_true(v: &bool) -> bool {
 /// `Math.Clamp` for doubles; a NaN becomes the lower bound here, so no pane gets a NaN size.
 fn clamp(value: f64, (min, max): (f64, f64)) -> f64 {
     if value.is_nan() { min } else { value.clamp(min, max) }
+}
+
+fn is_name(v: &str) -> bool {
+    v == "Name"
 }

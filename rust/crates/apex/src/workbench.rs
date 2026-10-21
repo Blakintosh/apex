@@ -14,13 +14,16 @@ use crate::explorer::Explorer;
 use crate::tabs::Tabs;
 
 mod loading;
+pub(crate) use loading::plural;
+mod opening;
 mod persisted;
 
 /// Where finding and loading the install stands.
 pub enum Install {
     Loading,
     NotFound,
-    Ready { gdts: usize, assets: usize },
+    /// `took`: launch to openable, for the status line (None for sample data).
+    Ready { gdts: usize, assets: usize, took: Option<std::time::Duration> },
 }
 
 /// The editor tab strip's id, which Show all tabs opens the list of.
@@ -29,6 +32,8 @@ const TAB_STRIP: &str = "editor-tabs";
 pub struct Workbench {
     /// The document the startup load is filling (loading.rs); `document` is set when the load ends.
     filling: Option<loading::Filling>,
+    /// Opens from the Explorer: settled after a burst of steps, or queued during the load (opening.rs).
+    pub(crate) opening: opening::Opening,
     pub(crate) install: Install,
     pub(crate) document: Option<Entity<Document>>,
     pub(crate) enc: GdtEncoding,
@@ -110,6 +115,7 @@ impl Workbench {
             focus: cx.focus_handle(),
             _load: None,
             filling: None,
+            opening: Default::default(),
             ops: Default::default(),
             stock_ui: Default::default(),
             links: Default::default(),
@@ -119,6 +125,17 @@ impl Workbench {
         // ── Grouping: the Explorer starts as last time (AP-SET-08) and keeps the choice ──
         let grouping = crate::persist::settings::saved_grouping(cx);
         bench.explorer.update(cx, |e, cx| e.set_grouping(grouping, cx));
+        // ── The Explorer's View options (issue #1): as saved, and following every change ──
+        let view = crate::persist::settings::saved_view(cx);
+        bench.explorer.update(cx, |e, cx| e.set_view(view, cx));
+        if let Some(settings) = crate::persist::settings::get(cx) {
+            let explorer = bench.explorer.clone();
+            cx.observe(&settings, move |_, _, cx| {
+                let view = crate::persist::settings::saved_view(cx);
+                explorer.update(cx, |e, cx| e.set_view(view, cx));
+            })
+            .detach(); // detach: lives as long as the window
+        }
         cx.observe(&bench.explorer, |_, explorer, cx| crate::persist::settings::keep_grouping(explorer.read(cx).grouping(), cx))
             .detach(); // detach: lives as long as the window
         // ── Chrome: --mock or APEX_FORCE_MOCK=1 starts on sample data (AP-BOOT-07) ──
@@ -141,8 +158,11 @@ impl Workbench {
     }
 
     pub(crate) fn open_asset(&mut self, id: RecordId, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // The deffiles and the rest of the GDTs are still coming in: opening waits for the end of the load.
-        if self.filling.is_some() {
+        // The deffiles and the rest of the GDTs are still coming in: the open waits for them, and says so.
+        if let Some(filling) = &self.filling {
+            let name = filling.document().read(cx).store.record(id).name().to_owned();
+            self.opening.queued = Some((id, preview));
+            self.set_note(format!("Opening {name} once the GDTs are in").into(), cx);
             return;
         }
         if let Some(document) = self.document.clone() {
@@ -534,6 +554,7 @@ impl Workbench {
             .menu("View", vec![
                 item(Command::ToggleExplorer),
                 item(Command::ToggleInspector),
+                item(Command::ShowPreview),
                 item(Command::MaximizePreview),
                 item(Command::PreviewWindow),
                 MenuEntry::Separator,
@@ -596,7 +617,7 @@ impl Workbench {
             Install::Ready { gdts, assets, .. } if self.chrome.sample => {
                 format!("Sample data · {gdts} GDTs · {assets} assets")
             }
-            Install::Ready { gdts, assets, .. } => loading::loaded_line(*gdts, *assets),
+            Install::Ready { gdts, assets, took } => loading::loaded_line(*gdts, *assets, *took),
         }
     }
 

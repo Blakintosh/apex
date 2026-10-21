@@ -144,13 +144,7 @@ pub fn enumerate_gdts(env: &GameEnvironment) -> Vec<GdtSource> {
 #[must_use]
 pub fn enumerate_gdts_in(root: &Path) -> Vec<GdtSource> {
     let roots = gdt_roots_in(root);
-    // Each folder is walked once; the walks are independent, so they run side by side (the walk is I/O-latency bound).
-    let walks: Vec<(Vec<PathBuf>, Vec<PathBuf>)> = std::thread::scope(|scope| {
-        // Every walk starts before the first is waited for.
-        #[allow(clippy::needless_collect)]
-        let handles: Vec<_> = roots.iter().map(|dir| scope.spawn(|| walk(dir))).collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
-    });
+    let walks = walk_all(&roots);
 
     let mut ordered: Vec<PathBuf> = Vec::new();
     for (i, (top, below)) in walks.into_iter().enumerate() {
@@ -175,20 +169,49 @@ pub fn enumerate_gdts_in(root: &Path) -> Vec<GdtSource> {
         .collect()
 }
 
-/// The `.gdt` files directly in `dir`, and those anywhere beneath its subfolders. Nothing when `dir` isn't a folder.
-fn walk(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    if !dir.is_dir() {
-        return (Vec::new(), Vec::new());
+/// For each of `roots`, the `.gdt` files directly in it and those anywhere beneath its subfolders (each `(top, below)`,
+/// in no particular order). Nothing for a root that isn't a folder.
+///
+/// The walk waits on the disk, not the CPU: a cold start spent most of its time here (4.8 s of 6.8 s on a full
+/// install, issue #1) walking `model_export` and `xanim_export` one folder at a time. So every folder of every root
+/// goes on one queue that a pool of threads drains, each scan adding the subfolders it finds.
+fn walk_all(roots: &[PathBuf]) -> Vec<(Vec<PathBuf>, Vec<PathBuf>)> {
+    use std::sync::{Condvar, Mutex};
+
+    struct State {
+        queue: Vec<(usize, PathBuf, bool)>,
+        busy: usize,
+        found: Vec<(Vec<PathBuf>, Vec<PathBuf>)>,
     }
-    let (top, subdirs) = scan(dir);
-    let mut below = Vec::new();
-    let mut pending = subdirs;
-    while let Some(next) = pending.pop() {
-        let (files, more) = scan(&next);
-        below.extend(files);
-        pending.extend(more);
-    }
-    (top, below)
+    let queue = roots.iter().enumerate().filter(|(_, d)| d.is_dir()).map(|(i, d)| (i, d.clone(), true)).collect();
+    let state = Mutex::new(State { queue, busy: 0, found: vec![(Vec::new(), Vec::new()); roots.len()] });
+    let wake = Condvar::new();
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get).clamp(4, 16);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut guard = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                loop {
+                    if let Some((root, dir, top)) = guard.queue.pop() {
+                        guard.busy += 1;
+                        drop(guard);
+                        let (files, subdirs) = scan(&dir);
+                        guard = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        guard.busy -= 1;
+                        let slot = &mut guard.found[root];
+                        if top { slot.0.extend(files) } else { slot.1.extend(files) }
+                        guard.queue.extend(subdirs.into_iter().map(|d| (root, d, false)));
+                        wake.notify_all();
+                    } else if guard.busy == 0 {
+                        return;
+                    } else {
+                        guard = wake.wait(guard).unwrap_or_else(std::sync::PoisonError::into_inner);
+                    }
+                }
+            });
+        }
+    });
+    state.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner).found
 }
 
 /// One folder's `.gdt` files and subfolders. An unreadable folder, or an entry that vanished, is skipped. Hidden and

@@ -53,6 +53,45 @@ pub fn cmp_ignore_case(a: &str, b: &str) -> Ordering {
     a.chars().map(upper_char).cmp(b.chars().map(upper_char))
 }
 
+/// Natural order ignoring case, for lists people read (issue #1): runs of digits compare as numbers, so `a2` comes
+/// before `a10`, and everything else as [`cmp_ignore_case`]. Equal numbers with different zero padding fall back to
+/// the shorter run first. Names equal ignoring case are equal, so a stable sort keeps them in the order it was given
+/// (a search's hit order).
+pub fn cmp_natural_ignore_case(a: &str, b: &str) -> Ordering {
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let take = |it: &mut std::iter::Peekable<std::str::Chars<'_>>| {
+                    let mut run = String::new();
+                    while let Some(ch) = it.peek().copied().filter(char::is_ascii_digit) {
+                        run.push(ch);
+                        it.next();
+                    }
+                    run
+                };
+                let (m, n) = (take(&mut x), take(&mut y));
+                let (mt, nt) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
+                let by_value = mt.len().cmp(&nt.len()).then_with(|| mt.cmp(nt)).then_with(|| m.len().cmp(&n.len()));
+                if by_value != Ordering::Equal {
+                    return by_value;
+                }
+            }
+            (Some(c), Some(d)) => {
+                let by_char = upper_char(c).cmp(&upper_char(d));
+                if by_char != Ordering::Equal {
+                    return by_char;
+                }
+                x.next();
+                y.next();
+            }
+        }
+    }
+}
+
 /// A map keyed case-insensitively that remembers each key as first written and enumerates in insertion order, as a
 /// .NET `Dictionary` with an OrdinalIgnoreCase comparer does when nothing is removed.
 #[derive(Debug, Clone)]
@@ -220,5 +259,19 @@ mod fix_tests {
         assert!(!eq_ignore_case("\u{17F}tep", "step"));
         assert!(eq_ignore_case("\u{E9}t\u{E9}", "\u{C9}T\u{C9}"));
         assert_ne!(fold("\u{131}"), fold("i"));
+    }
+}
+
+#[cfg(test)]
+mod natural_tests {
+    use super::*;
+
+    #[test]
+    fn issue_1_numbers_sort_by_value_and_letters_ignore_case() {
+        let mut names = vec!["wpn_10", "WPN_2", "wpn_1", "ar_an94", "Ar_AK47", "wpn_02", "zm_a"];
+        names.sort_by(|a, b| cmp_natural_ignore_case(a, b));
+        assert_eq!(names, ["Ar_AK47", "ar_an94", "wpn_1", "WPN_2", "wpn_02", "wpn_10", "zm_a"]);
+        assert_eq!(cmp_natural_ignore_case("abc", "ABC"), Ordering::Equal, "case alone doesn't order: a stable sort keeps hit order");
+        assert_eq!(cmp_natural_ignore_case("a", "a1"), Ordering::Less);
     }
 }

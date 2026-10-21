@@ -44,6 +44,31 @@ pub fn high_contrast() -> bool {
     }
 }
 
+/// The colours of the Windows contrast theme that is on, which every theme gives way to (issue #1: a contrast theme
+/// is how a low-vision user asks every app for their colours). `APEX_HIGH_CONTRAST=1` stands in for Windows' High
+/// Contrast Black; `0` for none.
+pub fn contrast_colors() -> Option<winx::accessibility::ContrastColors> {
+    match std::env::var(HIGH_CONTRAST_VARIABLE).as_deref() {
+        Ok("1") => Some(winx::accessibility::ContrastColors {
+            window: [0, 0, 0],
+            window_text: [255, 255, 255],
+            highlight: [26, 235, 255],
+            highlight_text: [0, 0, 0],
+            gray_text: [63, 242, 63],
+            hotlight: [255, 255, 0],
+            btn_face: [0, 0, 0],
+            btn_text: [255, 255, 255],
+        }),
+        Ok("0") => None,
+        _ => winx::accessibility::contrast_colors(),
+    }
+}
+
+/// Follows the Windows contrast theme's colours, or stops following them, as Windows is set now.
+pub fn sync_contrast(cx: &mut titanium::prelude::App) {
+    titanium::theme::set_contrast(contrast_colors().as_ref(), cx);
+}
+
 #[cfg(test)]
 mod tests {
     use titanium::color::Oklch;

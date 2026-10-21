@@ -317,3 +317,25 @@ fn ap_undo_20_a_partly_failed_button_is_one_step() {
     store.undo_record(base, t(1));
     assert_eq!((store.value(base, "damage"), store.value(base, "clip")), (Some("30"), Some("10")));
 }
+
+#[test]
+fn issue_1_remove_all_overrides_makes_a_derived_asset_inherit_everything_as_one_step() {
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file())]);
+    let (kid, base) = (id(&store, "kid"), id(&store, "base"));
+    assert_eq!(store.remove_overrides(kid, t(0)), 1);
+    assert_eq!(store.effective_values(kid).get("clip").map(String::as_str), Some("10"), "the parent's clip again");
+    assert_eq!(store.remove_overrides(base, t(1)), 0, "a root asset has nothing to give up");
+    store.undo_record(kid, t(2)).unwrap();
+    assert_eq!(store.effective_values(kid).get("clip").map(String::as_str), Some("12"));
+}
+
+#[test]
+fn issue_1_reset_to_defaults_writes_the_deffile_defaults_that_differ_as_one_step() {
+    let (mut store, _, _) = session(&[("source_data/w.gdt", &file())]);
+    store.set_schema(schema("weapon", &[("damage", "25"), ("clip", "10")]));
+    let base = id(&store, "base");
+    assert_eq!(store.reset_to_defaults(base, t(0)), 1, "damage 30 → 25; clip is already 10");
+    assert_eq!(store.value(base, "damage"), Some("25"));
+    store.undo_record(base, t(1)).unwrap();
+    assert_eq!(store.value(base, "damage"), Some("30"));
+}

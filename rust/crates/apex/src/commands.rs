@@ -135,6 +135,11 @@ catalog! {
     Pin = "Pin to Explorer", "Asset", "⇱", Window, [], "unpin favorite", true, None;
     Reveal = "Reveal in Explorer", "Asset", "◎", Window, ["alt-f1"], "locate show tree", false, None;
     CopyName = "Copy name", "Asset", "⧉", Window, [], "clipboard", false, None;
+    ShowInFileExplorer = "Show in File Explorer", "Asset", "▤", Window, [], "open containing folder gdt file windows explorer reveal", false, None;
+    CopyGdtPath = "Copy GDT path", "Asset", "⧉", Window, [], "clipboard file folder location", false, None;
+    RevertToSaved = "Revert to saved", "Asset", "↶", Window, [], "undo discard changes reset saved", false, None;
+    RemoveOverrides = "Remove all overrides…", "Asset", "⇡", Window, [], "derived parent inherit clear own values revert", false, None;
+    ResetToDefaults = "Reset to defaults…", "Asset", "↺", Window, [], "deffile default values clear reset", false, None;
     UseInMap = "Use in map…", "Asset", "→", Window, [], "stock shipped game name dragon carry", false, None;
     CreateLocalCopy = "Create local copy…", "Asset", "⎘", Window, [], "stock shipped game clone extract copy into map", false, None;
     GoToParent = "Open parent", "Asset", "↑", Window, [], "template derived based on", false, None;
@@ -163,6 +168,7 @@ catalog! {
     ToggleExplorer = "Show Explorer", "View", "◧", Window, ["ctrl-b"], "hide toggle sidebar", true, None;
     ToggleInspector = "Show Inspector", "View", "◨", Window, ["ctrl-shift-b"], "hide toggle", true, None;
     MaximizePreview = "Maximize preview", "View", "⤢", Window, ["ctrl-shift-m"], "layout restore editing", true, Some("Restore preview");
+    ShowPreview = "Show preview", "View", "▣", Window, ["ctrl-alt-p"], "hide off turn 3d model render skim slow", true, None;
     PreviewWindow = "Preview in its own window", "View", "⧉", Window, ["ctrl-shift-o"], "float pop out dock", true, Some("Dock preview");
     NextPane = "Focus next pane", "View", "→", Window, ["f6"], "", false, None;
     PreviousPane = "Focus previous pane", "View", "←", Window, ["shift-f6"], "", false, None;

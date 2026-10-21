@@ -12,6 +12,7 @@ mod new;
 mod place;
 mod refs;
 mod rename;
+mod revert;
 mod settings;
 
 use ap_model::record::{GdtId, RecordId};
@@ -247,6 +248,11 @@ impl Workbench {
                 | Command::Pin
                 | Command::Reveal
                 | Command::CopyName
+                | Command::ShowInFileExplorer
+                | Command::CopyGdtPath
+                | Command::RevertToSaved
+                | Command::RemoveOverrides
+                | Command::ResetToDefaults
                 | Command::GroupByGdt
                 | Command::GroupByType
                 | Command::CollapseAll
@@ -325,6 +331,12 @@ impl Workbench {
                 }
             }
             Command::CopyName => self.copy_names(&aim.ids, cx),
+            // ── Issue #1: the file and revert commands, on the rows the menu was opened on ──
+            Command::ShowInFileExplorer => self.show_in_file_explorer(&aim.ids, aim.gdt, window, cx),
+            Command::CopyGdtPath => self.copy_gdt_paths(&aim.ids, aim.gdt, cx),
+            Command::RevertToSaved => self.revert_to_saved(&aim.ids, window, cx),
+            Command::RemoveOverrides => self.remove_overrides(&aim.ids, window, cx),
+            Command::ResetToDefaults => self.reset_to_defaults(&aim.ids, window, cx),
             Command::GroupByGdt => self.explorer.update(cx, |e, cx| e.set_grouping(crate::explorer::Grouping::Gdt, cx)),
             Command::GroupByType => {
                 self.explorer.update(cx, |e, cx| e.set_grouping(crate::explorer::Grouping::Type, cx))

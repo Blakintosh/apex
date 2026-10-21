@@ -24,12 +24,13 @@ pub(crate) mod bulk;
 pub(crate) mod filters;
 pub(crate) mod pane;
 mod rows;
+pub(crate) use rows::View;
 pub(crate) mod search_menu;
 pub(crate) mod suggest;
 mod suggest_view;
 pub(crate) mod view;
 
-use rows::{Row, Tree, group_marks};
+use rows::{Row, Tree, group_counts};
 
 /// Auto-expand filtered groups when the hits are this few or fewer (AP-BRW).
 const AUTO_EXPAND: usize = 2000;
@@ -66,6 +67,8 @@ pub enum Grouping {
 
 pub struct Explorer {
     document: Option<Entity<Document>>,
+    /// The View options that shape the rows (issue #1), from ui.json.
+    pub(crate) view: rows::View,
     pub input: Entity<TextInput>,
     chips: QueryChips,
     rows: Vec<Row>,
@@ -97,6 +100,11 @@ pub struct Explorer {
     options: RefCell<Option<Rc<filters::Options>>>,
     /// The popover's "Find a type or GDT" box.
     find: Entity<TextInput>,
+    /// The pinned search fields' Property row (issue #1): key, comparison, value; Enter in either adds the chip.
+    pub(crate) prop_key: Entity<TextInput>,
+    pub(crate) prop_value: Entity<TextInput>,
+    pub(crate) prop_op: &'static str,
+    _prop_events: Vec<Subscription>,
     /// The search box's suggestions (suggest.rs): which is highlighted, whether Esc closed them.
     suggest: suggest::Pick,
     /// The search box has the keyboard, which is when it suggests.
@@ -142,6 +150,18 @@ impl Explorer {
             }
         });
         let find = cx.new(|cx| text_input("Find a type or GDT", window, cx));
+        let prop_key = cx.new(|cx| text_input("Any property", window, cx));
+        let prop_value = cx.new(|cx| text_input("value", window, cx));
+        let prop_events = [&prop_key, &prop_value]
+            .into_iter()
+            .map(|field| {
+                cx.subscribe_in(field, window, |this: &mut Explorer, _, event: &TextInputEvent, window, cx| {
+                    if matches!(event, TextInputEvent::PressEnter { .. }) {
+                        this.commit_prop_fields(window, cx);
+                    }
+                })
+            })
+            .collect();
         let find_events = cx.subscribe(&find, |_: &mut Self, _, event: &TextInputEvent, cx| {
             if matches!(event, TextInputEvent::Change) {
                 cx.notify();
@@ -167,6 +187,7 @@ impl Explorer {
             anchor: None,
             selected_group: None,
             grouping: Grouping::Gdt,
+            view: rows::View::default(),
             count_line: SharedString::default(),
             note: SharedString::default(),
             facet: None,
@@ -175,6 +196,10 @@ impl Explorer {
             existing: Existing::default(),
             options: RefCell::new(None),
             find,
+            prop_key,
+            prop_value,
+            prop_op: "=",
+            _prop_events: prop_events,
             suggest: Default::default(),
             search_focused: false,
             active: Rc::new(Cell::new(None)),
@@ -280,7 +305,7 @@ impl Explorer {
         self.refresh_existing(cx);
         self.open_active(cx);
         let doc = document.read(cx);
-        let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND };
+        let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
         rows::splice_gdts(&mut self.rows, &tree, &mut self.auto, &gdts);
         let total = doc.store.records().count();
         self.count_line = format!("{} assets", query::group_thousands(total)).into();
@@ -330,6 +355,28 @@ impl Explorer {
     }
 
     /// Group by GDT file (Alt+1) or by type (Alt+2).
+    /// Enter in the pinned Property fields: their `prop:` chip joins the query, and the fields clear (issue #1).
+    pub(crate) fn commit_prop_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (key, value) = (self.prop_key.read(cx).value().to_string(), self.prop_value.read(cx).value().to_string());
+        let Some(raw) = search_menu::prop_chip(&key, self.prop_op, &value) else { return };
+        self.prop_key.update(cx, |i, cx| i.set_value("", window, cx));
+        self.prop_value.update(cx, |i, cx| i.set_value("", window, cx));
+        if !self.has_chip(&raw) {
+            self.toggle_filter(&raw, cx);
+        }
+    }
+
+    /// The View options changed (issue #1): the rows are built again in the new order and shape.
+    pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
+        if self.view != view {
+            self.view = view;
+            self.reapply(cx);
+        } else {
+            // Marks and density are read as the rows draw.
+            cx.notify();
+        }
+    }
+
     pub fn set_grouping(&mut self, grouping: Grouping, cx: &mut Context<Self>) {
         if self.grouping != grouping {
             self.grouping = grouping;
@@ -673,7 +720,7 @@ impl Explorer {
             self.facet = None;
             self.facets.clear();
             self.count_line = format!("{} assets", query::group_thousands(total)).into();
-            let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND };
+            let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
             self.rows = rows::build(&tree, &mut self.auto);
         } else if !query::first_name_word(&tokens).is_empty() {
             let stock_query = self.stock.query_for(&tokens, cx);
@@ -688,7 +735,7 @@ impl Explorer {
             self.count_line =
                 format!("{} of {} assets", query::group_thousands(hits.len()), query::group_thousands(total)).into();
             listed = hits.len();
-            let tree = Tree { doc, hits: Some(&hits), grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND };
+            let tree = Tree { doc, hits: Some(&hits), grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
             self.rows = rows::build(&tree, &mut self.auto);
         }
         self.empty = self.empty_text(listed, !tokens.is_empty(), total);
@@ -943,6 +990,11 @@ impl Explorer {
         let copy_name =
             if one { Command::CopyName.info().name.to_owned() } else { format!("Copy {} names", ids.len()) };
         menu.push(self.act_item(copy_name, Command::CopyName, &ids, None));
+        // Where the file is, as APE offers it (issue #1).
+        let saved = ids.iter().any(|&i| store.gdt(store.record(i).gdt()).path().is_some());
+        let unsaved = (!saved).then_some("Its GDT isn't saved yet");
+        menu.push(self.act_item(Command::CopyGdtPath.info().name, Command::CopyGdtPath, &ids, None).disabled(unsaved));
+        menu.push(self.act_item(Command::ShowInFileExplorer.info().name, Command::ShowInFileExplorer, &ids, None).disabled(unsaved));
         menu.push(MenuEntry::Separator);
         menu.push(self.act_item(Command::CutAssets.info().name, Command::CutAssets, &ids, None));
         menu.push(self.act_item(Command::CopyAssets.info().name, Command::CopyAssets, &ids, None));
@@ -973,6 +1025,19 @@ impl Explorer {
             }
             menu.push(self.act_item(Command::Delete.info().name, Command::Delete, &ids, None));
         }
+        // Revert and reset (issue #1): what changed this session, a derived asset's own values, the deffile defaults.
+        menu.push(MenuEntry::Separator);
+        let changed = ids.iter().any(|&i| store.record(i).has_session_edits());
+        menu.push(
+            self.act_item(Command::RevertToSaved.info().name, Command::RevertToSaved, &ids, None)
+                .disabled((!changed).then_some("Nothing changed this session")),
+        );
+        let derived = ids.iter().any(|&i| store.record(i).parent().is_some());
+        menu.push(
+            self.act_item(Command::RemoveOverrides.info().name, Command::RemoveOverrides, &ids, None)
+                .disabled((!derived).then_some("Only a derived asset has overrides")),
+        );
+        menu.push(self.act_item(Command::ResetToDefaults.info().name, Command::ResetToDefaults, &ids, None));
         if ids.len() >= 2 {
             menu.push(MenuEntry::Separator);
             let same_type = ids.iter().all(|&i| store.record(i).type_name().eq_ignore_ascii_case(rec.type_name()));
@@ -1022,6 +1087,21 @@ impl Explorer {
         if let Some(g) = gdt_row {
             let name = doc.store.gdt(g).name();
             menu.push(self.act_item("Pin this GDT", Command::Pin, &[], Some(g)).checked(doc.nav.is_gdt_pinned(name)));
+            // Where the file is, and its changes (issue #1).
+            let unsaved = doc.store.gdt(g).path().is_none().then_some("This GDT isn't saved yet");
+            menu.push(MenuEntry::Separator);
+            menu.push(self.act_item(Command::ShowInFileExplorer.info().name, Command::ShowInFileExplorer, &[], Some(g)).disabled(unsaved));
+            menu.push(self.act_item(Command::CopyGdtPath.info().name, Command::CopyGdtPath, &[], Some(g)).disabled(unsaved));
+            let changed: Vec<RecordId> =
+                doc.store.gdt(g).assets().iter().copied().filter(|&i| doc.store.record(i).has_session_edits()).collect();
+            let label = match changed.len() {
+                0 => Command::RevertToSaved.info().name.to_owned(),
+                n => format!("{} ({})", Command::RevertToSaved.info().name, crate::workbench::plural(n, "asset")),
+            };
+            menu.push(
+                self.act_item(label, Command::RevertToSaved, &changed, Some(g))
+                    .disabled(changed.is_empty().then_some("Nothing changed this session")),
+            );
         }
         if let Some(g) = gdt
             && doc.nav.clip.as_ref().is_some_and(|c| c.ids.iter().any(|&i| doc.store.record(i).is_live()))
@@ -1103,13 +1183,8 @@ impl TreeSource for Explorer {
             Row::Heading(label) => Some(TreeRow::Group(TreeGroup::heading(label.clone()))),
             Row::Group { label, depth, count, tip, suffix, pinned, open, members, .. } => {
                 let doc = self.document.as_ref()?.read(cx);
-                let (changed, problem) = group_marks(doc, members);
-                let mut group = TreeGroup::new(label.clone(), !*open)
-                    .depth(*depth)
-                    .count(*count)
-                    .pinned(*pinned)
-                    .changed(changed)
-                    .problem(problem);
+                let (changed, problems) = group_counts(doc, members);
+                let mut group = TreeGroup::new(label.clone(), !*open).depth(*depth).count(*count).pinned(*pinned).counts(changed, problems);
                 if let Some(tip) = tip {
                     group = group.tooltip(tip.clone());
                 }
@@ -1129,12 +1204,15 @@ impl TreeSource for Explorer {
                     .favourite(doc.nav.is_pinned(rec.name()))
                     .changed(rec.has_session_edits())
                     .problem(doc.problems.contains(id))
-                    .chevron_gap(*slot);
+                    .chevron_gap(*slot)
+                    // The type's glyph, in its family's colour: a shape as well as a hue (issue #1).
+                    .glyph(glyph_of(rec.type_name()))
+                    .derived(rec.parent().is_some());
                 if let Some(folded) = kids {
                     node = node.chevron(*folded);
                 }
-                if self.stock.local_overrides_stock(rec.type_name(), rec.name()) {
-                    node = node.tag("overrides stock");
+                if crate::persist::settings::snapshot(cx).explorer_stock_marks && self.stock.local_overrides_stock(rec.type_name(), rec.name()) {
+                    node = node.tag("stock");
                 }
                 if let Some(kind) = kind_of(rec.type_name()) {
                     node = node.kind(kind);
@@ -1157,7 +1235,9 @@ impl TreeSource for Explorer {
                     .selected(selected)
                     .italic(true)
                     .suffix(crate::stock::search::source_line(hit));
-                if let Some(kind) = kind_of(&ap_stock::types::display_type(&hit.engine_type)) {
+                let shown_type = ap_stock::types::display_type(&hit.engine_type);
+                node = node.glyph(glyph_of(&shown_type));
+                if let Some(kind) = kind_of(&shown_type) {
                     node = node.kind(kind);
                 }
                 if let Some(m) = matched {
@@ -1166,6 +1246,35 @@ impl TreeSource for Explorer {
                 Some(TreeRow::Node(node))
             }
         }
+    }
+
+    /// Ticks on the scrollbar where a row is changed or has problems (a folded group counts for what is under it), so
+    /// they can be found without scrolling (issue #1). At most one of each per row.
+    fn scroll_marks(&self, cx: &App) -> Vec<titanium::list::ScrollMark> {
+        let Some(doc) = self.document.as_ref().map(|d| d.read(cx)) else { return Vec::new() };
+        if !crate::persist::settings::snapshot(cx).explorer_scroll_marks {
+            return Vec::new();
+        }
+        #[allow(clippy::cast_precision_loss, reason = "a position on a scrollbar")]
+        let at = |i: usize| i as f32 / self.rows.len().max(1) as f32;
+        let mut marks = Vec::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            let (changed, problem) = match row {
+                Row::Asset { id, .. } => (doc.store.record(*id).has_session_edits(), doc.problems.contains(id)),
+                Row::Group { open: false, members, .. } => {
+                    let (c, p) = group_counts(doc, members);
+                    (c > 0, p > 0)
+                }
+                _ => continue,
+            };
+            if changed {
+                marks.push(titanium::list::ScrollMark { at: at(i), intent: Intent::Caution });
+            }
+            if problem {
+                marks.push(titanium::list::ScrollMark { at: at(i), intent: Intent::Danger });
+            }
+        }
+        marks
     }
 
     fn context_menu(&self, index: usize, cx: &App) -> Vec<MenuEntry> {

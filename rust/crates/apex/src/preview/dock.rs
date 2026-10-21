@@ -49,7 +49,17 @@ impl DockView {
             (None, None) if has_install => text::LABEL_NOTHING.into(),
             (None, None) => text::LABEL_NO_INSTALL.into(),
         };
-        let mut row = hstack().pad_x(Space::S3).pad_y(Space::S1).gap(Space::S1).align(Align::Center).child(text(Text::Body, "Preview").fg(Fg::Subtle));
+        let mut row = hstack().pad_x(Space::S3).pad_y(Space::S1).gap(Space::S1).align(Align::Center).child(text(Text::Body, "Preview").fg(Fg::Default));
+        // Off (issue #1): the header says so and offers the way back; nothing else applies.
+        if h.off {
+            let hub_on = self.hub.clone();
+            let tip = text::tip(Command::ShowPreview);
+            return row.child(text(Text::Body, text::OFF_LABEL).fg(Fg::Muted)).child(spacer()).child(
+                Button::new("preview-on", text::TURN_ON).size(ControlSize::Compact).tooltip(tip).on_click(move |_, window, cx| {
+                    hub_on.update(cx, |h, cx| h.set_off(false, window, cx)).ok();
+                }),
+            );
+        }
         if has_tab {
             if h.subjects.len() > 1 && h.locked_name().is_none() {
                 let entries = h
@@ -89,6 +99,10 @@ impl DockView {
             }
             row = row.child(lock);
         }
+        let hub_off = self.hub.clone();
+        row = row.child(IconButton::new("preview-off", Icon::EyeOff, text::tip_off()).on_click(move |_, window, cx| {
+            hub_off.update(cx, |h, cx| h.set_off(true, window, cx)).ok();
+        }));
         if !h.floating {
             let hub_m = self.hub.clone();
             row = row.child(
@@ -113,7 +127,9 @@ impl Render for DockView {
         let body = match &h.current {
             Some(pane) => vstack().grow().pad(Space::S2).child(pane.clone()).into_any_element(),
             None => {
-                let empty: SharedString = if h.active.is_none() {
+                let empty: SharedString = if h.off {
+                    text::EMPTY_OFF.into()
+                } else if h.active.is_none() {
                     text::EMPTY_NO_TAB.into()
                 } else if let Some(origin) = h.active_stock(cx) {
                     text::stock_empty(origin.loading, !origin.problem.is_empty(), &origin.kind()).into()
@@ -131,7 +147,8 @@ impl Render for DockView {
         let fill = h.floating || h.maximized || recoil || alone;
         // A pane of the card around the right column; in its own window it is the card.
         let card = if h.floating { Card::new().holed() } else { Card::new().flat().holed() };
-        let mut card = card.child(header).child(body);
+        // The header is a raised strip named "Preview", so the pane reads as its own place at a glance (issue #1).
+        let mut card = card.child(panel(Surface::Raised).child(header)).child(divider()).child(body);
         if fill {
             return card.grow().into_any_element();
         }

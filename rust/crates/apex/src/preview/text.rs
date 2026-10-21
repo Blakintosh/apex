@@ -28,6 +28,17 @@ pub const EMPTY_NOTHING: &str = "Nothing to preview: this asset doesn't referenc
 pub const EMPTY_NO_INSTALL: &str = "Model and anim previews need the BO3 install.";
 pub const LABEL_NOTHING: &str = "Nothing to preview";
 
+// Turned off (issue #1).
+pub const OFF_LABEL: &str = "Off";
+pub const TURN_ON: &str = "Turn on";
+pub const EMPTY_OFF: &str = "The preview is off, so nothing loads while you browse. Turn it on here or with Ctrl+Alt+P.";
+
+/// The header's eye button: "Turn the preview off (Ctrl+Alt+P)".
+pub fn tip_off() -> String {
+    let keys: Vec<String> = crate::commands::Command::ShowPreview.info().keys.iter().map(|k| crate::commands::key_text(k)).collect();
+    format!("Turn the preview off ({})", keys.join(" or "))
+}
+
 /// A stock tab's header label: "Reading…" while its fields are read, else "No preview" (AP-PREV-53).
 pub fn stock_label(loading: bool) -> &'static str {
     if loading { "Reading…" } else { "No preview" }

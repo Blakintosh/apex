@@ -46,6 +46,12 @@ impl GdtIndex {
         GdtIndex::new(vec![root.join("texture_assets"), root.join("art_assets"), root.join("xanim_export")])
     }
 
+    /// Reads and indexes the GDTs now (they are otherwise read at the first lookup): a background task warms the
+    /// index so the first preview doesn't wait for it.
+    pub fn warm(&self) {
+        self.index();
+    }
+
     fn index(&self) -> &Index {
         self.entries.get_or_init(|| {
             let mut files: Vec<PathBuf> = Vec::new();

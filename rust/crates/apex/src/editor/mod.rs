@@ -516,6 +516,13 @@ impl AssetEditor {
         extensions::decorate(lines, &self.ext_decor, self.view)
     }
 
+    /// The store changed under this asset from outside the editor (the Explorer's Revert to saved, Remove all
+    /// overrides, Reset to defaults): the form follows.
+    pub(crate) fn store_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh(window, cx);
+        cx.emit(EditorEvent::Edited);
+    }
+
     /// The store changed (an edit here or elsewhere, undo): re-run the deffile if the asset's values moved what it
     /// reads, recompute states, splice the lines that changed and bring the editors up to date.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {

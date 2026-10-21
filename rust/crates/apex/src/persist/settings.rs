@@ -130,6 +130,19 @@ pub fn keep_grouping(grouping: Grouping, cx: &mut App) {
     }
 }
 
+/// The Explorer's View options as saved (issue #1).
+pub fn saved_view(cx: &App) -> crate::explorer::View {
+    let s = snapshot(cx);
+    crate::explorer::View { by_name: s.explorer_sort != "File", type_folders: s.explorer_type_folders, gdt_names: s.explorer_gdt_names }
+}
+
+/// Changes and saves one of the Explorer's View options; the Explorer follows.
+pub fn set_explorer_option(change: impl FnOnce(&mut UiSettings), cx: &mut App) {
+    if let Some(s) = get(cx) {
+        s.update(cx, |s, _| s.update(change));
+    }
+}
+
 /// Where the main window reopens (AP-WIN-12), as Titanium restores it.
 pub fn placement(s: &UiSettings) -> Option<WindowPlacement> {
     s.main_window.as_ref().map(|p| WindowPlacement {

@@ -32,6 +32,8 @@ mod workbench;
 use titanium::prelude::*;
 
 fn main() {
+    // The app's clock starts here, so "Loaded … in X s" times launch to openable (issue #1: cold start against APE).
+    clock::now();
     // ── Chrome (chrome/): first thing, before any other thread exists. `--mock` counts as APEX_FORCE_MOCK=1 for
     // everything that reads the environment (AP-BOOT-07); every panic from here on is written to a crash log
     // (AP-BOOT-08), so that comes before anything that can fail; then the update that started this one is finished
@@ -55,6 +57,7 @@ fn main() {
         let saved = persist::settings::snapshot(cx);
         let theme = chrome::theme::choose(&saved.theme, titanium::theme::system_is_dark(cx), chrome::theme::high_contrast());
         titanium::init(theme, cx);
+        chrome::theme::sync_contrast(cx);
         commands::bind(cx);
         // Dialogs are 430 wide and a confirm opens with Cancel focused, as 0.4.4's cards do (AP-SHELL-33).
         dialogs::apply_dialog_defaults();

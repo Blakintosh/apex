@@ -97,6 +97,11 @@ impl OverlayLookup {
         overlay.entries = next;
     }
 
+    /// Reads the install's GDTs now, on the calling thread (see [`GdtIndex::warm`]).
+    pub fn warm(&self) {
+        self.inner.disk.warm();
+    }
+
     /// The version a name has now (0: not in the overlay).
     pub fn version_of(&self, name: &str) -> u64 {
         let overlay = self.inner.overlay.read().unwrap_or_else(PoisonError::into_inner);

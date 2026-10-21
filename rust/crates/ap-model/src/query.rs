@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use ap_gdf::AssetSchema;
-use ap_gdf::ci::{cmp_ignore_case, eq_ignore_case, fold, lower_char};
+use ap_gdf::ci::{cmp_natural_ignore_case, eq_ignore_case, fold, lower_char};
 
 use crate::validate::parse_number;
 
@@ -738,7 +738,7 @@ impl<'a, A: AssetView> TopAssets<'a, A> {
 }
 
 fn compare<A: AssetView>(x: &(u8, usize, &A), y: &(u8, usize, &A)) -> std::cmp::Ordering {
-    x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then_with(|| cmp_ignore_case(x.2.name(), y.2.name()))
+    x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then_with(|| cmp_natural_ignore_case(x.2.name(), y.2.name()))
 }
 
 /// The search menu's rows: the best [`SEARCH_MENU_LIMIT`] of `hits` by rank against `query` (the first name word),
@@ -831,7 +831,7 @@ pub fn top_ranked<'a, A: AssetView>(
             picked.push((*a, b, order));
         }
     }
-    picked.sort_by(|x, y| x.1.cmp(&y.1).then_with(|| cmp_ignore_case(x.0.name(), y.0.name())).then(x.2.cmp(&y.2)));
+    picked.sort_by(|x, y| x.1.cmp(&y.1).then_with(|| cmp_natural_ignore_case(x.0.name(), y.0.name())).then(x.2.cmp(&y.2)));
     picked.into_iter().take(limit).map(|p| p.0).collect()
 }
 

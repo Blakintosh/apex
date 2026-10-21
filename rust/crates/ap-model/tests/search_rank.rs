@@ -26,8 +26,9 @@ fn ap_brw_23_prefix_first_then_shorter_then_name_then_hit_order() {
     ]);
     let groups = vec![refs(&list)];
     let got = names(&top_ranked(&groups, None, "mg4", 100));
-    // starts with mg4: lengths 4 (MG41, mg4b, mg42, Mg42 by name then order), then 14; contains: a_mg4 (5).
-    assert_eq!(got, ["MG41", "mg42", "Mg42", "mg4b", "mg42_long_name", "a_mg4"]);
+    // starts with mg4: lengths 4 (mg4b, MG41, mg42, Mg42 by name in natural order, numbers by value (issue #1), then
+    // hit order), then 14; contains: a_mg4 (5).
+    assert_eq!(got, ["mg4b", "MG41", "mg42", "Mg42", "mg42_long_name", "a_mg4"]);
 }
 
 #[test]

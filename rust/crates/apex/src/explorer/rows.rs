@@ -68,11 +68,45 @@ pub(super) struct Tree<'a> {
     pub folded: &'a HashSet<RecordId>,
     /// A filtered result of at most this many assets opens its groups.
     pub auto_limit: usize,
+    pub view: View,
+}
+
+/// The Explorer's View options that shape the rows (issue #1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct View {
+    /// Assets and GDTs A→Z with numbers in order; off, in the order of the files.
+    pub by_name: bool,
+    /// A folder per type inside each GDT; off, the assets sit straight under it.
+    pub type_folders: bool,
+    /// A GDT's name beside each asset where the tree doesn't show it (by type, Pinned).
+    pub gdt_names: bool,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View { by_name: true, type_folders: true, gdt_names: true }
+    }
+}
+
+impl View {
+    /// 0.4.4's rows: file order, type folders, GDT names.
+    #[cfg(test)]
+    pub const AS_0_4_4: View = View { by_name: false, type_folders: true, gdt_names: true };
+}
+
+/// `a` before `b` as the View sorts names: naturally ignoring case, or not at all (`Equal` keeps the given order).
+fn by_name(view: View, a: &str, b: &str) -> std::cmp::Ordering {
+    if view.by_name { ap_gdf::ci::cmp_natural_ignore_case(a, b) } else { std::cmp::Ordering::Equal }
 }
 
 impl Tree<'_> {
     fn auto_on(&self) -> bool {
         self.hits.is_some_and(|h| h.len() <= self.auto_limit)
+    }
+
+    /// The GDT's short name as an asset's suffix, unless the View hides them.
+    fn gdt_suffix(&self, id: RecordId) -> Option<SharedString> {
+        self.view.gdt_names.then(|| self.short_gdt(id))
     }
 
     fn short_gdt(&self, id: RecordId) -> SharedString {
@@ -100,7 +134,7 @@ pub(super) fn build(t: &Tree<'_>, auto: &mut HashSet<String>) -> Vec<Row> {
                 rows.push(Row::Asset {
                     id,
                     depth: 0,
-                    suffix: Some(t.short_gdt(id)),
+                    suffix: t.gdt_suffix(id),
                     matched: None,
                     kids: None,
                     pinned_entry: true,
@@ -127,6 +161,10 @@ fn build_by_type(t: &Tree<'_>, auto: &mut HashSet<String>, rows: &mut Vec<Row>) 
             by_type.entry(rec.type_name()).or_default().push(id);
         }
     }
+    let mut by_type: Vec<(&str, Vec<RecordId>)> = by_type.into_iter().collect();
+    if t.view.by_name {
+        by_type.sort_by(|a, b| ap_gdf::ci::cmp_natural_ignore_case(a.0, b.0));
+    }
     for (kind, mut ids) in by_type {
         let key = format!("T:{kind}");
         if auto_on {
@@ -146,10 +184,13 @@ fn build_by_type(t: &Tree<'_>, auto: &mut HashSet<String>, rows: &mut Vec<Row>) 
             members: Members::Ids(Rc::new(ids.clone())),
         });
         if open {
+            // By type, names always sort (0.4.4 sorted them ignoring case); the View adds numbers in order.
+            let store = &t.doc.store;
             ids.sort_by(|a, b| {
-                ap_gdf::ci::cmp_ignore_case(t.doc.store.record(*a).name(), t.doc.store.record(*b).name())
+                let (x, y) = (store.record(*a).name(), store.record(*b).name());
+                if t.view.by_name { ap_gdf::ci::cmp_natural_ignore_case(x, y) } else { ap_gdf::ci::cmp_ignore_case(x, y) }
             });
-            nest(t, &ids, 1, &|id| Some(t.short_gdt(id)), rows);
+            nest(t, &ids, 1, &|id| t.gdt_suffix(id), rows);
         }
     }
 }
@@ -158,7 +199,12 @@ fn build_by_type(t: &Tree<'_>, auto: &mut HashSet<String>, rows: &mut Vec<Row>) 
 /// GDTs lead (AP-BRW-13).
 fn build_by_gdt(t: &Tree<'_>, auto: &mut HashSet<String>, rows: &mut Vec<Row>) {
     let mut gdts: Vec<_> = t.doc.store.gdts().filter(|(_, g)| g.is_live()).collect();
-    gdts.sort_by_key(|(_, g)| !t.doc.nav.is_gdt_pinned(g.name()));
+    // Pinned GDTs first; then A→Z by the name the row shows (issue #1: the folder order put t7_skybox after zm_…).
+    gdts.sort_by(|(_, a), (_, b)| {
+        (!t.doc.nav.is_gdt_pinned(a.name()))
+            .cmp(&!t.doc.nav.is_gdt_pinned(b.name()))
+            .then_with(|| by_name(t.view, query::short_gdt(a.name()), query::short_gdt(b.name())))
+    });
     for (gid, _) in gdts {
         gdt_block(t, auto, gid, rows);
     }
@@ -168,8 +214,11 @@ fn build_by_gdt(t: &Tree<'_>, auto: &mut HashSet<String>, rows: &mut Vec<Row>) {
 pub(super) fn gdt_block(t: &Tree<'_>, auto: &mut HashSet<String>, gid: GdtId, rows: &mut Vec<Row>) {
     let store = &t.doc.store;
     let gdt = store.gdt(gid);
-    let assets: Vec<RecordId> =
+    let mut assets: Vec<RecordId> =
         gdt.assets().iter().copied().filter(|id| t.hits.is_none_or(|h| h.contains(id))).collect();
+    if t.view.by_name {
+        assets.sort_by(|a, b| ap_gdf::ci::cmp_natural_ignore_case(store.record(*a).name(), store.record(*b).name()));
+    }
     if t.hits.is_some() && assets.is_empty() {
         return;
     }
@@ -182,6 +231,9 @@ pub(super) fn gdt_block(t: &Tree<'_>, auto: &mut HashSet<String>, gid: GdtId, ro
     let mut types: Vec<&str> = assets.iter().map(|&id| store.record(id).type_name()).collect();
     types.sort_unstable();
     types.dedup();
+    if t.view.by_name {
+        types.sort_by(|a, b| ap_gdf::ci::cmp_natural_ignore_case(a, b));
+    }
     rows.push(Row::Group {
         key,
         label: query::short_gdt(gdt.name()).to_string().into(),
@@ -197,7 +249,8 @@ pub(super) fn gdt_block(t: &Tree<'_>, auto: &mut HashSet<String>, gid: GdtId, ro
     if !open {
         return;
     }
-    if types.len() <= 1 {
+    // One type, or type folders turned off: the assets sit straight under the GDT, each with its type's glyph.
+    if types.len() <= 1 || !t.view.type_folders {
         nest(t, &assets, 1, &|_| None, rows);
         return;
     }
@@ -322,35 +375,29 @@ pub(super) fn splice_gdts(rows: &mut Vec<Row>, t: &Tree<'_>, auto: &mut HashSet<
     }
 }
 
-/// The marks of a group row: ● something under it changed this session, ⚠ something under it has problems (AP-BRW-26,
+/// The marks of a group row: ✎ something under it changed this session, ⚠ something under it has problems (AP-BRW-26,
 /// AP-BRW-27). Worked out each time the row is drawn, so a folded group is never out of date.
+#[cfg(test)]
 pub(super) fn group_marks(doc: &Document, members: &Members) -> (bool, bool) {
+    let (changed, problems) = group_counts(doc, members);
+    (changed > 0, problems > 0)
+}
+
+/// How many assets under a group changed this session and how many have problems: the numbers its marks say
+/// ("✎ 2", "⚠ 56", issue #1).
+pub(super) fn group_counts(doc: &Document, members: &Members) -> (usize, usize) {
     let store = &doc.store;
     let any_problem = !doc.problems.is_empty();
-    let mut changed = false;
-    let mut problem = false;
+    let (mut changed, mut problems) = (0, 0);
     let mut visit = |id: RecordId| {
-        changed = changed || store.record(id).has_session_edits();
-        problem = problem || (any_problem && doc.problems.contains(&id));
-        changed && (problem || !any_problem)
+        changed += usize::from(store.record(id).has_session_edits());
+        problems += usize::from(any_problem && doc.problems.contains(&id));
     };
     match members {
-        Members::Gdt(g) => {
-            for &id in store.gdt(*g).assets() {
-                if visit(id) {
-                    break;
-                }
-            }
-        }
-        Members::Ids(ids) => {
-            for &id in ids.iter() {
-                if visit(id) {
-                    break;
-                }
-            }
-        }
+        Members::Gdt(g) => store.gdt(*g).assets().iter().for_each(|&id| visit(id)),
+        Members::Ids(ids) => ids.iter().for_each(|&id| visit(id)),
     }
-    (changed, problem)
+    (changed, problems)
 }
 
 #[cfg(test)]

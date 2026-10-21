@@ -67,6 +67,7 @@ impl Setup {
             expanded: &self.expanded,
             folded: &self.folded,
             auto_limit: 2000,
+            view: View::AS_0_4_4,
         };
         build(&tree, &mut HashSet::new())
     }
@@ -282,7 +283,7 @@ fn ap_brw_15_a_gdt_created_for_the_asset_comes_last() {
 fn ap_brw_14_a_filtered_result_of_few_assets_opens_its_groups_and_many_do_not() {
     let s = Setup::new(&[("source_data/w.gdt", weapons())]);
     let few: HashSet<RecordId> = [id(&s.doc.store, "gun"), id(&s.doc.store, "other")].into_iter().collect();
-    let tree = Tree { doc: &s.doc, hits: Some(&few), grouping: Grouping::Gdt, expanded: &s.expanded, folded: &s.folded, auto_limit: 2000 };
+    let tree = Tree { doc: &s.doc, hits: Some(&few), grouping: Grouping::Gdt, expanded: &s.expanded, folded: &s.folded, auto_limit: 2000, view: View::AS_0_4_4 };
     let mut auto = HashSet::new();
     let rows = build(&tree, &mut auto);
     assert!(s.shape(&rows)[0].starts_with("v w (2)"), "few hits open the GDT");
@@ -375,7 +376,7 @@ fn ap_brw_25_a_short_name_two_gdts_share_is_told_apart_by_its_path() {
 }
 
 fn tree_of(s: &Setup) -> Tree<'_> {
-    Tree { doc: &s.doc, hits: None, grouping: Grouping::Gdt, expanded: &s.expanded, folded: &s.folded, auto_limit: 2000 }
+    Tree { doc: &s.doc, hits: None, grouping: Grouping::Gdt, expanded: &s.expanded, folded: &s.folded, auto_limit: 2000, view: View::AS_0_4_4 }
 }
 
 #[test]

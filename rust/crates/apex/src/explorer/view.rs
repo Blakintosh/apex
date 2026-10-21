@@ -86,11 +86,12 @@ impl Workbench {
                 first: if grouped_by_type { "Types" } else { "GDT files" }.into(),
                 rest: vec![],
             })
+            .row_height(if crate::persist::settings::snapshot(cx).explorer_compact { 24.0 } else { 30.0 })
             // Ctrl+C, X, V, Delete and Ctrl+← are bound in this context (AP-BRW-32).
             .key_context("Explorer")
             .on_event(move |event, window, cx| {
                 if let Some(open) = explorer.update(cx, |e, cx| e.handle(event, cx)) {
-                    bench.update(cx, |b, cx| b.open_asset(open.0, open.1, window, cx));
+                    bench.update(cx, |b, cx| b.open_from_explorer(open.0, open.1, window, cx));
                 }
             })
             .into_any_element(),
@@ -98,6 +99,7 @@ impl Workbench {
         Card::new()
             .grow()
             .child(vstack().pad(Space::S2).child(self.suggesting(search, suggestions, cx)))
+            .children(crate::persist::settings::snapshot(cx).explorer_search_fields.then(|| search_fields(&self.explorer, cx)))
             .child(self.section_line(cx))
             .child(vstack().pad_x(Space::S3).children((!note.is_empty()).then(|| text(Text::Caption, note).fg(Fg::Subtle))).children(stock_extras))
             .children(facets)
@@ -134,14 +136,15 @@ impl Workbench {
             run(Command::GroupByGdt).radio(e.grouping() == Grouping::Gdt),
             run(Command::GroupByType).radio(e.grouping() == Grouping::Type),
         ];
-        let options = vec![
+        let mut options = vec![
             run(Command::OpenAsTable),
             run(Command::Reveal),
             run(Command::SearchAssets),
             run(Command::CollapseAll),
             MenuEntry::Separator,
-            run(Command::ToggleExplorer),
         ];
+        options.extend(view_options(cx));
+        options.extend([MenuEntry::Separator, run(Command::ToggleExplorer)]);
         let target = self.explorer.clone();
         let flyout = FlyoutButton::new("explorer-filters", "Filters")
             .icon(Icon::Filter)
@@ -155,6 +158,16 @@ impl Workbench {
             .align(Align::Center)
             .child(div_grow(text(Text::Caption, caption).fg(Fg::Subtle).truncate()))
             .child(flyout)
+            .child({
+                // The search fields APE users expect, pinned under the box (issue #1); the setting remembers it.
+                let on = crate::persist::settings::snapshot(cx).explorer_search_fields;
+                IconButton::new("explorer-fields", Icon::PanelOpen, if on { "Hide the search fields" } else { "Show the search fields: Type, GDT, Property, Only" })
+                    .size(ControlSize::Compact)
+                    .kind(if on { ButtonKind::Secondary } else { ButtonKind::Ghost })
+                    .on_click(move |_, _, cx| {
+                        crate::persist::settings::set_explorer_option(|u| u.explorer_search_fields = !on, cx);
+                    })
+            })
             .child(MenuButton::new("explorer-group", "Group", group).size(ControlSize::Compact).accessible_name("Group by"))
             .child(MenuButton::new("explorer-options", "Explorer options", options).icon(Icon::More).size(ControlSize::Compact))
     }
@@ -319,4 +332,101 @@ fn filter_line(index: usize, line: &Line, explorer: &Entity<Explorer>) -> AnyEle
                 .into_any_element()
         }
     }
+}
+
+/// The ⋯ menu's View options (issue #1): sort, type folders, what rows show, and density. Each is saved in ui.json and
+/// the Explorer follows at once.
+fn view_options(cx: &App) -> Vec<MenuEntry> {
+    use crate::persist::settings::set_explorer_option;
+    let s = crate::persist::settings::snapshot(cx);
+    let by_name = s.explorer_sort != "File";
+    let sort = vec![
+        MenuEntry::item("Name, A→Z", |_, cx| set_explorer_option(|u| u.explorer_sort = "Name".to_owned(), cx)).radio(by_name),
+        MenuEntry::item("Order in the GDT file", |_, cx| set_explorer_option(|u| u.explorer_sort = "File".to_owned(), cx)).radio(!by_name),
+    ];
+    let (names, stock, marks) = (s.explorer_gdt_names, s.explorer_stock_marks, s.explorer_scroll_marks);
+    let show = vec![
+        MenuEntry::item("GDT name beside results", move |_, cx| set_explorer_option(|u| u.explorer_gdt_names = !names, cx)).checked(names),
+        MenuEntry::item("\"stock\" on assets that override stock", move |_, cx| set_explorer_option(|u| u.explorer_stock_marks = !stock, cx))
+            .checked(stock),
+        MenuEntry::item("Marks on the scrollbar", move |_, cx| set_explorer_option(|u| u.explorer_scroll_marks = !marks, cx)).checked(marks),
+    ];
+    let (folders, compact) = (s.explorer_type_folders, s.explorer_compact);
+    vec![
+        MenuEntry::submenu("Sort", sort),
+        MenuEntry::item("Type folders inside GDTs", move |_, cx| set_explorer_option(|u| u.explorer_type_folders = !folders, cx)).checked(folders),
+        MenuEntry::submenu("Show on rows", show),
+        MenuEntry::item("Compact rows", move |_, cx| set_explorer_option(|u| u.explorer_compact = !compact, cx)).checked(compact),
+    ]
+}
+
+/// The search fields pinned under the search box (issue #1), the four APE users know: Name is the box itself, then
+/// Type and GDT (each opens the Filters list of every type and GDT, with its find box), Property (key, comparison,
+/// value; Enter adds it) and Only. They write the same query as the box, so the two always agree.
+fn search_fields(explorer: &Entity<Explorer>, cx: &mut App) -> AnyElement {
+    let e = explorer.read(cx);
+    let chosen = |kind: query::TokenKind| -> Vec<String> {
+        e.chips.chips().iter().filter(|c| c.kind() == kind).map(|c| c.token.value.clone()).collect()
+    };
+    let summary = |picked: Vec<String>, none: &str| -> SharedString {
+        match picked.as_slice() {
+            [] => none.to_owned().into(),
+            [one] => one.clone().into(),
+            [one, rest @ ..] => format!("{one} +{}", rest.len()).into(),
+        }
+    };
+    let list = |id: &'static str, label: SharedString, active: bool| {
+        let target = explorer.clone();
+        FlyoutButton::new(id, label)
+            .active(active)
+            .width(FILTERS_WIDTH)
+            .content(move |_, cx| filters_panel(&target, cx))
+    };
+    let (types, gdts) = (chosen(query::TokenKind::Type), chosen(query::TokenKind::Gdt));
+    let type_button = list("explorer-field-type", summary(types.clone(), "Any type"), !types.is_empty());
+    let gdt_button = list("explorer-field-gdt", summary(gdts.clone(), "Any GDT"), !gdts.is_empty());
+    let me = explorer.clone();
+    let ops: Vec<MenuEntry> = super::search_menu::PROP_OPS
+        .iter()
+        .map(|&o| {
+            let me = me.clone();
+            MenuEntry::item(o, move |_, cx| me.update(cx, |e, cx| {
+                e.prop_op = o;
+                cx.notify();
+            }))
+            .radio(e.prop_op == o)
+        })
+        .collect();
+    let pill = |id: &'static str, label: &'static str, token: &'static str, intent: Intent| {
+        let target = explorer.clone();
+        FilterChip::new(id, label, intent).active(e.has_chip(token)).on_toggle(move |_, cx| target.update(cx, |e, cx| e.toggle_filter(token, cx)))
+    };
+    let line = |name: &'static str, field: AnyElement| {
+        hstack().gap(Space::S2).align(Align::Center).child(vstack().width(Width::Column72).child(text(Text::Caption, name).fg(Fg::Muted))).child(div_grow(field))
+    };
+    vstack()
+        .pad_x(Space::S2)
+        .pad_y(Space::S1)
+        .gap(Space::S1_5)
+        .child(line("Type", type_button.into_any_element()))
+        .child(line("GDT", gdt_button.into_any_element()))
+        .child(text(Text::Caption, "Property").fg(Fg::Muted))
+        .child(
+            hstack()
+                .gap(Space::S1)
+                .align(Align::Center)
+                .child(div_grow(TextField::new(&e.prop_key).mono()))
+                .child(MenuButton::new("explorer-field-op", e.prop_op, ops).size(ControlSize::Compact).accessible_name("Comparison"))
+                .child(div_grow(TextField::new(&e.prop_value).mono())),
+        )
+        .child(text(Text::Caption, "Only").fg(Fg::Muted))
+        .child(
+            hstack()
+                .gap(Space::S1)
+                .wrap()
+                .child(pill("explorer-field-changed", "Changed", "is:changed", Intent::Caution))
+                .child(pill("explorer-field-off-default", "Off-default", "is:off-default", Intent::Accent))
+                .child(pill("explorer-field-problems", "Problems", "is:problems", Intent::Danger)),
+        )
+        .into_any_element()
 }

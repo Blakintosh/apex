@@ -142,6 +142,8 @@ pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: Light, sto
         return Err("ToolsGfx shader cache / techsetdefs not found under share\\".into());
     }
     let lookup = OverlayLookup::for_install(&root);
+    // Indexed here, on this background task, rather than at the first lookup of the first preview.
+    lookup.warm();
     let data = RenderData::open(&root, DataOptions { lookup: Some(Box::new(lookup.clone())), stock_root, ..DataOptions::default() }).map_err(|e| format!("{e:#}"))?;
     let data = Arc::new(data);
     let env = Environment::load(data.clone()).map_err(|e| format!("preview lighting unavailable: {e:#}"))?;

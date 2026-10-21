@@ -89,6 +89,8 @@ pub struct Pane {
     pub(super) load: Option<Task<()>>,
     cancel: Option<CancelFlag>,
     pub(super) loading: bool,
+    /// A load was cut short when the pane left the view; it starts again when the pane is shown (`resume`).
+    interrupted: bool,
     pub(super) loading_shown: bool,
     loading_timer: Option<Task<()>>,
     pub(super) error: Option<String>,
@@ -218,7 +220,11 @@ enum Done {
 }
 
 impl Pane {
-    #[allow(clippy::too_many_arguments, reason = "what a pane is of: the hub, the asset, its kind, a stock source, a module waiter")]
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "what a pane is of: the hub, the asset, its kind, a stock source, a module waiter; and one field per line"
+    )]
     pub fn new(
         hub: WeakEntity<Hub>,
         shared: super::SharedState,
@@ -290,6 +296,7 @@ impl Pane {
             load: None,
             cancel: None,
             loading: false,
+            interrupted: false,
             loading_shown: false,
             loading_timer: None,
             error: None,
@@ -1199,6 +1206,14 @@ impl Pane {
         }
     }
 
+    /// The pane is shown again: a load cut short by `detached` starts over (the prepared-model cache makes a model
+    /// that got far cheap).
+    pub fn resume(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.interrupted) {
+            self.reload(cx);
+        }
+    }
+
     /// Loop on or off, for the session.
     pub fn set_loop(&mut self, on: bool, cx: &mut Context<Self>) {
         self.shared.borrow_mut().session.looping = on;
@@ -1213,6 +1228,16 @@ impl Pane {
     pub fn detached(&mut self, cx: &mut Context<Self>) {
         // A held trigger lets go with the view (AP-PREV-63), even if a view takes the pane over after.
         self.release_trigger();
+        // A load nobody will see stops (issue #1: skimming weapons left their viewmodels preparing and uploading in
+        // the background). A weapon's recoil preview keeps its own simulation.
+        if self.loading && self.kind != Kind::Weapon {
+            if let Some(c) = self.cancel.take() {
+                c.store(true, Ordering::Relaxed);
+            }
+            self.load = None;
+            self.end_loading();
+            self.interrupted = true;
+        }
         let drawn = self.drawn;
         self.grace = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(anim::TAKEOVER_GRACE_MS)).await;

@@ -4,7 +4,8 @@
 //! deffiles are interpreted beside the first. It hands the UI thread what it has read in drains of at most 200 files
 //! every 120 ms plus the tail; each drain is added to the store and shown in the Explorer, with the status line
 //! saying "Indexing <wave> · n of total files · n assets". A derived asset's type is resolved once a wave is in.
-//! Opening an asset waits for the end of the load (C# gated it on the schemas).
+//! Opening an asset waits until every GDT and the deffiles are in (C# gated it on the schemas); an open asked for
+//! sooner is queued (opening.rs). The stock library opens after that, without holding opening up (issue #1).
 
 use std::sync::Arc;
 
@@ -31,8 +32,10 @@ pub(super) enum Step {
     Resolved,
     /// The deffiles, read beside the first wave.
     Schemas(Box<Schemas>),
-    /// Everything is in.
+    /// Every GDT and the deffiles are in: assets open from here.
     Done(Box<Finished>),
+    /// The stock library is open (after `Done`).
+    Stock(Box<StockReady>),
 }
 
 pub(super) struct Schemas {
@@ -42,7 +45,11 @@ pub(super) struct Schemas {
 }
 
 pub(super) struct Finished {
+    /// Empty until the stock library is open; it fills in place (AP-DATA-41).
     pub(super) shipped: Arc<ap_files::shipped::ShippedAssets>,
+}
+
+pub(super) struct StockReady {
     pub(super) stock: ap_stock::StockLibrary,
     pub(super) root: std::path::PathBuf,
 }
@@ -52,6 +59,12 @@ pub(super) struct Filling {
     document: Entity<Document>,
     /// The Explorer has been given the document (at the first rows).
     shown: bool,
+}
+
+impl Filling {
+    pub(super) fn document(&self) -> &Entity<Document> {
+        &self.document
+    }
 }
 
 /// `1 asset`, `1,234 assets` (C# `Plural`).
@@ -69,9 +82,14 @@ pub(crate) fn indexing_line(wave: &str, done: usize, total: usize, assets: usize
     )
 }
 
-/// The status once everything is in (C# `Status` at the end of `RunLiveLoadAsync`).
-pub(crate) fn loaded_line(gdts: usize, assets: usize) -> String {
-    format!("Loaded {} · {} from Black Ops III", plural(gdts, "GDT"), plural(assets, "asset"))
+/// The status once everything is in (C# `Status` at the end of `RunLiveLoadAsync`), with how long launch to openable
+/// took, so a slow start shows on the user's own install.
+pub(crate) fn loaded_line(gdts: usize, assets: usize, took: Option<std::time::Duration>) -> String {
+    let line = format!("Loaded {} · {} from Black Ops III", plural(gdts, "GDT"), plural(assets, "asset"));
+    match took {
+        Some(t) => format!("{line} in {:.1} s", t.as_secs_f64()),
+        None => line,
+    }
 }
 
 /// 120 ms and 200 files, as in C#. `APEX_LOAD_DRAIN_MS` and `APEX_LOAD_DRAIN_FILES` slow it down so a harness run can
@@ -130,11 +148,13 @@ fn run(remembered: Option<String>, stocklib: Option<String>, enc: GdtEncoding, t
         }
         wave(&rest, "sidecar GDTs");
     });
+    // Assets open from here; the stock library and what the game ships follow.
+    let shipped = Arc::new(ap_files::shipped::ShippedAssets::new());
+    send(Step::Done(Box::new(Finished { shipped: shipped.clone() })));
     let stock = ap_stock::StockLibrary::open(Some(&root), stocklib.as_deref(), None, &ap_stock::StockEnv::from_system());
     // What the game ships: the stock index answers when there is one, else the asset lists (AP-DATA-41).
-    let shipped = Arc::new(ap_files::shipped::ShippedAssets::new());
     shipped.use_install(Some(&root), crate::stock::ships_from(&stock));
-    send(Step::Done(Box::new(Finished { shipped, stock, root })));
+    send(Step::Stock(Box::new(StockReady { stock, root })));
 }
 
 impl Workbench {
@@ -214,6 +234,15 @@ impl Workbench {
                 });
             }
             Step::Done(done) => self.finish_load(*done, cx),
+            Step::Stock(ready) => {
+                // ── Stock (stock/) ──
+                if self.document.is_some() {
+                    self.attach_stock(ready.stock, ready.root, cx);
+                    self.explorer.update(cx, |e, cx| e.refresh(cx));
+                    // ── Preview (preview/): its data loads now, not at the first preview ──
+                    cx.defer(crate::preview::prewarm);
+                }
+            }
         }
     }
 
@@ -241,7 +270,8 @@ impl Workbench {
             cx.notify();
             (d.store.gdts().count(), d.store.records().count())
         });
-        self.install = Install::Ready { gdts, assets };
+        let took = Some(std::time::Duration::from_millis(crate::clock::now().0));
+        self.install = Install::Ready { gdts, assets, took };
         if shown {
             self.explorer.update(cx, |e, cx| e.refresh(cx));
         } else {
@@ -250,10 +280,9 @@ impl Workbench {
         self.clear_progress(cx);
         self.persist.update(cx, |p, cx| p.attach(document.clone(), cx));
         self.document = Some(document);
-        // ── Stock (stock/) ──
-        self.attach_stock(done.stock, done.root, cx);
         self.links_ready(cx);
         self.chrome_loaded(cx);
+        self.open_queued(cx);
         cx.notify();
     }
 }
@@ -279,8 +308,10 @@ mod tests {
 
     #[test]
     fn ap_boot_20_the_final_line_says_the_gdts_and_assets_from_black_ops_iii() {
-        assert_eq!(loaded_line(1_234, 56_789), "Loaded 1,234 GDTs · 56,789 assets from Black Ops III");
-        assert_eq!(loaded_line(1, 1), "Loaded 1 GDT · 1 asset from Black Ops III");
+        assert_eq!(loaded_line(1_234, 56_789, None), "Loaded 1,234 GDTs · 56,789 assets from Black Ops III");
+        assert_eq!(loaded_line(1, 1, None), "Loaded 1 GDT · 1 asset from Black Ops III");
+        let took = Some(std::time::Duration::from_millis(1_240));
+        assert_eq!(loaded_line(2, 3, took), "Loaded 2 GDTs · 3 assets from Black Ops III in 1.2 s");
     }
 }
 

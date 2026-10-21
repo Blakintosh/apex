@@ -125,6 +125,38 @@ impl AssetStore {
         changes
     }
 
+    /// Remove all overrides (issue #1): a derived asset gives up every value of its own and inherits all of them from
+    /// its parent again, as one undo step. Returns how many values went; 0 for an asset with no parent.
+    pub fn remove_overrides(&mut self, id: RecordId, now: Timestamp) -> usize {
+        if self.records[id.index()].parent.is_none() {
+            return 0;
+        }
+        let writes: Vec<(String, Option<String>)> = self.values(id).keys().map(|k| (k.to_owned(), None)).collect();
+        if writes.is_empty() {
+            return 0;
+        }
+        self.apply_step(id, &writes, None, now).len()
+    }
+
+    /// Reset to defaults (issue #1): every property its type's deffile defines goes to the deffile's default, as one
+    /// undo step. Only values that differ change (one inherited that already equals the default stays inherited).
+    /// Returns how many values changed; 0 for a type with no schema.
+    pub fn reset_to_defaults(&mut self, id: RecordId, now: Timestamp) -> usize {
+        let type_name = self.records[id.index()].type_name().to_owned();
+        let Some(schema) = self.schema(&type_name).cloned() else { return 0 };
+        let effective = self.effective_values(id);
+        let writes: Vec<(String, Option<String>)> = schema
+            .properties
+            .iter()
+            .filter(|p| effective.get(&p.key).map_or(!p.default.is_empty(), |v| *v != p.default))
+            .map(|p| (p.key.clone(), Some(p.default.clone())))
+            .collect();
+        if writes.is_empty() {
+            return 0;
+        }
+        self.apply_step(id, &writes, None, now).len()
+    }
+
     /// Undo all changes on an asset (AP-UNDO-07): every changed key and extension value back to its session baseline,
     /// as one undo step. Returns how many values went back.
     pub fn undo_all(&mut self, id: RecordId, now: Timestamp) -> usize {

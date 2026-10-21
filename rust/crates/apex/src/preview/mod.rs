@@ -172,6 +172,8 @@ pub struct Hub {
     popout: Option<AnyWindowHandle>,
     /// The app is closing: the pop-out closing with it doesn't dock the preview.
     exiting: bool,
+    /// Turned off (View › Show preview, Ctrl+Alt+P; saved): nothing loads, the dock folds to a line saying so.
+    pub(crate) off: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -201,7 +203,8 @@ impl Hub {
             },
         };
         let shape = saved.preview_shape.as_deref().and_then(PreviewShape::from_name).unwrap_or_default();
-        let floating = saved.preview_floating;
+        let off = saved.preview_off;
+        let floating = saved.preview_floating && !off;
         let weak = bench.downgrade();
         let hub = cx.new(|cx: &mut Context<Hub>| {
             let me = cx.entity().downgrade();
@@ -233,6 +236,7 @@ impl Hub {
                 maximized: false,
                 popout: None,
                 exiting: false,
+                off,
                 _subs: vec![follow],
             }
         });
@@ -272,7 +276,36 @@ impl Hub {
         }
     }
 
+    /// Turns the preview off or on (issue #1). Off, every pane leaves the view (their loads stop) and none is made
+    /// until it's on again; a floating or maximized preview docks first.
+    pub(crate) fn set_off(&mut self, off: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if off == self.off {
+            return;
+        }
+        if off {
+            if self.floating {
+                self.set_floating(false, window, cx);
+            }
+            if self.maximized {
+                self.set_maximized(false, cx);
+            }
+        }
+        self.off = off;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_off = off));
+        }
+        if off {
+            self.set_current(None, cx);
+        } else {
+            self.refresh_subjects(window, cx);
+        }
+        self.notify_bench(cx);
+    }
+
     fn document_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.off {
+            return;
+        }
         let (Some(d), Some(active)) = (self.document.clone(), self.active) else { return };
         if !d.read(cx).store.record(active).is_live() {
             return;
@@ -454,6 +487,12 @@ impl Hub {
 
     /// Rebuilds the active tab's subjects and shows the chosen one (else the first).
     pub(crate) fn refresh_subjects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Off: no subjects are worked out and no pane is made (the deffile overlays and the loads cost the most).
+        if self.off {
+            self.subjects.clear();
+            self.subject = None;
+            return self.set_current(None, cx);
+        }
         let (Some(d), Some(active)) = (self.document.clone(), self.active) else {
             self.subjects.clear();
             self.subject = None;
@@ -525,6 +564,9 @@ impl Hub {
         let same = pane.as_ref().map(Entity::entity_id) == self.current.as_ref().map(Entity::entity_id);
         if !same && let Some(old) = &self.current {
             old.update(cx, |p, cx| p.detached(cx));
+        }
+        if !same && let Some(new) = &pane {
+            new.update(cx, |p, cx| p.resume(cx));
         }
         self.current = pane;
         self.place(cx);
@@ -632,6 +674,15 @@ impl Hub {
                 self.data = DataState::Loading(vec![Box::new(then)], task);
             }
         }
+    }
+
+    /// Loads the preview's data in the background once the install and the stock library are in, so the first
+    /// preview doesn't wait for the install's GDTs to be read again (issue #1). Nothing while the preview is off.
+    pub(crate) fn prewarm(&mut self, cx: &mut Context<Self>) {
+        if self.off || !matches!(self.data, DataState::Idle) || !self.has_install(cx) {
+            return;
+        }
+        self.with_data(cx, |_, _| {});
     }
 
     /// Before a load: the overlay of the session's edits, if the store moved since.
@@ -828,6 +879,10 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) -> bool {
     let Some(hub) = hub(cx) else { return false };
     match command {
         Command::PreviewWindow => hub.update(cx, |h, cx| h.toggle_floating(window, cx)),
+        Command::ShowPreview => hub.update(cx, |h, cx| {
+            let off = !h.off;
+            h.set_off(off, window, cx);
+        }),
         Command::MaximizePreview => hub.update(cx, |h, cx| h.toggle_maximized(window, cx)),
         // Ctrl+B in the Preview layout returns to Edit (AP-PREV-56).
         Command::ToggleExplorer if hub.read(cx).maximized => hub.update(cx, |h, cx| h.set_maximized(false, cx)),
@@ -893,6 +948,7 @@ pub fn checked(command: Command, cx: &App) -> Option<bool> {
     match command {
         Command::MaximizePreview => Some(h.read(cx).maximized),
         Command::PreviewWindow => Some(h.read(cx).floating),
+        Command::ShowPreview => Some(!h.read(cx).off),
         Command::AimDownSights => h.read(cx).current.as_ref().and_then(|p| p.read(cx).recoil.as_ref().map(|r| r.driver.aim_down_sights())),
         _ => None,
     }
@@ -981,6 +1037,13 @@ pub fn drag_right(width: f32, cx: &mut App) {
 pub fn drag_height(height: f32, cx: &mut App) {
     if let Some(h) = hub(cx) {
         h.update(cx, |h, cx| h.drag_height(height, cx));
+    }
+}
+
+/// The install and the stock library are in: the preview's data loads in the background.
+pub fn prewarm(cx: &mut App) {
+    if let Some(h) = hub(cx) {
+        h.update(cx, Hub::prewarm);
     }
 }
 

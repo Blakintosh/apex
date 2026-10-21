@@ -25,5 +25,5 @@ echo "$seen" | grep -Eq '^Indexing source_data · [0-9,]+ of [0-9,]+ files · [0
 for _ in $(seq 1 100); do status | grep -q '^Loaded' && break; sleep 0.2; done
 final=$(status)
 echo "    final: $final"
-echo "$final" | grep -Eq '^Loaded [0-9,]+ GDTs? · [0-9,]+ assets? from Black Ops III$' || fail "wrong final text: $final"
+echo "$final" | grep -Eq '^Loaded [0-9,]+ GDTs? · [0-9,]+ assets? from Black Ops III in [0-9]+.[0-9] s$' || fail "wrong final text: $final"
 $C quit >/dev/null

@@ -430,6 +430,8 @@ impl Workbench {
 
     /// Windows switched between light and dark: Match Windows follows it at once.
     pub(crate) fn follow_system_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A Windows contrast theme wins over every theme, named or not (issue #1).
+        theme::sync_contrast(cx);
         let saved = settings::snapshot(cx);
         if theme::is_named(&saved.theme) {
             return;
@@ -673,7 +675,7 @@ impl Workbench {
     /// Opens the generated sample assets in place of an install: no root, so nothing can be saved to disk.
     pub(crate) fn use_sample_data(&mut self, cx: &mut Context<Self>) {
         let store = sample::store(self.enc);
-        self.install = Install::Ready { gdts: store.gdts().count(), assets: store.records().count() };
+        self.install = Install::Ready { gdts: store.gdts().count(), assets: store.records().count(), took: None };
         self.chrome.sample = true;
         let document = cx.new(|_| crate::document::Document::new(store));
         let explorer = self.explorer.clone();
