@@ -15,8 +15,9 @@ expect no role:treeitem "dualoptic_ar_an94_zm"
 expect role:treeitem "ar_an94_zm" | selected
 key right
 expect role:treeitem "dualoptic_ar_an94_zm"
+# Derived assets sort A→Z under their parent (issue #1): ar_an94_upgraded_zm comes first.
 key down
-expect role:treeitem "dualoptic_ar_an94_zm" | selected
+expect role:treeitem "ar_an94_upgraded_zm" | selected
 key left
 expect role:treeitem "ar_an94_zm" | selected
 expect role:treeitem "dualoptic_ar_an94_zm"
@@ -24,7 +25,7 @@ expect role:treeitem "dualoptic_ar_an94_zm"
 # ── Several assets: Shift+↓ extends the selection, so the menu is for both (AP-BRW-31, AP-BRW-33) ──
 click role:treeitem "ar_an94_zm"
 key shift-down
-right role:treeitem "dualoptic_ar_an94_zm"
+right role:treeitem "ar_an94_upgraded_zm"
 expect role:menuitem "Copy 2 names"
 expect role:menuitem "Compare 2 assets"
 expect role:menuitem "Open 2 as table"
@@ -47,7 +48,8 @@ shift+click role:treeitem "dualoptic_ar_an94_zm"
 expect role:treeitem "ar_an94_zm" | selected
 expect role:treeitem "dualoptic_ar_an94_zm" | selected
 right role:treeitem "ar_an94_zm"
-expect role:menuitem "Compare 2 assets"
+# The range spans ar_an94_upgraded_zm, between them in A→Z order.
+expect role:menuitem "Compare 3 assets"
 key escape
 
 # One asset: the whole menu (AP-BRW-33).

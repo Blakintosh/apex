@@ -58,6 +58,24 @@ behaviour is inventoried here; the interop isn't.
   suite, which 0.4.4 itself did not always meet. The port meets or beats them almost everywhere; the few editor frames
   at 15–26 ms are tracked as baselines, not as failures (see `docs/rust/postmortem.md`).
 
+### Changed for issue #1 (a low-vision user's feedback, 21 Oct 2026)
+
+GitHub issue #1 (CinnaDev) reported on 0.4.4. These rows go beyond 0.4.4 on purpose; the mockups the user signed off
+are in the "Apex Readability Pass" artifact.
+
+- **Speed:** arrow steps open after a 120 ms pause (`workbench/opening.rs`); a click during the load is queued, not
+  dropped; the stock library no longer holds up opening; the GDT walk is parallel (620 → ~100 ms warm on 2,428 GDTs);
+  the preview data warms in the background; an off-screen preview pane stops loading; "Loaded … in X s".
+- **Preview off:** View › Show preview (Ctrl+Alt+P), the eye on its header, `PreviewOff` in ui.json; nothing loads.
+- **Explorer:** A→Z natural sort (`ap_gdf::ci::cmp_natural_ignore_case`; 0.4.4 kept file order); type glyphs, ↳ for
+  derived, outlined changed/problem marks with counts, a "stock" tag; scrollbar ticks; the ⋯ View options (sort, type
+  folders, row contents, compact) and the pinned search fields, each saved only when not the default (AP-SET-12 holds).
+- **Right-click:** Copy GDT path, Show in File Explorer, Revert to saved, Remove all overrides…, Reset to defaults…
+  (`AssetStore::remove_overrides`, `reset_to_defaults`; tests `issue_1_*` in `ap-model/tests/model_undo.rs`).
+- **Contrast:** titanium's themes reach 3:1 for pane edges and controls; a Windows contrast theme's own colours win
+  over every theme (see `accessibility.md`, "Low vision").
+- **Not done yet:** a text-size setting (needs a GPUI zoom; see `accessibility.md`) and named collections of assets.
+
 ### Fixed from 0.4.4
 
 - **Data locations: a development build wrote the user's real folders (AP-SET-03, AP-BOOT-23).** 0.4.4 had only the `APEX_*` overrides, so a debug exe started without them wrote the real `%APPDATA%\Apex\ui.json` and the session journal. In the port every build with debug assertions defaults to `%APPDATA%\Apex-dev` and `%LOCALAPPDATA%\Apex-dev` (settings, session, backups, logs, ToolsGfx cache, extensions, stock indexes), shows "Dev build: settings in …" in the status bar, and only the release profile keeps `Apex`. Overrides still win; `%LOCALAPPDATA%\BO3ModTools` is still read (component registry) but never written. See `docs/rust/dev-data-folders.md`. Test: `ap_set_fix_a_dev_build_never_defaults_to_the_real_folders` in ap-files.

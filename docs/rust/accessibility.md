@@ -182,3 +182,26 @@ Found on the way, not fixed:
 - Property row labels expose a bogus Invoke and an empty name (a label with a click that focuses its field).
 - Separators in popup menus are `MenuItem`s with no name.
 - Right-click menus use the same popup but the harness does not open one yet.
+
+## 7. Low vision (issue #1, 21 Oct 2026)
+
+Everything above is about screen readers. Issue #1 came from a user with low vision, which nothing had checked:
+neighbouring panes differed by 1.05 to 1.10:1, pane edges were 1.24 to 1.49:1, the changed mark was a 6 px dot the
+same size and shape as the type dot, and the selected row was a 15% tint (1.14:1 in Light).
+
+Done:
+- Theme tokens: border_strong is 3.4 to 5.6:1 against the window and the cards in every theme. Cards and splitters
+  draw with it, and the window steps down from the cards. `brand-kit check` on themes.json: 0 errors, 0 warnings.
+- Signals with shape as well as colour: type glyphs, ↳ for derived, outlined changed (dot) and problem (vector
+  triangle) chips with counts, and a selection outline as well as the tint.
+- Windows contrast themes: `winx::accessibility::contrast_colors` and `titanium::theme::set_contrast` draw with the
+  user's own system colours. `APEX_HIGH_CONTRAST=1` stands in for High Contrast Black in a test run.
+
+Open:
+- **Text size.** Titanium sizes everything in fixed pixels, and this GPUI exposes a whole-UI zoom only to test
+  builds (`Window::set_scale_factor`). Two ways: patch gpui-pre the way gpui-component is patched (one multiplier on
+  the platform scale factor, so everything scales crisply, including Windows' "Make text bigger"); or scale
+  Titanium's type, control and row tokens and every hard-coded px. The first is smaller and complete, but it's a
+  dependency change and recompiles GPUI.
+- A contrast test across every theme for edges, selection and marks (`brand-kit check` covers the tokens, not the
+  composition).
