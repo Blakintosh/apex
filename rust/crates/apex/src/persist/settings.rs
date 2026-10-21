@@ -139,7 +139,11 @@ pub fn saved_view(cx: &App) -> crate::explorer::View {
 /// Changes and saves one of the Explorer's View options; the Explorer follows.
 pub fn set_explorer_option(change: impl FnOnce(&mut UiSettings), cx: &mut App) {
     if let Some(s) = get(cx) {
-        s.update(cx, |s, _| s.update(change));
+        s.update(cx, |s, cx| {
+            s.update(change);
+            // The Explorer observes the settings for these (workbench.rs): it rebuilds its rows.
+            cx.notify();
+        });
     }
 }
 
