@@ -52,6 +52,8 @@ pub(super) enum Row {
         pinned_entry: bool,
         /// Keeps the chevron's room (every asset of a tree, so derived ones line up).
         slot: bool,
+        /// Nested under the asset it derives from (the row's ↳, issue #1).
+        nested: bool,
     },
     /// A shipped asset the stock index found (stock/): after the local rows of a name search.
     Stock { hit: ap_stock::StockHit, matched: Option<Range<usize>> },
@@ -138,7 +140,8 @@ pub(super) fn build(t: &Tree<'_>, auto: &mut HashSet<String>) -> Vec<Row> {
                     matched: None,
                     kids: None,
                     pinned_entry: true,
-                    slot: true,
+                    slot: false,
+                    nested: false,
                 });
             }
         }
@@ -305,6 +308,9 @@ pub(super) fn nest(
             _ => roots.push(id),
         }
     }
+    // The chevron's room is kept only where some asset here has derived ones to fold, so names line up without
+    // giving it up everywhere.
+    let any_kids = !kids.is_empty();
     let mut seen: HashSet<RecordId> = HashSet::with_capacity(ids.len());
     // A stack, so a chain a thousand deep does not recurse a thousand frames. Under a folded parent the derived
     // assets are visited (so none is taken for part of a loop) but not listed.
@@ -324,7 +330,8 @@ pub(super) fn nest(
                     matched: None,
                     kids: children.map(|_| folded),
                     pinned_entry: false,
-                    slot: true,
+                    slot: any_kids,
+                    nested: d > depth,
                 });
             }
             if let Some(children) = children {

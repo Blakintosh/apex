@@ -178,7 +178,7 @@ catalog! {
     ThemeSystem = "Match Windows theme", "View", "◑", Window, [], "appearance dark light mode system colour color", true, None;
     ThemeGraphite = "Graphite theme", "View", "●", Window, [], "appearance dark mode grey gray colour color", true, None;
     ThemeSlate = "Slate theme", "View", "●", Window, [], "appearance dark mode blue colour color", true, None;
-    ThemeMidnight = "Midnight theme", "View", "●", Window, [], "appearance dark mode black high contrast colour color", true, None;
+    ThemeMidnight = "High contrast theme", "View", "◐", Window, [], "midnight appearance dark black high contrast low vision accessibility colour color", true, None;
     ThemeLight = "Light theme", "View", "○", Window, [], "appearance light mode white day colour color", true, None;
     CheckForUpdates = "Check for updates", "View", "↓", Window, [], "update updates new version release latest github download install", false, None;
     SyncWithRadiant = "Sync changes with Radiant", "View", "⇄", Window, [], "radiant ape live notify gdtdb database changes log other applications", true, None;

@@ -796,7 +796,7 @@ impl Explorer {
                 let name = doc.store.record(v.id).name();
                 let matched = find_ci(name, &word);
                 let gdt = query::short_gdt(doc.store.gdt(doc.store.record(v.id).gdt()).name()).to_string();
-                Row::Asset { id: v.id, depth: 0, suffix: Some(gdt.into()), matched, kids: None, pinned_entry: false, slot: false }
+                Row::Asset { id: v.id, depth: 0, suffix: self.view.gdt_names.then(|| gdt.into()), matched, kids: None, pinned_entry: false, slot: false, nested: false }
             })
             .collect();
         let mut note = ranked.note;
@@ -1193,7 +1193,7 @@ impl TreeSource for Explorer {
                 }
                 Some(TreeRow::Group(group))
             }
-            Row::Asset { id, depth, suffix, matched, kids, pinned_entry, slot } => {
+            Row::Asset { id, depth, suffix, matched, kids, pinned_entry, slot, nested } => {
                 let doc = self.document.as_ref()?.read(cx);
                 let rec = doc.store.record(*id);
                 // The Pinned section lists an asset a second time: its key differs, so the two rows keep their own state.
@@ -1207,7 +1207,7 @@ impl TreeSource for Explorer {
                     .chevron_gap(*slot)
                     // The type's glyph, in its family's colour: a shape as well as a hue (issue #1).
                     .glyph(glyph_of(rec.type_name()))
-                    .derived(rec.parent().is_some());
+                    .derived(*nested);
                 if let Some(folded) = kids {
                     node = node.chevron(*folded);
                 }

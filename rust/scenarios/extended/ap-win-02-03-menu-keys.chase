@@ -49,6 +49,6 @@ expect no role:menuitem "Save all"
 key alt-v
 hover role:menuitem "Theme"
 expect role:menuitem "Match Windows theme"
-expect role:menuitem "Midnight theme"
+expect role:menuitem "High contrast theme"
 click role:menuitem "Slate theme"
 expect no role:menuitem "Slate theme"

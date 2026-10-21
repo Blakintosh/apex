@@ -190,8 +190,9 @@ neighbouring panes differed by 1.05 to 1.10:1, pane edges were 1.24 to 1.49:1, t
 same size and shape as the type dot, and the selected row was a 15% tint (1.14:1 in Light).
 
 Done:
-- Theme tokens: border_strong is 3.4 to 5.6:1 against the window and the cards in every theme. Cards and splitters
-  draw with it, and the window steps down from the cards. `brand-kit check` on themes.json: 0 errors, 0 warnings.
+- A high-contrast theme: Midnight (View › Theme › High contrast) has near-black neutral surfaces, every hairline and
+  pane edge at 4.8:1 or more, and near-white text. A Windows dark contrast theme picks it. The other themes keep
+  their own look. Raising every theme to 3:1 overfit them, so it was undone. `brand-kit check`: 0 errors.
 - Signals with shape as well as colour: type glyphs, ↳ for derived, outlined changed (dot) and problem (vector
   triangle) chips with counts, and a selection outline as well as the tint.
 - Windows contrast themes: `winx::accessibility::contrast_colors` and `titanium::theme::set_contrast` draw with the
