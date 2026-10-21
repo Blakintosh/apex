@@ -88,3 +88,6 @@ debug = "line-tables-only"
 # which is what withheld UI Automation's Invoke from every menu item (AP-CMD-51). Drop this when upstream fixes it.
 [patch.crates-io]
 gpui-component = { path = "vendor/gpui-component" }
+# gpui-pre-windows 0.3.9 with an app-wide zoom on Windows' display scale (vendor/gpui-pre-windows/PATCH.md): Apex's
+# Text size setting (issue #1). Drop it when GPUI offers a zoom.
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

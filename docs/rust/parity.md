@@ -74,7 +74,10 @@ are in the "Apex Readability Pass" artifact.
   (`AssetStore::remove_overrides`, `reset_to_defaults`; tests `issue_1_*` in `ap-model/tests/model_undo.rs`).
 - **Contrast:** titanium's themes reach 3:1 for pane edges and controls; a Windows contrast theme's own colours win
   over every theme (see `accessibility.md`, "Low vision").
-- **Not done yet:** a text-size setting (needs a GPUI zoom; see `accessibility.md`) and named collections of assets.
+- **Text size:** View › Text size (100, 115, 130, 150%), Ctrl+= / Ctrl+- / Ctrl+0, `TextSize` in ui.json. The whole UI
+  zooms as at a higher DPI through a patch to GPUI's Windows platform (`rust/vendor/gpui-pre-windows/PATCH.md`), live
+  on every open window.
+- **Not done yet:** named collections of assets.
 
 ### Fixed from 0.4.4
 

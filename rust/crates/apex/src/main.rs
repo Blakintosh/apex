@@ -54,6 +54,8 @@ fn main() {
     titanium::app::application().run(move |cx: &mut App| {
         // ui.json first: the theme and where the window was come from it (AP-SET-08, AP-WIN-12).
         persist::settings::load(cx);
+        // Text size (issue #1): the zoom is set before any window opens, so the first frame is at the saved size.
+        chrome::text_size::apply_saved(cx);
         let saved = persist::settings::snapshot(cx);
         let theme = chrome::theme::choose(&saved.theme, titanium::theme::system_is_dark(cx), chrome::theme::high_contrast());
         titanium::init(theme, cx);

@@ -12,6 +12,7 @@ pub mod panes;
 pub mod regional;
 pub mod sample;
 pub mod status;
+pub mod text_size;
 pub mod theme;
 mod updates_view;
 

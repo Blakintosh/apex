@@ -239,6 +239,9 @@ pub struct UiSettings {
     /// The search fields (Name, Type, GDT, Property, Only) stay open under the search box.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub explorer_search_fields: bool,
+    /// Text size in percent (100 to 150): the whole UI zoomed, as a higher DPI would (issue #1).
+    #[serde(skip_serializing_if = "is_hundred")]
+    pub text_size: u32,
     /// The preview is turned off: nothing loads until it's on again (issue #1). Written only when on, so a 0.4.4 file
     /// writes back as itself (AP-SET-12).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -308,6 +311,7 @@ impl Default for UiSettings {
             preview_light_state: "Morning".to_owned(),
             preview_floating: false,
             preview_off: false,
+            text_size: 100,
             explorer_sort: "Name".to_owned(),
             explorer_type_folders: true,
             explorer_gdt_names: true,
@@ -380,6 +384,11 @@ fn is_true(v: &bool) -> bool {
 /// `Math.Clamp` for doubles; a NaN becomes the lower bound here, so no pane gets a NaN size.
 fn clamp(value: f64, (min, max): (f64, f64)) -> f64 {
     if value.is_nan() { min } else { value.clamp(min, max) }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+fn is_hundred(v: &u32) -> bool {
+    *v == 100
 }
 
 fn is_name(v: &str) -> bool {

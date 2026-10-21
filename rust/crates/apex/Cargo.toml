@@ -36,6 +36,8 @@ viewport.workspace = true
 # Channels from the watcher's and the journal's threads to the UI thread.
 futures = { version = "0.3", default-features = false, features = ["std"] }
 chase = { workspace = true, optional = true, features = ["inspect"] }
+# The Text size setting's zoom (issue #1): the patched Windows platform (vendor/gpui-pre-windows), the version GPUI uses.
+gpui-pre-windows = "=0.3.9"
 
 [build-dependencies]
 # The exe's icon (resource 1), which GPUI also loads for the window's taskbar and title-bar icon.

@@ -459,6 +459,10 @@ impl Workbench {
                     self.ensure_editor(id, window, cx);
                 }
             }
+            // ── Text size (issue #1): the whole UI zoomed (chrome/text_size.rs) ──
+            Command::TextBigger => crate::chrome::text_size::set(crate::chrome::text_size::step(crate::chrome::text_size::current(cx), true), cx),
+            Command::TextSmaller => crate::chrome::text_size::set(crate::chrome::text_size::step(crate::chrome::text_size::current(cx), false), cx),
+            Command::TextDefault => crate::chrome::text_size::set(100, cx),
             Command::ThemeGraphite => Theme::set(ThemeId::Graphite, cx),
             Command::ThemeSlate => Theme::set(ThemeId::Slate, cx),
             Command::ThemeMidnight => Theme::set(ThemeId::Midnight, cx),
@@ -575,6 +579,11 @@ impl Workbench {
                 item(Command::ShowAllTabs),
                 MenuEntry::Separator,
                 MenuEntry::submenu("Theme", themes),
+                MenuEntry::submenu("Text size", {
+                    let mut sizes = text_sizes(cx);
+                    sizes.extend([item(Command::TextBigger), item(Command::TextSmaller), item(Command::TextDefault)]);
+                    sizes
+                }),
             ])
             .menu("Asset", vec![
                 item(Command::Compare),
@@ -771,4 +780,15 @@ impl Workbench {
                 .children(self.chrome_popup(cx)),
         )
     }
+}
+
+/// View › Text size (issue #1): the sizes as a radio group; the menu adds the keys that step through them.
+fn text_sizes(cx: &App) -> Vec<MenuEntry> {
+    let now = crate::chrome::text_size::current(cx);
+    let mut entries: Vec<MenuEntry> = crate::chrome::text_size::STEPS
+        .iter()
+        .map(|&p| MenuEntry::item(format!("{p}%"), move |_, cx| crate::chrome::text_size::set(p, cx)).radio(p == now))
+        .collect();
+    entries.push(MenuEntry::Separator);
+    entries
 }

@@ -197,11 +197,12 @@ Done:
 - Windows contrast themes: `winx::accessibility::contrast_colors` and `titanium::theme::set_contrast` draw with the
   user's own system colours. `APEX_HIGH_CONTRAST=1` stands in for High Contrast Black in a test run.
 
+- Text size: View › Text size (100 to 150%) and Ctrl+= / Ctrl+- / Ctrl+0 zoom the whole UI on top of Windows' scale,
+  as a higher DPI would: text, controls, hit areas and window sizes together, crisp, live on every open window. It
+  lives in the patched Windows platform (`rust/vendor/gpui-pre-windows`, `gpui_windows::zoom`), because Titanium
+  sizes everything in fixed pixels and GPUI's own `set_scale_factor` exists only in test builds.
+
 Open:
-- **Text size.** Titanium sizes everything in fixed pixels, and this GPUI exposes a whole-UI zoom only to test
-  builds (`Window::set_scale_factor`). Two ways: patch gpui-pre the way gpui-component is patched (one multiplier on
-  the platform scale factor, so everything scales crisply, including Windows' "Make text bigger"); or scale
-  Titanium's type, control and row tokens and every hard-coded px. The first is smaller and complete, but it's a
-  dependency change and recompiles GPUI.
+- Windows' "Make text bigger" (Accessibility › Text size) isn't followed yet. It could feed the same zoom.
 - A contrast test across every theme for edges, selection and marks (`brand-kit check` covers the tokens, not the
   composition).

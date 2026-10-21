@@ -172,6 +172,9 @@ catalog! {
     PreviewWindow = "Preview in its own window", "View", "⧉", Window, ["ctrl-shift-o"], "float pop out dock", true, Some("Dock preview");
     NextPane = "Focus next pane", "View", "→", Window, ["f6"], "", false, None;
     PreviousPane = "Focus previous pane", "View", "←", Window, ["shift-f6"], "", false, None;
+    TextBigger = "Bigger text", "View", "A+", Window, ["ctrl-="], "text size zoom larger font scale accessibility", false, None;
+    TextSmaller = "Smaller text", "View", "A-", Window, ["ctrl--"], "text size zoom smaller font scale", false, None;
+    TextDefault = "Default text size", "View", "A", Window, ["ctrl-0"], "text size zoom reset 100 font scale", false, None;
     ThemeSystem = "Match Windows theme", "View", "◑", Window, [], "appearance dark light mode system colour color", true, None;
     ThemeGraphite = "Graphite theme", "View", "●", Window, [], "appearance dark mode grey gray colour color", true, None;
     ThemeSlate = "Slate theme", "View", "●", Window, [], "appearance dark mode blue colour color", true, None;
