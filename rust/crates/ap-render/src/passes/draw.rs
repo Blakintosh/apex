@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY, D3D11_PRIMITIVE
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_R16_UINT};
 
-use super::context::RenderContext;
+use super::context::{MAX_INSTANCES, RenderContext};
 use super::quad::viewport;
 use crate::constants::{ObjectConsts, names};
 use crate::gpu::{GpuBuffer, bytes_of};
@@ -175,15 +175,22 @@ pub struct ScenePass<'a> {
 /// unbound at the end of the pass; state and IA calls that would repeat the previous draw's are skipped. Returns the
 /// number of draws.
 pub fn draw_items(rc: &RenderContext, items: &[DrawItem], pass: &ScenePass<'_>) -> Result<usize> {
-    let ctx = &rc.context;
     let drawable: Vec<(&DrawItem, &Rc<MaterialPass>)> = items
         .iter()
         .filter(|i| pass.cascade.is_none_or(|c| i.shadow_mask & (1 << c) != 0))
         .filter_map(|i| i.pass(pass.technique).map(|p| (i, p)))
         .collect();
-    if drawable.is_empty() {
-        return Ok(0);
+    // The instance buffer holds MAX_INSTANCES - 1 draws: a longer list goes in several runs of the same pass, one upload
+    // each (the targets and the depth buffer are not cleared in between, so the result is the one pass).
+    let mut drawn = 0;
+    for run in drawable.chunks(MAX_INSTANCES - 1) {
+        drawn += draw_run(rc, run, pass)?;
     }
+    Ok(drawn)
+}
+
+fn draw_run(rc: &RenderContext, drawable: &[(&DrawItem, &Rc<MaterialPass>)], pass: &ScenePass<'_>) -> Result<usize> {
+    let ctx = &rc.context;
     let any_skinned = drawable.iter().any(|(i, _)| i.bones.is_some());
     let objects: Vec<ObjectConsts> = drawable.iter().map(|(i, _)| i.object).collect();
     rc.upload_instances(&objects)?;
@@ -199,7 +206,7 @@ pub fn draw_items(rc: &RenderContext, items: &[DrawItem], pass: &ScenePass<'_>) 
     }
 
     // Code resources: the same for every draw of the pass, so assigned once per pipeline.
-    let pipelines = assign_code_resources(rc, &drawable, pass)?;
+    let pipelines = assign_code_resources(rc, drawable, pass)?;
 
     // b11 is zeros but for a skinned item, which binds its uploaded bones. APE draws a posed model non-instanced from
     // its own cb10 (hasBones = 1) and cb11 (the dual-quaternion skinning reads hasBones from cb10 only), so skinned
