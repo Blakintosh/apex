@@ -70,6 +70,11 @@ impl FrameRenderer {
         })
     }
 
+    /// tan(half the vertical fov) for HemiAO's thickness (Radiant's `TanHalfFovH`); 1 (the default) is Apex's preview.
+    pub fn set_ao_tan_half_fov(&self, tan_half_fov: f32) {
+        self.ssao.set_tan_half_fov(tan_half_fov);
+    }
+
     /// Draws one frame at `t`'s size. `pass_done` (diagnostics) hears each pass's marker name; while it is given, the
     /// steps that can't change the image run too (exposure downscale, and OIT without transparent draws).
     pub fn render(&self, rc: &RenderContext, t: &TargetSet, f: &FrameInputs<'_>, mut pass_done: Option<&mut dyn FnMut(&str)>) -> Result<()> {
