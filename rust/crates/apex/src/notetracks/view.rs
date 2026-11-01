@@ -485,7 +485,7 @@ impl Dock {
         let help = layout::announce(self.rows.len(), self.frame, self.last_frame, selected_tip.as_deref());
         let (p, k, w, m, s) = (cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity());
         let natural = self.layout.as_ref().map_or(0., |l| l.height);
-        let (band, _) = layout::split(self.body_height, natural);
+        let band = layout::lanes_band(self.body_height, natural);
         let lanes = NoteLanes::new("note-lanes", "Notetracks timeline", help, scene, &self.focus)
             .on_pointer(move |e, window, cx| p.update(cx, |d, cx| d.pointer(e, window, cx)))
             .on_key(move |key, window, cx| k.update(cx, |d, cx| d.key(key, window, cx)))
@@ -568,13 +568,14 @@ impl Dock {
                 && !bone1
                 && let Some(el) = field(f.param1)
             {
-                params = params.child(hstack().grow().child(el));
+                // A column stretches its child: the field takes the cell's width, not just its text's.
+                params = params.child(vstack().grow().child(el));
             }
             if f.show_param2
                 && !bone2
                 && let Some(el) = field(f.param2)
             {
-                params = params.child(hstack().width(Width::FieldShort).child(el));
+                params = params.child(vstack().width(Width::FieldShort).child(el));
             }
             let bone = if bone2 { field(f.param2) } else if bone1 { field(f.param1) } else { None };
             (action.into_any_element(), params.into_any_element(), bone.unwrap_or_else(none))
@@ -606,10 +607,10 @@ impl Dock {
                 });
             })
             .child(hstack().width(Width::Column56).child(frame_cell))
-            .child(hstack().width(Width::Column96).child(text(Text::Body, row.track_text()).fg(Fg::Muted)))
+            .child(hstack().width(Width::Column72).child(text(Text::Body, row.track_text()).fg(Fg::Muted).truncate()))
             .child(hstack().width(Width::Column128).child(action_cell))
             .child(params_cell)
-            .child(hstack().width(Width::Column120).child(bone_cell))
+            .child(vstack().width(Width::Column72).child(bone_cell))
             .child(warn)
             .into_any_element()
     }
@@ -619,10 +620,10 @@ impl Dock {
         // The header lays its cells out as a row does, so each lines up over its column.
         let header = NoteTableHeader::new(TABLE_HEADER)
             .child(hstack().width(Width::Column56).child(head("Frame")))
-            .child(hstack().width(Width::Column96).child(head("Track")))
+            .child(hstack().width(Width::Column72).child(head("Track")))
             .child(hstack().width(Width::Column128).child(head("Action")))
             .child(hstack().grow().child(head("Parameters")))
-            .child(hstack().width(Width::Column120).child(head("Bone")))
+            .child(hstack().width(Width::Column72).child(head("Bone")))
             .child(hstack().width(Width::IconSlot));
         let this = cx.entity();
         let list = FlowList::new("note-table", "Notes", &self.list, move |i, _, cx| this.update(cx, |d, cx| d.row_element(i, cx))).empty(EMPTY);
@@ -678,7 +679,24 @@ impl Render for Dock {
             })
             .child(transport);
         if !folded {
-            body = body.child(divider()).child(self.lanes_element(window, cx)).child(divider()).child(self.table(cx));
+            // The timeline grows (and scrolls when zoomed); the note list sits beside it, as wide as the properties panel
+            // above.
+            let width = self.list_width.unwrap_or(layout::NOTE_LIST_DEFAULT);
+            // The bar follows the track's scroll; a drag on the bar moves it (and redraws the dock, which is cached).
+            if (self.hscroll.offset() - self.bar_at).abs() > 0.5 {
+                self.scroll = self.hscroll.offset();
+            }
+            self.hscroll.set_extent(self.width, self.content());
+            self.hscroll.set_offset(self.scroll_now());
+            self.bar_at = self.hscroll.offset();
+            let me = cx.entity();
+            let bar = HScrollBar::new("note-lanes-scroll", &self.hscroll).on_scroll(move |_, _, cx| me.update(cx, |_, cx| cx.notify()));
+            body = body.child(divider()).child(
+                hstack()
+                    .grow()
+                    .child(vstack().grow().child(self.lanes_element(window, cx)).child(bar))
+                    .child(SizedPane::new(width).child(self.table(cx))),
+            );
         }
         key_scope("AnimPreview", &self.focus_root)
             .on_action(move |_: &act::PlayPause, _, cx| a.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.toggle_play(cx))))

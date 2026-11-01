@@ -8,17 +8,15 @@ use super::model::{Lane, NoteKind};
 pub const LABEL_WIDTH: f32 = 84.;
 pub const RIGHT_INSET: f32 = 14.;
 pub const TOP: f32 = 6.;
-pub const RULER_HEIGHT: f32 = 16.;
+pub const RULER_HEIGHT: f32 = 18.;
 pub const LANE_GAP: f32 = 4.;
 pub const BOTTOM: f32 = 8.;
-pub const PILL_HEIGHT: f32 = 22.;
+pub const PILL_HEIGHT: f32 = 26.;
 const ROW_GAP: f32 = 2.;
 const LANE_PAD: f32 = 3.;
-/// The table's row, its header, and the transport row and two dividers above the lanes (AP-NOTE-08).
-pub const ROW_HEIGHT: f32 = 30.;
+/// The table's header, and the transport row above the lanes (AP-NOTE-08).
 pub const TABLE_HEADER: f32 = 28.;
 pub const TRANSPORT_HEIGHT: f32 = 40.;
-pub const MIN_TABLE_ROWS: usize = 3;
 pub const MIN_LANES_HEIGHT: f32 = 64.;
 pub const DRAG_SLOP: f32 = 3.;
 const SNAP_PIXELS: f32 = 6.;
@@ -31,7 +29,8 @@ const MAX_ROWS: usize = 3;
 pub const BASE_PX_PER_FRAME: f32 = 14.;
 pub const ZOOM_MIN: f32 = 0.5;
 pub const ZOOM_MAX: f32 = 4.;
-const ZOOM_STEP: f32 = 1.25;
+/// The zooms a step goes through, as a browser's do: 50% to 400%.
+const ZOOM_LEVELS: [f32; 14] = [0.5, 0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5, 3., 4.];
 
 /// The whole width of the lanes' content for a viewport: the lanes' own width, or what `last_frame` frames need at
 /// `zoom`, whichever is more.
@@ -47,11 +46,17 @@ pub fn max_scroll(content: f32, viewport: f32) -> f32 {
     (content - viewport).max(0.)
 }
 
-/// A zoom one step in (`dir` > 0) or out (< 0), kept in range.
+/// A zoom one step in (`dir` > 0) or out (< 0): the next of the standard levels, so the zoom is always a round
+/// number (100%, 110%, 125%…) and a step in and a step out come back to it. Kept in range.
 pub fn zoom_step(zoom: f32, dir: i32) -> f32 {
-    let z = if dir > 0 { zoom * ZOOM_STEP } else if dir < 0 { zoom / ZOOM_STEP } else { zoom };
-    // Snapped to a hundredth, so a step in and a step out come back to the same number.
-    ((z * 100.).round() / 100.).clamp(ZOOM_MIN, ZOOM_MAX)
+    let next = if dir > 0 {
+        ZOOM_LEVELS.iter().copied().find(|&z| z > zoom + 1e-3)
+    } else if dir < 0 {
+        ZOOM_LEVELS.iter().rev().copied().find(|&z| z < zoom - 1e-3)
+    } else {
+        Some(zoom)
+    };
+    next.unwrap_or(zoom).clamp(ZOOM_MIN, ZOOM_MAX)
 }
 
 /// The scroll after the track grew from `old` to `new` wide, keeping the frame under `cursor` (a viewport x) where it was.
@@ -115,17 +120,15 @@ pub struct Layout {
     pub height: f32,
 }
 
-/// Splits the dock body's height into the lanes' band and the table (AP-NOTE-08): the table snaps to whole rows and
-/// keeps at least three; the lanes get the rest, at least 64 px, and scroll when their layout is taller.
-/// Returns `(lanes, table)`. An unknown body height gives the lanes their natural height.
-pub fn split(body: f32, natural: f32) -> (f32, f32) {
-    let avail = body - TRANSPORT_HEIGHT - 2.;
-    if avail <= 0. {
-        return (natural.max(MIN_LANES_HEIGHT), 0.);
-    }
-    let rows = ((avail - natural - TABLE_HEADER) / ROW_HEIGHT).floor().max(MIN_TABLE_ROWS as f32);
-    let table = TABLE_HEADER + rows * ROW_HEIGHT;
-    ((avail - table).max(MIN_LANES_HEIGHT), table)
+/// The note list's width beside the timeline when there is no properties panel to match (the Preview layout).
+pub const NOTE_LIST_DEFAULT: f32 = 520.;
+
+/// The lanes' band in the dock body (AP-NOTE-08): the note list sits beside the timeline, so the lanes have the
+/// body's height under the transport row and over the timeline's scroll bar, at least 64 px, and scroll when their
+/// layout is taller. An unknown body height gives them their natural height.
+pub fn lanes_band(body: f32, natural: f32) -> f32 {
+    let avail = body - TRANSPORT_HEIGHT - 2. - titanium::hscroll::BAR;
+    if avail <= 0. { natural.max(MIN_LANES_HEIGHT) } else { avail.max(MIN_LANES_HEIGHT) }
 }
 
 /// One step of a marker drag (AP-NOTE-27): where the dragged x is now, the frame it drops on and what it snapped to.
@@ -408,8 +411,14 @@ mod tests {
 
     #[test]
     fn zoom_steps_stay_in_range_and_come_back() {
-        assert_eq!(zoom_step(1., 1), 1.25);
+        assert_eq!(zoom_step(1., 1), 1.1);
         assert_eq!(zoom_step(zoom_step(1., 1), -1), 1.);
+        // Out four steps and back in four lands on 100%, not 99%.
+        let out = (0..4).fold(1., |z, _| zoom_step(z, -1));
+        assert_eq!(out, 0.67);
+        assert_eq!((0..4).fold(out, |z, _| zoom_step(z, 1)), 1.);
+        // An odd zoom steps to the next level.
+        assert_eq!(zoom_step(0.99, 1), 1.);
         assert_eq!(zoom_step(ZOOM_MAX, 1), ZOOM_MAX);
         assert_eq!(zoom_step(ZOOM_MIN, -1), ZOOM_MIN);
         assert_eq!(zoom_step(1., 0), 1.);
@@ -451,7 +460,7 @@ mod tests {
         let rows: Vec<usize> = l.pills.iter().map(|p| p.row).collect();
         assert_eq!(rows, [0, 1, 2, 0, 0]);
         // The lane is three pills tall, the dock below it.
-        assert!((l.height - (TOP + RULER_HEIGHT + LANE_GAP + 3. * 2. + 3. * 22. + 2. * 2. + BOTTOM)).abs() < 1e-3);
+        assert!((l.height - (TOP + RULER_HEIGHT + LANE_GAP + 3. * 2. + 3. * PILL_HEIGHT + 2. * 2. + BOTTOM)).abs() < 1e-3);
     }
 
     #[test]
@@ -514,20 +523,13 @@ mod tests {
     }
 
     #[test]
-    fn ap_note_08_the_table_snaps_to_whole_rows_and_the_lanes_scroll_when_squeezed() {
-        // Roomy: the lanes keep their height, the table takes whole rows of what is left.
-        let (lanes, table) = split(600., 100.);
-        assert!(lanes >= 100.);
-        assert!(((table - TABLE_HEADER) / ROW_HEIGHT).fract().abs() < 1e-4);
-        assert!((lanes + table - (600. - TRANSPORT_HEIGHT - 2.)).abs() < 1e-3);
-        // Tight: the table keeps three rows, the lanes shrink (to scroll), never below 64.
-        let (lanes, table) = split(300., 180.);
-        assert_eq!(table, TABLE_HEADER + 3. * ROW_HEIGHT);
-        assert!((MIN_LANES_HEIGHT..180.).contains(&lanes));
-        let (lanes, _) = split(200., 180.);
-        assert_eq!(lanes, MIN_LANES_HEIGHT);
-        // Unknown height.
-        assert_eq!(split(0., 90.), (90., 0.));
+    fn ap_note_08_the_lanes_have_the_body_under_the_transport_and_scroll_when_squeezed() {
+        // The list is beside them, so the lanes take the whole height under the transport row.
+        assert!((lanes_band(600., 100.) - (600. - TRANSPORT_HEIGHT - 2. - titanium::hscroll::BAR)).abs() < 1e-3);
+        // Tight: never below 64 (they scroll).
+        assert_eq!(lanes_band(90., 180.), MIN_LANES_HEIGHT);
+        // Unknown height: their natural height.
+        assert_eq!(lanes_band(0., 90.), 90.);
     }
 
     #[test]

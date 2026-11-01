@@ -113,8 +113,15 @@ pub struct Dock {
     // ── The table ──
     list: FlowListState,
     can_add: bool,
-    /// The dock body's height as last drawn: the lanes and the table split it (AP-NOTE-08).
+    /// The dock body's height as last drawn: the lanes take it under the transport row (AP-NOTE-08).
     body_height: f32,
+    /// The note list's width beside the timeline: the properties panel's above it, so the two line up and the
+    /// panel's splitter sizes both. `None` while the panel is hidden.
+    pub(crate) list_width: Option<f32>,
+    /// The timeline's scroll bar: it follows `scroll`, and a drag on it moves `scroll` (`bar_at` is where they last
+    /// agreed, so a move of the bar's own is told from one of the track's).
+    hscroll: titanium::hscroll::HScroll,
+    bar_at: f32,
 }
 
 impl Dock {
@@ -156,6 +163,9 @@ impl Dock {
             list: FlowListState::new(0),
             can_add: true,
             body_height: 0.,
+            list_width: None,
+            hscroll: titanium::hscroll::HScroll::new(),
+            bar_at: 0.,
         }
     }
 

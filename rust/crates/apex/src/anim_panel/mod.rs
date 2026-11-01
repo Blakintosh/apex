@@ -160,8 +160,26 @@ impl AssetEditor {
         let ui = self.anim.as_ref()?;
         let height = ui.dragging.unwrap_or_else(|| saved.dock_heights.get(DOCK_KEY).map_or(DOCK_DEFAULT, |h| h as f32).max(DOCK_MIN));
         let dock = ui.dock.clone();
-        // The preview in the editor, unless it's in its own window (then the dock takes the room).
-        let centre = match crate::preview::compact(self.id, cx) {
+        // The note list in the dock is as wide as the properties panel above it, so the two line up.
+        let list_width = panel_at.as_ref().map(|(w, _)| *w);
+        dock.update(cx, |d, cx| {
+            if d.list_width != list_width {
+                d.list_width = list_width;
+                cx.notify();
+            }
+        });
+        // The properties panel is the right column (AP-SHELL-26): hidden in the Preview layout, which gives the editor
+        // the room, and otherwise as wide as the column is fitted, behind its hairline splitter.
+        // The panel is a cached view of its own (views.rs): a press in the dock or a frame of the preview reuses it.
+        let panel = panel_at.map(|(width, split)| (width, split, cached_grow(&self.panel_view)));
+        let (split, panel) = match panel {
+            Some((width, split, panel)) => (split, Some(titanium::prelude::SizedPane::new(width).child(Card::new().flat().grow().child(panel)))),
+            None => (None, None),
+        };
+        // The preview in the editor, the properties panel beside it, and the dock across the whole width under both,
+        // so the timeline and its list have the window's width. With the preview in its own window, the dock takes
+        // the centre column's height instead.
+        let layout = match crate::preview::compact(self.id, cx) {
             Some(preview) => {
                 let this = cx.entity();
                 let (resize, release, double) = (this.clone(), this.clone(), this);
@@ -193,32 +211,33 @@ impl AssetEditor {
                     })
                     .on_double_click(move |_, cx| double.update(cx, |e, cx| e.toggle_dock_folded(cx)));
                 let dock_height = if folded && ui.dragging.is_none() { DOCK_FOLDED } else { height };
+                let top = hstack()
+                    .fill()
+                    .child(vstack().grow().child(Card::new().flat().child(header)).child(Card::new().flat().holed().grow().child(preview)))
+                    .children(split)
+                    .children(panel);
                 // The preview keeps at least 140 px: a tall dock gives way (AP-ANIM-11).
-                KeepRoom::new(Card::new().flat().holed().grow().child(preview), Card::new().flat().grow().child(cached_grow(&dock)), dock_height)
+                KeepRoom::new(top, Card::new().flat().grow().child(cached_grow(&dock)), dock_height)
                     .middle(splitter)
                     .top_min(PREVIEW_MIN)
                     .bottom_min(DOCK_FOLDED)
                     .into_any_element()
             }
-            None if folded => vstack().grow().child(Card::new().flat().height(DOCK_FOLDED).child(cached_grow(&dock))).into_any_element(),
-            None => vstack().grow().child(Card::new().flat().grow().child(cached_grow(&dock))).into_any_element(),
+            None => {
+                let dock = if folded {
+                    vstack().grow().child(Card::new().flat().height(DOCK_FOLDED).child(cached_grow(&dock)))
+                } else {
+                    vstack().grow().child(Card::new().flat().grow().child(cached_grow(&dock)))
+                };
+                hstack()
+                    .fill()
+                    .child(vstack().grow().child(Card::new().flat().child(header)).child(dock))
+                    .children(split)
+                    .children(panel)
+                    .into_any_element()
+            }
         };
-        // The properties panel is the right column (AP-SHELL-26): hidden in the Preview layout, which gives the editor
-        // the room, and otherwise as wide as the column is fitted, behind its hairline splitter.
-        // The panel is a cached view of its own (views.rs): a press in the dock or a frame of the preview reuses it.
-        let panel = panel_at.map(|(width, split)| (width, split, cached_grow(&self.panel_view)));
-        let (split, panel) = match panel {
-            Some((width, split, panel)) => (split, Some(titanium::prelude::SizedPane::new(width).child(Card::new().flat().grow().child(panel)))),
-            None => (None, None),
-        };
-        Some(
-            hstack()
-                .fill()
-                .child(vstack().grow().child(Card::new().flat().child(header)).child(centre))
-                .children(split)
-                .children(panel)
-                .into_any_element(),
-        )
+        Some(layout)
     }
 
     /// Double-click on the handle folds the dock to its transport row, or brings it back (AP-ANIM-11).
