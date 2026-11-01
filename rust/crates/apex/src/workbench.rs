@@ -683,6 +683,11 @@ impl Workbench {
                         match event {
                             TabEvent::Select(i) => b.tabs.select(i),
                             TabEvent::Close(i) => b.tabs.close(i),
+                            // A double-click keeps a preview tab open, as VS Code does.
+                            TabEvent::Keep(i) => {
+                                b.tabs.select(i);
+                                b.tabs.pin_active();
+                            }
                             TabEvent::Menu(_) => {}
                         }
                         b.forget_closed();
