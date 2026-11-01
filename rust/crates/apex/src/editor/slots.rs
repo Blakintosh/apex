@@ -39,8 +39,8 @@ pub fn colour_map_raw(store: &ap_model::store::AssetStore, material: &str) -> Op
     field(store.find_typed("image", &image)?, "baseImage")
 }
 
-/// The slots of a model: one per surface in name order, each with its line if one overrides it (the first line wins),
-/// then the lines for surfaces the model lacks, as the value holds them (AP-LINE-12).
+/// The slots of a model: one per surface in name order, each with its line if one overrides it (the first line wins).
+/// A line for a surface the model lacks overrides nothing, so it has no slot, as in APE; the value keeps it (AP-LINE-12).
 pub fn slots(items: &[&str], surfaces: &[String], exists: &dyn Fn(&str) -> bool) -> Vec<Slot> {
     let mut used = vec![false; items.len()];
     let mut out = Vec::with_capacity(surfaces.len());
@@ -65,12 +65,6 @@ pub fn slots(items: &[&str], surfaces: &[String], exists: &dyn Fn(&str) -> bool)
             }
             None => slot(surface, None),
         });
-    }
-    for (k, line) in items.iter().enumerate() {
-        if !used[k] {
-            let (surface, replacement) = lines::split_pair(line);
-            out.push(slot(surface, Some(replacement)));
-        }
     }
     out
 }
@@ -125,6 +119,8 @@ impl AssetEditor {
             if had {
                 // The model can't be read any more: back to the lines as the value holds them.
                 self.surfaces.remove(&i);
+                self.links = None;
+                self.inspector_gen += 1;
                 self.widgets.remove(&i);
                 self.ensure_widget(i, window, cx);
                 cx.notify();
@@ -132,6 +128,9 @@ impl AssetEditor {
             return;
         }
         self.surfaces.insert(i, names);
+        // The Inspector's Uses follow the slots now: drop the list made from the bare value.
+        self.links = None;
+        self.inspector_gen += 1;
         if !matches!(self.widgets.get(&i), Some(Widget::Slots(_))) {
             self.make_slots(i, window, cx);
         } else {
@@ -146,6 +145,24 @@ impl AssetEditor {
         let doc = self.document.read(cx);
         let exists = |name: &str| ref_exists(&doc.store, "material", name) || doc.shipped.contains("material", name);
         slots(&lines::items(value), surfaces, &exists)
+    }
+
+    /// Row `i`'s problem once its model's surfaces are read: the overrides it shows whose material isn't there, worded
+    /// as `lines::problem` words it. A line for a surface the model lacks has no slot, so it is no problem here, though
+    /// the validator (which reads no model) still counts it. `None` until the surfaces are in.
+    pub(super) fn slots_problem(&self, i: usize, cx: &App) -> Option<Option<String>> {
+        self.surfaces.get(&i)?;
+        let missing: Vec<String> = self
+            .slots_of(i, &self.states[i].value, cx)
+            .into_iter()
+            .filter(|s| !s.exists && !s.hidden())
+            .filter_map(|s| s.replacement.map(|r| r.to_string()))
+            .collect();
+        Some(match missing.as_slice() {
+            [] => None,
+            [one] => Some(format!("No material named ‘{one}’")),
+            _ => Some(format!("{} materials not found: {}", missing.len(), missing.join(", "))),
+        })
     }
 
     fn make_slots(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -379,18 +396,21 @@ mod tests {
     }
 
     #[test]
-    fn ap_line_12_every_surface_is_a_slot_with_its_line_and_extras_follow() {
+    fn ap_line_12_every_surface_is_a_slot_with_its_line_and_lines_for_other_surfaces_have_none() {
         let surfaces = vec!["mtl_body".to_owned(), "mtl_glass".to_owned()];
-        let items = ["mtl_glass mtl_clear", "mtl_lost nodraw", "mtl_glass mtl_other"];
+        let items = ["mtl_glass mtl_clear", "mtl_lost ghost", "mtl_glass mtl_other"];
         let out = slots(&items, &surfaces, &exists);
-        assert_eq!(out.len(), 4);
+        assert_eq!(out.len(), 2, "mtl_lost and the second mtl_glass line override nothing");
         assert_eq!((out[0].surface.as_ref(), out[0].replacement.clone()), ("mtl_body", None));
         assert_eq!(out[1].replacement.as_deref(), Some("mtl_clear"), "the first line wins");
-        assert_eq!(out[2].surface.as_ref(), "mtl_lost");
-        assert!(out[2].hidden());
-        assert!(!out[2].exists, "a hidden slot has nothing to open");
-        // The second line for a surface is one the model doesn't need: it follows, as the value holds it.
-        assert_eq!((out[3].surface.as_ref(), out[3].replacement.as_deref()), ("mtl_glass", Some("mtl_other")));
+        // Changing a slot leaves the lines it doesn't show in the value.
+        assert_eq!(apply(&items, "mtl_body", Some("nodraw")).len(), 4);
+    }
+
+    #[test]
+    fn a_hidden_slot_has_nothing_to_open() {
+        let out = slots(&["mtl_body nodraw"], &["mtl_body".to_owned()], &exists);
+        assert!(out[0].hidden() && !out[0].exists);
     }
 
     #[test]

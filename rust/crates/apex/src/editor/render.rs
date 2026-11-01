@@ -531,10 +531,12 @@ impl AssetEditor {
         let def = &self.form.props[p].def;
         let st = &self.states[p];
         let this = cx.entity();
+        let slots = matches!(self.widgets.get(&p), Some(Widget::Slots(_)));
+        let problem = if slots { self.slots_problem(p, cx).unwrap_or_else(|| st.problem.clone()) } else { st.problem.clone() };
         let mut row = PropertyRow::new(("prop", p), def.label.clone(), column)
             .tip(def.key.clone(), def.description.clone(), def.default.clone())
             .tip_note(form::extension_note(def).unwrap_or_default())
-            .problem(st.problem.clone())
+            .problem(problem)
             .inherited(st.inherited() && !st.own)
             .selected(self.selected == Some(p))
             .on_select(move |_, cx| this.update(cx, |e, cx| e.select(p, cx)));

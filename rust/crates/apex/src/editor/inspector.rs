@@ -2,7 +2,7 @@
 //! problems, and its links: the assets it uses, the ones that use it, and its family.
 
 use ap_gdf::PropertyKind;
-use ap_model::lines;
+use ap_model::lines::{self, LineShape};
 use ap_model::record::RecordId;
 use titanium::prelude::*;
 
@@ -105,12 +105,20 @@ impl AssetEditor {
             return (uses, Vec::new(), Vec::new());
         }
         let mut uses = Vec::new();
-        for (p, st) in self.form.props.iter().zip(&self.states) {
+        for (i, (p, st)) in self.form.props.iter().zip(&self.states).enumerate() {
             if st.hidden || st.value.is_empty() {
                 continue;
             }
             let names: Vec<(String, &str)> = match kind_of(&p.def) {
                 FieldKind::Ref => vec![(st.value.clone(), p.def.ref_type.as_str())],
+                // Once the model's surfaces are read, a skinOverride uses what its slots draw: a line for a surface the
+                // model lacks overrides nothing.
+                FieldKind::Lines if self.surfaces.contains_key(&i) && lines::shape_of(&p.def) == LineShape::SkinOverride => self
+                    .slots_of(i, &st.value, cx)
+                    .into_iter()
+                    .filter(|s| !s.hidden())
+                    .filter_map(|s| s.replacement.map(|r| (r.to_string(), "material")))
+                    .collect(),
                 FieldKind::Lines => {
                     let shape = lines::shape_of(&p.def);
                     lines::items(&st.value)
