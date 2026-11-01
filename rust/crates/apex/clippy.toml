@@ -2,7 +2,7 @@
 # sources in titanium-kit's crates/titanium-lint/clippy/) and run it again.
 # Tier: UI app (apex). Screens compose Titanium, never raw GPUI elements, and never touch the disk, processes or the
 # clock.
-# Styled methods from gpui-pre 0.3.9 (gpui-pre-macros 0.3.9) and gpui-base 0.7.3. Globs aren't supported, so every
+# Styled methods from gpui-pre 0.3.10 (gpui-pre-macros 0.3.10) and gpui-base 0.8.1. Globs aren't supported, so every
 # method is listed.
 
 allow-unwrap-in-tests = true
