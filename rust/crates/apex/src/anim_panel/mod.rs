@@ -184,6 +184,7 @@ impl AssetEditor {
                 let this = cx.entity();
                 let (resize, release, double) = (this.clone(), this.clone(), this);
                 let splitter = RowSplitter::new("dock-split", if folded { DOCK_FOLDED } else { height })
+                    .hairline()
                     .on_resize(move |h, _, cx| {
                         resize.update(cx, |e, cx| {
                             if let Some(ui) = &mut e.anim {
@@ -389,7 +390,8 @@ impl AssetEditor {
                     cx.notify();
                 })
             });
-        let mut card = vstack().border(Border::Default).radius(Radius::Lg).child(header);
+        // No box per section: the header, its rows straight under it, and a hairline before the next section.
+        let mut card = vstack().child(header);
         if !folded {
             let mut rows = vstack().pad_x(Space::S3).pad_y(Space::S2).gap(Space::S2);
             for line in lines {
@@ -406,9 +408,9 @@ impl AssetEditor {
                     Line::Matrix(_) | Line::Section(_) | Line::Off(_) | Line::Notice(..) => {}
                 }
             }
-            card = card.child(divider()).child(rows);
+            card = card.child(rows);
         }
-        vstack().pad_x(Space::S2).pad_y(Space::S1).child(card).into_any_element()
+        card.child(divider()).into_any_element()
     }
 
     /// A row of a card (AP-ANIM-07): a switch is its knob and label on one line; any other value is its label above

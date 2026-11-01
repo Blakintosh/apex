@@ -430,22 +430,22 @@ impl Dock {
                 .child(IconButton::new("dock-step-forward", Icon::StepForward, "Next frame (→ or .)").on_click(move |_, _, cx| {
                     f.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.step(1, cx)));
                 }))
-                .child(text(Text::MonoSmall, self.label.clone()).fg(Fg::Muted))
-                .child(divider());
+                .child(text(Text::MonoSmall, self.label.clone()).fg(Fg::Muted));
         }
-        // The row's blank stretch folds the dock on a double-click, as the handle does (AP-ANIM-11).
+        // The row's blank stretch folds the dock on a double-click, as the handle does (AP-ANIM-11); it pushes the
+        // title and the zoom to the right.
         let editor = self.editor.clone();
         row = row
+            .child(titanium::preview_parts::ActiveSpacer::new("dock-transport-space").on_double_click(move |_, cx| {
+                editor.update(cx, |e, cx| e.toggle_dock_folded(cx)).ok();
+            }))
             .child(
                 hstack()
                     .gap(Space::S1_5)
                     .align(Align::Center)
                     .child(text(Text::BodyStrong, "Notetracks").tooltip(tip.clone()))
                     .child(text(Text::Body, count).fg(Fg::Subtle).truncate().tooltip(tip)),
-            )
-            .child(titanium::preview_parts::ActiveSpacer::new("dock-transport-space").on_double_click(move |_, cx| {
-                editor.update(cx, |e, cx| e.toggle_dock_folded(cx)).ok();
-            }));
+            );
         if self.has_clip && self.last_frame > 0 {
             let (out, inn) = (this.clone(), this.clone());
             let at = |d: &Dock| (LABEL_WIDTH + d.width) / 2.;
@@ -469,7 +469,7 @@ impl Dock {
         }
         let add = this;
         let mut button = Button::new("add-note", "+ Add note")
-            .kind(ButtonKind::Ghost)
+            .kind(ButtonKind::Secondary)
             .size(ControlSize::Compact)
             .tooltip(model::add_tip(self.frame))
             .on_click(move |_, window, cx| add.update(cx, |d, cx| d.add_at_playhead(window, cx)));
