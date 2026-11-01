@@ -203,9 +203,9 @@ mod tests {
     }
 
     #[test]
-    fn ap_theme_08_data_is_mono_in_plex_and_the_ui_face_is_windows_own() {
-        assert_eq!(Text::Mono.family(), "IBM Plex Mono");
-        assert_eq!(Text::MonoSmall.family(), "IBM Plex Mono");
+    fn ap_theme_08_data_is_mono_in_lilex_and_the_ui_face_is_windows_own() {
+        assert_eq!(Text::Mono.family(), "Lilex");
+        assert_eq!(Text::MonoSmall.family(), "Lilex");
         // The Titanium look sets UI text in Segoe UI Variable (0.4.4: Geist, then Segoe UI Variable).
         assert!(Text::Body.family().starts_with("Segoe UI"));
     }
