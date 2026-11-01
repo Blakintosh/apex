@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use ap_model::chips::QueryChips;
-use ap_model::query::{self, Existing, Facet, Matcher, QueryToken};
+use ap_model::query::{self, Existing, Facet, Matcher, QueryToken, TokenKind};
 use ap_model::record::{GdtId, RecordId};
 use ap_model::store::UNKNOWN_TYPE;
 use titanium::prelude::*;
@@ -505,7 +505,18 @@ impl Explorer {
 
     /// The chips for the search box: (label, "Remove {raw}").
     pub fn chips(&self) -> Vec<Chip> {
-        self.chips.chips().iter().map(|c| Chip::new(c.label(), c.remove_name())).collect()
+        self.chips
+            .chips()
+            .iter()
+            .map(|c| {
+                let label = match c.kind() {
+                    TokenKind::Type => format!("type: {}", c.label()),
+                    TokenKind::Gdt => format!("gdt: {}", c.label()),
+                    _ => c.label(),
+                };
+                Chip::new(label, c.remove_name())
+            })
+            .collect()
     }
 
     fn on_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {

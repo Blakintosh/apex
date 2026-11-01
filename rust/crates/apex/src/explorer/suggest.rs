@@ -1,6 +1,7 @@
 //! Suggestions for the search boxes (the Explorer's and the search dialog's): focusing an empty box or typing part of a
 //! filter prefix lists the prefixes with what each does; after `gdt:`, `type:` or `is:` it lists the values the loaded
-//! project has, with their counts. ↑/↓ move, Tab or Enter completes the highlighted entry, Esc closes.
+//! project has, with their counts; a `type:` or `gdt:` value is offered as typed first, so Enter keeps it and the names it
+//! matches are below. ↑/↓ move, Tab or Enter completes the highlighted entry, Esc closes.
 //!
 //! What is suggested and what completing does are plain functions over the text, so both boxes behave alike and the
 //! logic is tested without a window. `suggest_view.rs` draws the popup.
@@ -107,12 +108,16 @@ pub fn suggest(text: &str, options: &Options) -> Option<Suggestions> {
     };
     let prefix = token[..colon].to_ascii_lowercase();
     let value = token[colon + 1..].trim_start_matches('"').to_ascii_lowercase();
+    // What the list is of, for the typed value's own entry ("Every GDT whose name has “uzu”").
+    let mut kind = "";
     let (heading, mut entries): (&'static str, Vec<Entry>) = match prefix.as_str() {
         "type" | "t" => {
+            kind = "type";
             let found = ranked(options.types.iter().map(|t| (t.label.to_ascii_lowercase(), t)), &value);
             ("Asset types", found.into_iter().map(|t| value_entry(&t.label, "", Some(t.count), &t.token)).collect())
         }
         "gdt" | "g" => {
+            kind = "GDT";
             let found = ranked(options.gdts.iter().map(|g| (g.tip.to_ascii_lowercase(), g)), &value);
             ("GDTs", found.into_iter().map(|g| value_entry(&g.label, &g.folder, Some(g.count), &g.token)).collect())
         }
@@ -128,6 +133,14 @@ pub fn suggest(text: &str, options: &Options) -> Option<Suggestions> {
     }
     let more = entries.len().saturating_sub(VALUE_LIMIT);
     entries.truncate(VALUE_LIMIT);
+    // A type or GDT value being typed is itself the first entry, so Enter keeps `gdt:uzu` as typed and the names it
+    // matches are below it to pick. Not when it already names one of them exactly: that entry is the same filter.
+    let exact = entries.iter().any(|e| e.label.eq_ignore_ascii_case(&value));
+    if !kind.is_empty() && !value.is_empty() && !exact {
+        let closed = if query::has_open_quote(token) { format!("{token}\"") } else { token.to_owned() };
+        let detail = format!("Every {kind} whose name has “{}”", closed[colon + 1..].trim_matches('"'));
+        entries.insert(0, Entry { label: closed.clone(), detail, count: None, insert: format!("{closed} "), prefix: false });
+    }
     Some(Suggestions { heading, entries, start, more })
 }
 
@@ -314,7 +327,7 @@ mod tests {
         assert_eq!(types.entries[0].count, Some(40));
         assert_eq!(types.heading, "Asset types");
         let narrowed = suggest("type:wea", &options()).unwrap();
-        assert_eq!(labels(&narrowed), ["weapon", "weaponcamo"]);
+        assert_eq!(labels(&narrowed), ["type:wea", "weapon", "weaponcamo"], "what was typed, then what it matches");
         let gdts = suggest("gdt:", &options()).unwrap();
         assert_eq!(labels(&gdts), ["anov94", "zm weapons", "zm_castle"]);
         assert_eq!(gdts.entries[0].detail, "source_data");
@@ -324,17 +337,17 @@ mod tests {
 
     #[test]
     fn ap_srch_16_a_short_prefix_alias_and_any_case_work() {
-        assert_eq!(labels(&suggest("T:XM", &options()).unwrap()), ["xmodel"]);
-        assert_eq!(labels(&suggest("g:anov", &options()).unwrap()), ["anov94"]);
+        assert_eq!(labels(&suggest("T:XM", &options()).unwrap()), ["T:XM", "xmodel"]);
+        assert_eq!(labels(&suggest("g:anov", &options()).unwrap()), ["g:anov", "anov94"]);
     }
 
     #[test]
     fn ap_srch_16_a_gdt_is_found_by_its_name_or_any_part_of_its_path() {
-        assert_eq!(labels(&suggest("gdt:zm_c", &options()).unwrap()), ["zm_castle"]);
+        assert_eq!(labels(&suggest("gdt:zm_c", &options()).unwrap())[1..], ["zm_castle"]);
         // Begins the file name first, then contains.
-        assert_eq!(labels(&suggest("gdt:zm", &options()).unwrap()), ["zm weapons", "zm_castle"]);
-        assert_eq!(labels(&suggest("gdt:source_data/zm", &options()).unwrap()), ["zm weapons", "zm_castle"]);
-        assert_eq!(labels(&suggest("gdt:castle", &options()).unwrap()), ["zm_castle"]);
+        assert_eq!(labels(&suggest("gdt:zm", &options()).unwrap())[1..], ["zm weapons", "zm_castle"]);
+        assert_eq!(labels(&suggest("gdt:source_data/zm", &options()).unwrap())[1..], ["zm weapons", "zm_castle"]);
+        assert_eq!(labels(&suggest("gdt:castle", &options()).unwrap())[1..], ["zm_castle"]);
     }
 
     #[test]
@@ -348,17 +361,32 @@ mod tests {
     #[test]
     fn ap_srch_16_completing_a_value_writes_the_token_and_the_space_that_ends_it() {
         let s = suggest("gdt:anov", &options()).unwrap();
-        assert_eq!(complete("gdt:anov", &s, 0).unwrap(), "gdt:anov94 ");
+        assert_eq!(complete("gdt:anov", &s, 1).unwrap(), "gdt:anov94 ");
         let s = suggest("type:wea", &options()).unwrap();
-        assert_eq!(complete("type:wea", &s, 1).unwrap(), "type:weaponcamo ");
+        assert_eq!(complete("type:wea", &s, 2).unwrap(), "type:weaponcamo ");
         assert!(complete("type:wea", &s, 5).is_none());
+    }
+
+    #[test]
+    fn enter_keeps_a_typed_type_or_gdt_value_as_it_is_and_the_matches_are_below() {
+        let o = options();
+        let s = suggest("gdt:anov", &o).unwrap();
+        assert_eq!(s.entries[0].detail, "Every GDT whose name has “anov”");
+        assert_eq!(Pick::default().press(Key::Enter, "gdt:anov", &o), Reply::Complete("gdt:anov ".into()));
+        let mut pick = Pick::default();
+        pick.press(Key::Down, "gdt:anov", &o);
+        assert_eq!(pick.press(Key::Enter, "gdt:anov", &o), Reply::Complete("gdt:anov94 ".into()), "down picks a match");
+        assert_eq!(labels(&suggest("gdt:ANOV94", &o).unwrap()), ["anov94"], "naming one exactly adds nothing");
+        assert_eq!(labels(&suggest("is:ch", &o).unwrap()), ["changed"], "is: has fixed values");
+        assert!(!labels(&suggest("gdt:", &o).unwrap()).contains(&"gdt:"), "nothing typed yet");
     }
 
     #[test]
     fn ap_srch_16_a_quoted_value_with_a_space_is_one_token() {
         let s = suggest("type:xanim gdt:\"zm w", &options()).unwrap();
-        assert_eq!(labels(&s), ["zm weapons"]);
-        assert_eq!(complete("type:xanim gdt:\"zm w", &s, 0).unwrap(), "type:xanim gdt:\"zm weapons\" ");
+        assert_eq!(labels(&s), ["gdt:\"zm w\"", "zm weapons"], "the typed value's quote is closed");
+        assert_eq!(complete("type:xanim gdt:\"zm w", &s, 0).unwrap(), "type:xanim gdt:\"zm w\" ");
+        assert_eq!(complete("type:xanim gdt:\"zm w", &s, 1).unwrap(), "type:xanim gdt:\"zm weapons\" ");
     }
 
     #[test]

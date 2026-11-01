@@ -27,7 +27,7 @@ use std::time::SystemTime;
 pub use json::{ParseError, parse, to_json};
 pub use load::{BlockReason, LoadOutcome, Loaded, WritesBlocked, load};
 pub use model::{
-    DockHeights, EXPLORER_WIDTH_RANGE, PREVIEW_HEIGHT_RANGE, RECENT_MAX, RIGHT_COLUMN_WIDTH_RANGE, RecentEntry,
+    DockHeights, EXPLORER_DEFAULT_WIDTH, EXPLORER_WIDTH_RANGE, PREVIEW_HEIGHT_RANGE, RECENT_MAX, RIGHT_COLUMN_WIDTH_RANGE, RecentEntry,
     SCHEMA_VERSION, Timestamp, UiSettings, WindowPlacement,
 };
 pub use paths::{

@@ -381,7 +381,7 @@ impl Workbench {
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
                     .label("Resize the Explorer")
                     .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
-                    .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(248.0, cx))),
+                    .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(ap_files::settings::EXPLORER_DEFAULT_WIDTH, cx))),
                 Edge::Leading,
             ))
             .child(gutter())

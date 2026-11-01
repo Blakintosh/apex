@@ -67,7 +67,7 @@ fn with_version(golden: &str) -> String {
 #[test]
 fn ap_set_01_defaults_are_0_4_4s() {
     let s = UiSettings::default();
-    assert_eq!((s.explorer_width, s.right_column_width, s.preview_pane_height), (248.0, 352.0, None));
+    assert_eq!((s.explorer_width, s.right_column_width, s.preview_pane_height), (322.0, 352.0, None));
     assert!(s.explorer_visible && s.inspector_visible && s.sync_with_radiant);
     assert_eq!((s.grouping.as_str(), s.theme.as_str(), s.preview_light_state.as_str()), ("Gdt", "System", "Morning"));
     assert!(!s.preview_floating && s.preview_window.is_none());
@@ -81,7 +81,9 @@ fn ap_set_01_defaults_are_0_4_4s() {
 
 #[test]
 fn ap_set_01_a_fresh_file_is_0_4_4s_text_plus_the_schema_version() {
-    assert_eq!(to_json(&UiSettings::default()), with_version(DEFAULTS_044));
+    // Apex's Explorer starts wider than 0.4.4's (EXPLORER_DEFAULT_WIDTH); the rest is 0.4.4's text.
+    let golden = DEFAULTS_044.replacen("\"ExplorerWidth\": 248,", "\"ExplorerWidth\": 322,", 1);
+    assert_eq!(to_json(&UiSettings::default()), with_version(&golden));
 }
 
 #[test]
@@ -100,7 +102,7 @@ fn the_default_viewhands_are_written_only_once_set_and_the_preference_only_when_
 #[test]
 fn ap_set_12_a_fresh_0_4_4_file_reads_as_the_defaults() {
     let read = parse(DEFAULTS_044).unwrap();
-    assert_eq!(read, UiSettings::default());
+    assert_eq!(read, UiSettings { explorer_width: 248.0, ..UiSettings::default() }, "its 248 is kept, as a saved width");
     assert_eq!(read.schema_version, 0, "0.4.4 wrote no version");
 }
 
@@ -155,7 +157,7 @@ fn ap_set_12_missing_keys_take_the_defaults_and_null_counts_as_missing() {
 #[test]
 fn ap_set_12_keys_are_case_sensitive_as_in_system_text_json() {
     let s = parse(r#"{"explorerWidth": 500}"#).unwrap();
-    assert_eq!(s.explorer_width, 248.0, "a lower-case key is not the property");
+    assert_eq!(s.explorer_width, EXPLORER_DEFAULT_WIDTH, "a lower-case key is not the property");
     assert!(s.extra.contains_key("explorerWidth"));
 }
 

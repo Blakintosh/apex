@@ -19,6 +19,8 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The most assets `Recent` holds (AP-SET-13).
 pub const RECENT_MAX: usize = 30;
 
+/// The Explorer's width on a fresh install and after a double-click on its splitter: 0.4.4's 248, 30% wider.
+pub const EXPLORER_DEFAULT_WIDTH: f64 = 322.0;
 /// The Explorer's width is restored within this range (AP-SET-09).
 pub const EXPLORER_WIDTH_RANGE: (f64, f64) = (220.0, 600.0);
 /// The right column's width is restored within this range (AP-SET-09).
@@ -301,7 +303,7 @@ pub struct UiSettings {
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
-            explorer_width: 248.0,
+            explorer_width: EXPLORER_DEFAULT_WIDTH,
             right_column_width: 352.0,
             preview_pane_height: None,
             explorer_visible: true,
