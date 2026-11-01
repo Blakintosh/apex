@@ -243,12 +243,9 @@ impl Workbench {
     }
 
     /// Esc with the keyboard in the window itself: closes the top layer by [`ORDER`] and says whether it did. A dialog
-    /// or the palette holds the keyboard and closes on its own Esc, so the window leaves it alone; What's new and
-    /// About, popups, go first.
+    /// or the palette holds the keyboard and closes on its own Esc, so the window leaves it alone (What's new and About
+    /// are dialogs).
     pub(crate) fn dismiss_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.close_popups(window, cx) {
-            return true;
-        }
         let dialog_open = titanium::overlay::is_dialog_open(window, cx);
         let alert = self.persist.read(cx).has_alerts();
         // Every dialog and the palette are one stack in the kit: any open one stands for the first of them.

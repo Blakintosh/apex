@@ -26,7 +26,7 @@ use updates::AppUpdateIo;
 use crate::commands::Command;
 use crate::persist::AlertAction;
 use crate::persist::settings;
-use crate::updates::{APP_VERSION, Notes, Updates, UpdatesEvent};
+use crate::updates::{APP_VERSION, Updates, UpdatesEvent};
 use crate::workbench::{Install, Workbench};
 
 use panes::Pane;
@@ -44,10 +44,6 @@ pub struct Chrome {
     pub(crate) locate_focused: std::cell::Cell<bool>,
     /// The start page is showing sample data instead of an install (AP-BOOT-07).
     pub(crate) sample: bool,
-    /// What's new is open now (a popup under the mark).
-    pub(crate) whats_new_open: bool,
-    /// About is open now (a popup under the mark).
-    pub(crate) about_open: bool,
     /// The window title last set.
     title: String,
     /// The pane F6 last moved to.
@@ -141,8 +137,6 @@ impl Chrome {
             locating: false,
             locate_focused: std::cell::Cell::new(false),
             sample: false,
-            whats_new_open: false,
-            about_open: false,
             title: String::new(),
             pane: None,
             focus_search: false,
@@ -236,10 +230,7 @@ impl Workbench {
                 updates.update(cx, |u, cx| u.check_now(true, cx));
             }
             Command::WhatsNew => self.show_whats_new(window, cx),
-            Command::About => {
-                self.chrome.whats_new_open = false;
-                self.chrome.about_open = true;
-            }
+            Command::About => self.show_about(window, cx),
             // Saved as System by the persistence code; applied here from the window's own appearance.
             Command::ThemeSystem => self.follow_system_theme(window, cx),
             // Alt+F4 and File > Exit close the way the caption's ✕ does: the journal flushed, the confirms asked (AP-WIN-16).
@@ -610,62 +601,40 @@ impl Workbench {
 
     // ── What's new (AP-SHELL-37, AP-UPD-20) ──────────────────────────────────────────────────────────────────────
 
-    fn show_whats_new(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.chrome.whats_new_open {
+    /// What's new as a dialog in the middle of the window. Opening it marks this version seen, so it opens by itself
+    /// once per update even when the notes can't be read; Help > What's new opens it again.
+    fn show_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if titanium::overlay::is_dialog_open(window, cx) {
             return;
         }
-        self.chrome.about_open = false;
-        self.chrome.whats_new_open = true;
-        let updates = self.chrome.updates.clone();
-        updates.update(cx, |u, cx| u.load_notes(cx));
-    }
-
-    /// The notes arrived: the popup shows them, and the version is marked seen (only now that notes were shown, so a
-    /// failed read tries again next start).
-    fn whats_new_arrived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.chrome.whats_new_open {
-            return;
-        }
-        if matches!(self.chrome.updates.read(cx).notes, Notes::Shown { .. })
-            && let Some(s) = settings::get(cx)
-        {
+        if let Some(s) = settings::get(cx) {
             s.update(cx, |s, _| s.save_now(|u| u.last_seen_version = Some(APP_VERSION.to_owned())));
         }
+        let updates = self.chrome.updates.clone();
+        updates.update(cx, |u, cx| u.load_notes(cx));
+        let back = cx.entity();
+        titanium::overlay::open_dialog(window, cx, move |_, cx| {
+            DialogSpec::message(format!("What's new in {APP_VERSION}"), updates_view::whats_new_body(&updates, cx), "Close")
+                .on_close(crate::dialogs::refocus(&back))
+        });
+    }
+
+    /// The notes arrived: the open dialog draws them.
+    fn whats_new_arrived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.refresh();
         cx.notify();
     }
 
-    /// Closes What's new or About (a click outside, Esc, a second Esc); true when one was open (AP-DOCK-10).
-    pub(crate) fn close_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let open = self.chrome.whats_new_open || self.chrome.about_open;
-        if open {
-            self.chrome.whats_new_open = false;
-            self.chrome.about_open = false;
-            self.refocus(window, cx);
-            cx.notify();
+    /// About Apex as a dialog in the middle of the window.
+    fn show_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if titanium::overlay::is_dialog_open(window, cx) {
+            return;
         }
-        open
-    }
-
-    /// What's new or About, under the mark, closing on a click anywhere else (AP-SHELL-08, AP-SHELL-37).
-    pub(crate) fn chrome_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (card, label) = if self.chrome.whats_new_open {
-            (updates_view::whats_new_card(&self.chrome.updates, cx), format!("What's new in {APP_VERSION}"))
-        } else if self.chrome.about_open {
-            (updates_view::about_card(), format!("Apex {APP_VERSION}"))
-        } else {
-            return None;
-        };
-        let me = cx.entity();
-        Some(
-            titanium::shell::Popup::new("mark-popup", updates_view::POPUP_AT, updates_view::POPUP_WIDTH, card)
-                .label(label)
-                .on_dismiss(move |window, cx| {
-                    me.update(cx, |b, cx| {
-                        b.close_popups(window, cx);
-                    });
-                })
-                .into_any_element(),
-        )
+        let back = cx.entity();
+        titanium::overlay::open_dialog(window, cx, move |_, _| {
+            DialogSpec::message(format!("Apex {APP_VERSION}"), text(Text::Body, updates_view::ABOUT_LINE), "Close")
+                .on_close(crate::dialogs::refocus(&back))
+        });
     }
 
     /// "Look around with sample data" (AP-BOOT-07).

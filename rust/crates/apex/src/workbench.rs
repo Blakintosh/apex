@@ -776,8 +776,7 @@ impl Workbench {
                 .fill()
                 .child(TitleBar::new().caption(40.).left(self.menus(cx)).right(self.chrome_title_right(cx)))
                 // The card sits 8 px in from the window's right, top and bottom (AP-SHELL-04).
-                .child(titanium::workspace::WorkArea::new(sidebar, card))
-                .children(self.chrome_popup(cx)),
+                .child(titanium::workspace::WorkArea::new(sidebar, card)),
         )
     }
 }

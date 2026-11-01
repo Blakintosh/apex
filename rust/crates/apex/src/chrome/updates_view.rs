@@ -5,7 +5,7 @@
 use titanium::prelude::*;
 use updates::{Block, BlockKind, UpdateEvent, UpdateState};
 
-use crate::updates::{APP_VERSION, Notes, Updates, UpdatesEvent};
+use crate::updates::{Notes, Updates, UpdatesEvent};
 
 /// A click handler that sends `event` to Apex's updater.
 fn send<E: ?Sized>(updates: &Entity<Updates>, event: fn() -> UpdateEvent) -> impl Fn(&E, &mut Window, &mut App) + 'static {
@@ -230,10 +230,6 @@ fn block(b: &Block) -> AnyElement {
     }
 }
 
-/// The popup's width and where its corner sits: under the mark at the window's top-left (AP-SHELL-37).
-pub const POPUP_WIDTH: f32 = 420.;
-pub const POPUP_AT: (f32, f32) = (8., 36.);
-
 /// The notes' scroll area is this high at most (`ListHeight::Tall`, 380).
 #[cfg(test)]
 pub const NOTES_HEIGHT: f32 = 380.;
@@ -257,9 +253,9 @@ fn notes_body(state: &Notes) -> AnyElement {
     }
 }
 
-/// What's new for this version as the card under the mark: "What's new in <version>", the notes (or "Loading the
-/// release notes…" or the reason), and a link to every release (https only).
-pub fn whats_new_card(updates: &Entity<Updates>, cx: &App) -> AnyElement {
+/// What's new's dialog body (the dialog's title names the version): the notes (or "Loading the release notes…" or the
+/// reason), and a link to every release (https only).
+pub fn whats_new_body(updates: &Entity<Updates>, cx: &App) -> AnyElement {
     let state = updates.read(cx).notes.clone();
     let page = updates.read(cx).releases_page();
     let link = shows_link(&state).then(|| {
@@ -270,24 +266,10 @@ pub fn whats_new_card(updates: &Entity<Updates>, cx: &App) -> AnyElement {
                 .on_click(move |_, _, cx| open_release_link(cx, &page)),
         )
     });
-    vstack()
-        .gap(Space::S2)
-        .child(text(Text::Subhead, format!("What's new in {APP_VERSION}")))
-        .child(notes_body(&state))
-        .children(link)
-        .into_any_element()
+    vstack().gap(Space::S2).child(notes_body(&state)).children(link).into_any_element()
 }
 
-/// About Apex under the mark: "Apex <version>" and what it replaces.
-pub fn about_card() -> AnyElement {
-    vstack()
-        .gap(Space::S1)
-        .child(text(Text::Subhead, format!("Apex {APP_VERSION}")))
-        .child(text(Text::Caption, ABOUT_LINE).fg(Fg::Muted))
-        .into_any_element()
-}
-
-/// About's second line.
+/// About's line, under the "Apex <version>" title.
 pub const ABOUT_LINE: &str = "Replaces the Asset Property Editor in the Black Ops III mod tools.";
 
 #[cfg(test)]
@@ -325,8 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn ap_shell_37_and_08_the_popups_are_420_wide_and_say_what_0_4_4_says() {
-        assert_eq!(POPUP_WIDTH, 420.);
+    fn ap_shell_37_and_08_what_new_and_about_say_what_0_4_4_says() {
         assert_eq!(NOTES_HEIGHT, 380.);
         assert_eq!(ABOUT_LINE, "Replaces the Asset Property Editor in the Black Ops III mod tools.");
     }
