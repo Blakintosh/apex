@@ -4,7 +4,6 @@
 //! one native message box, since nothing is left to draw one, after the session journal is flushed (the hook
 //! `persist/session.rs` chains). Background work is wrapped by `guard.rs` and logged as an unobserved task.
 
-use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -19,26 +18,7 @@ const MAX_LOGS_PER_RUN: usize = 50;
 /// How long after a command ran a failure is blamed on it (AP-BOOT-13).
 const RECENT_COMMAND_MS: u64 = 2000;
 
-thread_local! {
-    /// The command run last and when (the app clock's milliseconds): commands and the failures they cause are the UI
-    /// thread's.
-    static LAST_COMMAND: RefCell<Option<(String, u64)>> = const { RefCell::new(None) };
-    /// How many [`guarded`] calls this thread is inside.
-    static GUARD: Cell<u32> = const { Cell::new(0) };
-    /// How many pieces of background work (`guard.rs`) this thread is inside.
-    static BACKGROUND: Cell<u32> = const { Cell::new(0) };
-    /// What the work this thread is running is for ("preview of x (xmodel)"): the crash log's context names it.
-    static LABEL: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// What the last panic on this thread left behind.
-    static LAST: RefCell<Last> = const { RefCell::new(Last { log: None, message: String::new(), area: None, recoverable: true }) };
-}
-
-struct Last {
-    log: Option<PathBuf>,
-    message: String,
-    area: Option<&'static str>,
-    recoverable: bool,
-}
+use ap_files::crash::thread_state as ts;
 
 /// What a caught panic leaves behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,7 +92,7 @@ fn area_of_path(path: &str) -> Option<&'static str> {
 /// Remembers the command that is about to run: a failure in the next two seconds is reported by its name.
 pub fn note_command(name: &str) {
     let at = crate::clock::now().0;
-    LAST_COMMAND.with(|last| *last.borrow_mut() = Some((name.to_owned(), at)));
+    ts::set_last_command(name.to_owned(), at);
 }
 
 fn recent_command(last: Option<&(String, u64)>, now: u64) -> Option<String> {
@@ -122,7 +102,7 @@ fn recent_command(last: Option<&(String, u64)>, now: u64) -> Option<String> {
 /// The command run in the last two seconds, if any.
 pub fn recent_command_name() -> Option<String> {
     let now = crate::clock::now().0;
-    LAST_COMMAND.with(|last| recent_command(last.borrow().as_ref(), now))
+    recent_command(ts::last_command().as_ref(), now)
 }
 
 /// The banner for a recovered failure (AP-BOOT-13): its text, then the tooltip (`<Type>: <message>`, then the log's
@@ -145,18 +125,18 @@ pub fn recovered_banner(failure: &Failure, command: Option<&str>, session_kept: 
 /// Runs `work` as background work: a panic in it that something catches (`guard.rs`) is logged as an unobserved task
 /// and nothing else is shown (AP-BOOT-11).
 pub fn background<R>(work: impl FnOnce() -> R) -> R {
-    BACKGROUND.with(|b| b.set(b.get() + 1));
+    ts::background_depth(true);
     let result = catch_unwind(AssertUnwindSafe(work));
-    BACKGROUND.with(|b| b.set(b.get().saturating_sub(1)));
+    ts::background_depth(false);
     result.unwrap_or_else(|payload| resume_unwind(payload))
 }
 
 /// Runs `work` under `label`: a panic in it is written to the crash log as `<context>: <label>` (AP-PREV-08, C#
 /// `CrashGuard.WriteLog(ex, "preview of {name} ({type})")`).
 pub fn labelled<R>(label: String, work: impl FnOnce() -> R) -> R {
-    let before = LABEL.with(|l| l.replace(Some(label)));
+    let before = ts::swap_label(Some(label));
     let result = catch_unwind(AssertUnwindSafe(work));
-    LABEL.with(|l| *l.borrow_mut() = before);
+    ts::swap_label(before);
     result.unwrap_or_else(|payload| resume_unwind(payload))
 }
 
@@ -175,8 +155,8 @@ pub fn install(dir: PathBuf, version: &'static str) {
         let name = thread.name().unwrap_or("unnamed");
         let message = payload_text(info.payload());
         let recoverable = is_recoverable(&message);
-        let guarded = GUARD.with(Cell::get) > 0;
-        let background = BACKGROUND.with(Cell::get) > 0;
+        let guarded = ts::is_guarded();
+        let background = ts::is_background();
         let started = STARTED.load(Ordering::SeqCst);
         let main = name == "main";
         let context = match (background, guarded, started) {
@@ -187,7 +167,7 @@ pub fn install(dir: PathBuf, version: &'static str) {
             (_, false, true) if main => "fatal",
             (_, false, true) => "background, fatal",
         };
-        let label = LABEL.with(|l| l.borrow().clone());
+        let label = ts::label();
         let context = context_text(context, label.as_deref());
         let context = context.as_str();
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
@@ -196,7 +176,7 @@ pub fn install(dir: PathBuf, version: &'static str) {
             .then(|| ap_files::crash::report(&dir, version, context, &format!("{:?} ({name})", thread.id()), &detail))
             .flatten();
         let area = area_of_stack(&backtrace);
-        LAST.with(|l| *l.borrow_mut() = Last { log: log.clone(), message, area, recoverable });
+        ts::set_last_failure(ts::LastFailure { log: log.clone(), message, area, recoverable });
         // Only the main thread's panic that nothing recovers ends the app; it says so once, in the native box.
         let ends_the_app = main && !background && !(guarded && recoverable);
         if ends_the_app && !REPORTED.swap(true, Ordering::SeqCst) {
@@ -235,14 +215,11 @@ pub fn fatal_text(started: bool, log: Option<&Path>, dir: &Path) -> String {
 /// written the log) and returned instead of ending Apex (AP-BOOT-09). One that can't goes on up: the hook has already
 /// shown the box, and the journal was flushed.
 pub fn guarded<R>(work: impl FnOnce() -> R) -> Result<R, Failure> {
-    GUARD.with(|g| g.set(g.get() + 1));
+    ts::guard_depth(true);
     let result = catch_unwind(AssertUnwindSafe(work));
-    GUARD.with(|g| g.set(g.get().saturating_sub(1)));
+    ts::guard_depth(false);
     result.map_err(|payload| {
-        let (log, message, area, recoverable) = LAST.with(|l| {
-            let l = l.borrow();
-            (l.log.clone(), l.message.clone(), l.area, l.recoverable)
-        });
+        let ts::LastFailure { log, message, area, recoverable } = ts::last_failure();
         if !recoverable {
             resume_unwind(payload);
         }
@@ -253,7 +230,7 @@ pub fn guarded<R>(work: impl FnOnce() -> R) -> Result<R, Failure> {
 
 /// The log the last caught failure wrote ("Show log").
 pub fn last_log() -> Option<PathBuf> {
-    LAST.with(|l| l.borrow().log.clone())
+    ts::last_failure().log
 }
 
 /// A panic's message: the text it was raised with.
@@ -274,9 +251,9 @@ mod tests {
     fn ap_prev_08_a_preview_failure_is_logged_with_the_asset_and_its_type() {
         assert_eq!(context_text("unobserved task", Some("preview of vm_x (xanim)")), "unobserved task: preview of vm_x (xanim)");
         assert_eq!(context_text("fatal", None), "fatal");
-        let seen = labelled("preview of a (xmodel)".into(), || LABEL.with(|l| l.borrow().clone()));
+        let seen = labelled("preview of a (xmodel)".into(), ts::label);
         assert_eq!(seen.as_deref(), Some("preview of a (xmodel)"));
-        assert_eq!(LABEL.with(|l| l.borrow().clone()), None, "the label ends with the work");
+        assert_eq!(ts::label(), None, "the label ends with the work");
     }
 
     #[test]
@@ -287,7 +264,7 @@ mod tests {
         let failed = guarded(|| -> u32 { std::panic::panic_any("boom") });
         assert_eq!(failed.map_err(|f| f.message), Err("boom".to_owned()));
         // The guard is released: a second one nests from zero.
-        assert_eq!(GUARD.with(Cell::get), 0);
+        assert!(!ts::is_guarded());
     }
 
     #[test]

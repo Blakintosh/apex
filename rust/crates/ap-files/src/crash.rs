@@ -117,3 +117,79 @@ mod tests {
         assert_eq!(log_dir(&DataEnv::default(), None, temp), Path::new("T").join(crate::settings::APP_FOLDER).join("logs"));
     }
 }
+
+/// The crash bookkeeping each thread keeps; Apex's `chrome::crash` reads and writes it. It lives in this library crate
+/// rather than in Apex's because under hot patching (Apex's `docs/rust/hot-patching.md`) the app crate is recompiled
+/// into every patch, and on Windows a patch's own code reaches thread-locals through the wrong TLS slot. This crate's
+/// code isn't patched, so it stays in the running exe, where the slot is right.
+pub mod thread_state {
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+
+    /// What the last panic on a thread left behind.
+    #[derive(Clone, Debug)]
+    pub struct LastFailure {
+        pub log: Option<PathBuf>,
+        pub message: String,
+        pub area: Option<&'static str>,
+        pub recoverable: bool,
+    }
+
+    thread_local! {
+        /// The command run last and when (the app clock's milliseconds): commands and the failures they cause are
+        /// the UI thread's.
+        static LAST_COMMAND: RefCell<Option<(String, u64)>> = const { RefCell::new(None) };
+        /// How many `guarded` calls this thread is inside.
+        static GUARD: Cell<u32> = const { Cell::new(0) };
+        /// How many pieces of background work this thread is inside.
+        static BACKGROUND: Cell<u32> = const { Cell::new(0) };
+        /// What the work this thread is running is for ("preview of x (xmodel)"): the crash log's context names it.
+        static LABEL: RefCell<Option<String>> = const { RefCell::new(None) };
+        /// What the last panic on this thread left behind.
+        static LAST: RefCell<LastFailure> =
+            const { RefCell::new(LastFailure { log: None, message: String::new(), area: None, recoverable: true }) };
+    }
+
+    pub fn set_last_command(name: String, at: u64) {
+        LAST_COMMAND.with(|last| *last.borrow_mut() = Some((name, at)));
+    }
+
+    pub fn last_command() -> Option<(String, u64)> {
+        LAST_COMMAND.with(|last| last.borrow().clone())
+    }
+
+    /// Enters (`true`) or leaves a `guarded` call.
+    pub fn guard_depth(enter: bool) {
+        GUARD.with(|g| g.set(if enter { g.get() + 1 } else { g.get().saturating_sub(1) }));
+    }
+
+    pub fn is_guarded() -> bool {
+        GUARD.with(Cell::get) > 0
+    }
+
+    /// Enters (`true`) or leaves background work.
+    pub fn background_depth(enter: bool) {
+        BACKGROUND.with(|b| b.set(if enter { b.get() + 1 } else { b.get().saturating_sub(1) }));
+    }
+
+    pub fn is_background() -> bool {
+        BACKGROUND.with(Cell::get) > 0
+    }
+
+    /// Sets the label of the work this thread runs; returns the one it had.
+    pub fn swap_label(label: Option<String>) -> Option<String> {
+        LABEL.with(|l| l.replace(label))
+    }
+
+    pub fn label() -> Option<String> {
+        LABEL.with(|l| l.borrow().clone())
+    }
+
+    pub fn set_last_failure(failure: LastFailure) {
+        LAST.with(|l| *l.borrow_mut() = failure);
+    }
+
+    pub fn last_failure() -> LastFailure {
+        LAST.with(|l| l.borrow().clone())
+    }
+}

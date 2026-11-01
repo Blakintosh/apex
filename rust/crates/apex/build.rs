@@ -16,6 +16,11 @@ fn main() {
         }
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
+    // Under `dx serve --hot-patch` (the hot-reload feature) dx embeds window resources of its own, and a second icon
+    // resource fails the link ("duplicate resource"): the hot-patch build goes without Apex's icon.
+    if std::env::var_os("CARGO_FEATURE_HOT_RELOAD").is_some() {
+        return;
+    }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let icon = manifest.join("../../../Apex.Editor/Assets/apex.ico");
     println!("cargo:rerun-if-changed={}", icon.display());

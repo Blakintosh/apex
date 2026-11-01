@@ -38,6 +38,9 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 chase = { workspace = true, optional = true, features = ["inspect"] }
 # The Text size setting's zoom (issue #1): the patched Windows platform (vendor/gpui-pre-windows), the version GPUI uses.
 gpui-pre-windows = "=0.3.10"
+# `hot-reload`: GPUI's hot patching (Subsecond) in a debug build, run with `dx serve --hot-patch` (docs/rust/hot-patching.md). The
+# same gpui-pre gpui-kit pins.
+gpui-pre = { version = "=0.3.10", optional = true, default-features = false, features = ["hot-reload"] }
 
 [build-dependencies]
 # The exe's icon (resource 1), which GPUI also loads for the window's taskbar and title-bar icon.
@@ -46,6 +49,8 @@ embed-resource = "3"
 [features]
 # Debug builds for agents: the Chase probe with tree, shots and input.
 chase = ["dep:chase", "titanium/test-support"]
+# Edit Apex's UI code and see it in the running app seconds later (debug builds only; docs/rust/hot-patching.md).
+hot-reload = ["dep:gpui-pre"]
 
 [lints]
 workspace = true
