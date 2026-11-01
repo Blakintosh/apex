@@ -791,15 +791,17 @@ impl AssetEditor {
 /// alone), a plain line in the Preview layout where the editor is capped (AP-SHELL-27).
 pub(crate) fn right_splitter(fit: layout::Fit, preview_layout: bool, cx: &App) -> AnyElement {
     if preview_layout {
-        return titanium::workspace::static_handle(cx).into_any_element();
+        return titanium::workspace::seam(titanium::workspace::static_handle(cx)).into_any_element();
     }
     let body = fit.editor + layout::HANDLE + fit.right;
     let (min, max) = layout::right_limits(body);
-    Splitter::new("right-split", Edge::Trailing, fit.right, min, max)
-        .hairline()
-        .label("Resize the right column")
-        .on_resize(|w, _, cx| crate::preview::drag_right(w, cx))
-        .into_any_element()
+    titanium::workspace::seam(
+        Splitter::new("right-split", Edge::Trailing, fit.right, min, max)
+            .hairline()
+            .label("Resize the right column")
+            .on_resize(|w, _, cx| crate::preview::drag_right(w, cx)),
+    )
+    .into_any_element()
 }
 
 impl Render for AssetEditor {

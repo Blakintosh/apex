@@ -366,8 +366,8 @@ impl Workbench {
         let pane = vstack().grow().fill().child(cached_grow(&self.explorer_pane)).child(foot);
         hstack()
             .child(SizedPane::new(fit.sidebar).child(pane).handle(
+                // No hairline of its own: the card's left border is the line here (two would make it 2 px).
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
-                    .hairline()
                     .label("Resize the Explorer")
                     .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
                     .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(ap_files::settings::EXPLORER_DEFAULT_WIDTH, cx))),

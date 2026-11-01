@@ -677,7 +677,8 @@ impl Workbench {
             .collect();
         let bench = cx.entity();
         Some(
-            TabStrip::new(TAB_STRIP, "Open assets", tabs, self.tabs.active.unwrap_or(0)).on_event(
+            // The top row's height less its hairline: the tabs are cells of the row, top to bottom.
+            TabStrip::new(TAB_STRIP, "Open assets", tabs, self.tabs.active.unwrap_or(0)).height(crate::chrome::layout::TOP_ROW - 1.).on_event(
                 move |event, _, cx| {
                     bench.update(cx, |b, cx| {
                         match event {
