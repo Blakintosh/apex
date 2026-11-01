@@ -198,9 +198,9 @@ mod tests {
         assert_eq!(sizes, [12., 13., 14., 15.]);
         assert!((Text::Body.line_px() - 20.).abs() < f32::EPSILON);
         assert_eq!((ControlSize::Compact.height_px(), ControlSize::Default.height_px()), (24., 28.));
-        // Titanium's radii: 0.4.4's 4/5/6/7/8/10 settle on the shared scale, 8 for overlays (dialogs).
+        // Titanium's sharp look: controls 2 px, cards, menus and dialogs square (0.4.4: 4/5/6/7/8/10).
         let radii: Vec<f32> = [Radius::Xs, Radius::Sm, Radius::Md, Radius::Lg, Radius::Xl].iter().map(|r| r.value()).collect();
-        assert_eq!(radii, [3., 4., 6., 8., 10.]);
+        assert_eq!(radii, [2., 2., 0., 0., 0.]);
     }
 
     #[test]

@@ -19,10 +19,10 @@ pub const RIGHT_MIN: f32 = RIGHT_COLUMN_WIDTH_RANGE.0 as f32;
 pub const RIGHT_MAX: f32 = RIGHT_COLUMN_WIDTH_RANGE.1 as f32;
 /// In the Preview layout the editor keeps at most this much (and at least [`EDITOR_MIN`]); the preview takes the rest.
 pub const EDITOR_PREVIEW_MAX: f32 = 760.0;
-/// The gutter between the sidebar and the card.
-pub const GUTTER: f32 = 6.0;
-/// The card's right margin (8) and its two borders.
-pub const CARD_CHROME: f32 = 10.0;
+/// The gutter between the sidebar and the card: none, they meet at the splitter's hairline (Titanium's sharp look).
+pub const GUTTER: f32 = 0.0;
+/// The card's left border: it runs to the window's right edge, its right border just outside it.
+pub const CARD_CHROME: f32 = 1.0;
 /// The Explorer folded to its strip.
 pub const COLLAPSED: f32 = 44.0;
 /// A hairline splitter's strip: the line in the middle of 8 px, all of it grabbable.
@@ -183,16 +183,16 @@ mod tests {
     fn ap_shell_24_a_wide_window_keeps_the_saved_widths() {
         let f = fit(&inputs(1600.0));
         assert_eq!((f.sidebar, f.right), (248.0, 352.0));
-        assert_eq!(f.editor, 1600.0 - 248.0 - 6.0 - 10.0 - 352.0 - 8.0);
+        assert_eq!(f.editor, 1600.0 - 248.0 - GUTTER - CARD_CHROME - 352.0 - 8.0);
     }
 
     #[test]
     fn ap_shell_24_the_right_column_shrinks_first_then_the_explorer() {
-        // 1100 wide: 248 + 6 + 10 + 420 + 352 + 8 = 1044, so it fits.
+        // 1100 wide: 248 + 0 + 1 + 420 + 352 + 8 = 1029, so it fits.
         assert_eq!(fit(&inputs(1100.0)).right, 352.0);
-        // 1000: 44 over; the right column gives 44 and the Explorer is untouched.
+        // 1000: 29 over; the right column gives 29 and the Explorer is untouched.
         let f = fit(&inputs(1000.0));
-        assert_eq!((f.sidebar, f.right, f.editor), (248.0, 308.0, 420.0));
+        assert_eq!((f.sidebar, f.right, f.editor), (248.0, 323.0, 420.0));
         // 900: 144 over; the right column can only give 72 (to 280), the Explorer the other 72.
         let f = fit(&inputs(900.0));
         assert_eq!((f.sidebar, f.right, f.editor), (220.0, 280.0, 420.0));
@@ -205,13 +205,13 @@ mod tests {
     fn ap_shell_24_a_folded_explorer_is_44_and_not_shrunk() {
         let f = fit(&Inputs { explorer_shown: false, ..inputs(800.0) });
         assert_eq!(f.sidebar, 44.0);
-        assert_eq!(f.right, 800.0 - 44.0 - 6.0 - 10.0 - 420.0 - 8.0);
+        assert_eq!(f.right, 800.0 - 44.0 - GUTTER - CARD_CHROME - 420.0 - 8.0);
     }
 
     #[test]
     fn ap_shell_24_with_no_right_column_there_is_no_handle() {
         let f = fit(&Inputs { right_shown: false, ..inputs(1300.0) });
-        assert_eq!((f.right, f.editor), (0.0, 1300.0 - 248.0 - 6.0 - 10.0));
+        assert_eq!((f.right, f.editor), (0.0, 1300.0 - 248.0 - GUTTER - CARD_CHROME));
     }
 
     #[test]
@@ -219,12 +219,12 @@ mod tests {
         let f = fit(&Inputs { preview_layout: true, explorer_shown: false, ..inputs(1600.0) });
         assert_eq!(f.sidebar, 44.0);
         assert_eq!(f.editor, 760.0);
-        assert_eq!(f.right, 1600.0 - 44.0 - 6.0 - 10.0 - 760.0 - 8.0);
+        assert_eq!(f.right, 1600.0 - 44.0 - GUTTER - CARD_CHROME - 760.0 - 8.0);
         // Narrower: the editor gives way, down to 420, and the preview to its 280.
         let f = fit(&Inputs { preview_layout: true, explorer_shown: false, ..inputs(1000.0) });
-        assert_eq!(f.editor, 1000.0 - 44.0 - 6.0 - 10.0 - 280.0 - 8.0);
+        assert_eq!(f.editor, 1000.0 - 44.0 - GUTTER - CARD_CHROME - 280.0 - 8.0);
         let f = fit(&Inputs { preview_layout: true, explorer_shown: false, ..inputs(760.0) });
-        assert_eq!((f.editor, f.right), (420.0, 280.0));
+        assert_eq!((f.editor, f.right), (760.0 - 44.0 - GUTTER - CARD_CHROME - 280.0 - 8.0, 280.0));
     }
 
     #[test]
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(preview_limits(700.0), (120.0, 580.0));
         assert_eq!(preview_limits(200.0), (120.0, 120.0));
         // The Explorer keeps the editor 420 beside the right column.
-        assert_eq!(explorer_limits(1100.0, 300.0), (220.0, 1100.0 - 420.0 - 16.0 - 300.0 - 8.0));
+        assert_eq!(explorer_limits(1100.0, 300.0), (220.0, 1100.0 - 420.0 - GUTTER - CARD_CHROME - 300.0 - 8.0));
         assert_eq!(explorer_limits(3000.0, 0.0), (220.0, 600.0));
     }
 

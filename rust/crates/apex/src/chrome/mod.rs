@@ -357,19 +357,17 @@ impl Workbench {
         let window_width = f32::from(window.bounds().size.width);
         let (min, max) = layout::explorer_limits(window_width, fit.right);
         let (drag, reset) = (cx.entity(), cx.entity());
-        // The Explorer sits on the window, 8 px in from its edge and 2 px short of the gutter.
+        // The Explorer runs from the window's left edge to the splitter, where it meets the card at a hairline.
         // The Explorer is a cached view of its own (explorer/pane.rs): a frame that changes only the editor reuses it.
         let foot = self.chrome_foot(
             self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()),
             Some(self.chrome_status_items(cx)),
         );
-        // The column grows into what the gaps leave: at the pane's full width it would hang 10 px past the pane, its
-        // scrollbar under the splitter's grab strip, taking the splitter's presses.
-        let pane =
-            hstack().fill().child(gap(8.)).child(vstack().grow().fill().child(cached_grow(&self.explorer_pane)).child(foot)).child(gap(2.));
+        let pane = vstack().grow().fill().child(cached_grow(&self.explorer_pane)).child(foot);
         hstack()
             .child(SizedPane::new(fit.sidebar).child(pane).handle(
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
+                    .hairline()
                     .label("Resize the Explorer")
                     .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
                     .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(ap_files::settings::EXPLORER_DEFAULT_WIDTH, cx))),
