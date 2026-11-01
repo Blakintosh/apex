@@ -7,10 +7,14 @@ preview, scroll positions). Measured: a label in `commands.rs` was on screen 4.6
 ```sh
 sh ../titanium-kit/tools/install-dx.sh   # once: dioxus-cli 0.7.10 with the Windows stub fix (titanium-kit docs/chase.md)
 cd rust
-dx serve --hot-patch -p apex --features hot-reload --platform windows "--rustc-args=-Clink-arg=/STACK:33554432"
+sh tools/hot.sh              # your own install and settings
+sh tools/hot.sh --fixture    # or the scratch install Chase scenarios use (APEX_TEST_BO3)
 ```
 
-Add `--features "hot-reload chase"` to drive it with Chase as well.
+`tools/hot.sh` runs `dx serve --hot-patch` with the `hot-reload` and `chase` features, a 32 MB stack and 4 cargo jobs.
+Once the app is up it prints the `chase.exe` to drive the live window with (`tree`, `shot`, `click`…), so an agent can
+edit this checkout and see each change land. Measured with it: a label in `commands.rs` changed on screen 5.1 s
+after saving.
 
 - **Stock dx 0.7.10 crashes Apex on the first patch.** Its Windows stubs clobber RAX, which carries `__chkstk`'s frame
   size, so any patched function with a frame over 4 KB probes off the stack. `install-dx.sh` builds dx with the fix.
