@@ -11,8 +11,8 @@ publish = false
 license = "MIT"
 
 [workspace.dependencies]
-# GPUI Kit pins the exact gpui-pre snapshot it was built against (=0.3.9). Bump them together, in one PR.
-gpui-kit = { version = "=0.7.3", default-features = false, features = ["assets"] }
+# GPUI Kit pins the exact gpui-pre snapshot it was built against (=0.3.10). Bump them together, in one PR.
+gpui-kit = { version = "=0.8.1", default-features = false, features = ["assets"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -22,11 +22,11 @@ xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 # The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
 # them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5dcb4bebce80bfdd8daa99ca4b9f4ddb1bffe47f" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5dcb4bebce80bfdd8daa99ca4b9f4ddb1bffe47f" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5dcb4bebce80bfdd8daa99ca4b9f4ddb1bffe47f" }
-viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5dcb4bebce80bfdd8daa99ca4b9f4ddb1bffe47f" }
-updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "5dcb4bebce80bfdd8daa99ca4b9f4ddb1bffe47f" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "30c5425a67eae431a4c6c045eab0bc6fb93e3801" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "30c5425a67eae431a4c6c045eab0bc6fb93e3801" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "30c5425a67eae431a4c6c045eab0bc6fb93e3801" }
+viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "30c5425a67eae431a4c6c045eab0bc6fb93e3801" }
+updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "30c5425a67eae431a4c6c045eab0bc6fb93e3801" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ap-gdt = { path = "crates/ap-gdt" }
 ap-gdf = { path = "crates/ap-gdf" }
@@ -85,6 +85,6 @@ opt-level = 0
 debug = "line-tables-only"
 
 [patch.crates-io]
-# gpui-pre-windows 0.3.9 with an app-wide zoom on Windows' display scale (vendor/gpui-pre-windows/PATCH.md): Apex's
+# gpui-pre-windows 0.3.10 with an app-wide zoom on Windows' display scale (vendor/gpui-pre-windows/PATCH.md): Apex's
 # Text size setting (issue #1). Drop it when GPUI offers a zoom.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

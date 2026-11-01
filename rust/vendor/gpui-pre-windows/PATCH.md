@@ -1,6 +1,6 @@
-# Apex patch to gpui-pre-windows 0.3.9
+# Apex patch to gpui-pre-windows 0.3.10
 
-This folder is the crates.io release of gpui-pre-windows 0.3.9 (GPUI's Windows platform) with one change, wired in by
+This folder is the crates.io release of gpui-pre-windows 0.3.10 (GPUI's Windows platform) with one change, wired in by
 `[patch.crates-io]` in `rust/Cargo.toml`.
 
 - **An app-wide zoom (issue #1, Apex's Text size).** `gpui_windows::zoom::{set, get, apply}` keep a multiplier on
