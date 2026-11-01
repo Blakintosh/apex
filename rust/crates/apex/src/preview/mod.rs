@@ -13,6 +13,7 @@
 mod anim;
 mod data;
 mod dock;
+mod dock_pane;
 mod image;
 pub mod input;
 pub mod notes;
@@ -161,6 +162,10 @@ pub struct Hub {
     /// The subject list's rebuild, 150 ms after the last reference edit (AP-PREV-51).
     subject_refresh: Option<Task<()>>,
     dock: Entity<DockView>,
+    /// The right column's dock (`titanium::dock`) holding the preview as a pane; its floating window is the pop-out
+    /// (AP-PREV-55).
+    panes: Entity<titanium::dock::Dock>,
+    panel: Arc<dyn titanium::dock::PanelView>,
     /// The window's extension preview modules (made on the first recoil preview).
     sims: Option<sims::Sims>,
     /// The corner grip's drag: the column's width and the preview's height while the pointer moves (saved on release).
@@ -206,9 +211,17 @@ impl Hub {
         let off = saved.preview_off;
         let floating = saved.preview_floating && !off;
         let weak = bench.downgrade();
+        let saved_window = saved.preview_window.clone();
         let hub = cx.new(|cx: &mut Context<Hub>| {
             let me = cx.entity().downgrade();
-            let dock = cx.new(|_| DockView::new(me));
+            let dock = cx.new(|_| DockView::new(me.clone()));
+            let options = window::dock_options(me.clone(), saved_window.as_ref());
+            let panes = cx.new(|cx| titanium::dock::Dock::with_options("preview-dock", options, window, cx));
+            let panel = titanium::dock::pane(cx.new(|cx| dock_pane::PreviewPane::new(me.clone(), dock.clone(), cx)));
+            panes.update(cx, |d, cx| {
+                let layout = titanium::dock::DockLayout::tabs().panel_view(panel.clone(), cx);
+                d.area().update(cx, |a, cx| a.set_center(layout, window, cx));
+            });
             let follow = cx.observe_in(bench, window, |hub: &mut Hub, bench, window, cx| hub.follow(&bench, window, cx));
             // Closing the simulators is a step of `exit.rs` (AP-BOOT-21).
             Hub {
@@ -229,6 +242,8 @@ impl Hub {
                 locked: None,
                 subject_refresh: None,
                 dock,
+                panes,
+                panel,
                 sims: None,
                 grip: None,
                 frame: Frame::default(),
@@ -785,30 +800,19 @@ impl Hub {
         if let Some(s) = crate::persist::settings::get(cx) {
             s.update(cx, |s, _| s.update(|u| u.preview_floating = on));
         }
+        let id = self.panel.panel_id(cx);
         if on {
-            if self.popout.is_none() {
-                // Opened outside this update: the new window's first frame reads the hub.
-                let title = self.window_title(cx);
-                cx.spawn(async move |hub, cx| {
-                    let Some(entity) = hub.upgrade() else { return };
-                    let opened = cx.update(|cx| window::open(entity, title, cx));
-                    hub.update(cx, |h, cx| {
-                        h.popout = opened;
-                        if opened.is_none() {
-                            h.floating = false;
-                            h.place(cx);
-                            cx.notify();
-                        }
-                    })
-                    .ok();
-                })
-                .detach(); // detach: one step, ends at once
-            }
-        } else if let Some(w) = self.popout.take() {
-            // Deferred: the key or click that docks it may be running in that window.
-            cx.defer(move |cx| {
-                w.update(cx, |_, window, _| window.remove_window()).ok();
+            // The dock's floating window, where the pop-out was last (AP-PREV-55); `dock_options` makes it owned by
+            // the main window and routes its keys there.
+            let saved = crate::persist::settings::snapshot(cx).preview_window.clone();
+            self.in_main(cx, move |d, window, cx| match saved {
+                #[allow(clippy::cast_possible_truncation, reason = "window sizes are well inside f32")]
+                Some(p) => d.float_rect(id, (p.x as f32, p.y as f32), (p.width as f32, p.height as f32), window, cx),
+                None => d.float(id, None, window, cx),
             });
+        } else if self.popout.take().is_some() {
+            // Deferred to the main window: the key or click that docks it may be running in the pop-out.
+            self.in_main(cx, move |d, window, cx| d.dock(id, window, cx));
         }
         self.place(cx);
         self.dock.update(cx, |_, cx| cx.notify());
@@ -816,10 +820,39 @@ impl Hub {
         self.notify_bench(cx);
     }
 
-    /// The pop-out closed by itself (its close button): the preview docks again, unless the app is closing.
+    /// Runs `f` on the column's dock in the main window, after this update. The main window is looked up then: a
+    /// shortcut runs inside the workbench's own update, when the workbench can't be read.
+    fn in_main(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut titanium::dock::Dock, &mut Window, &mut Context<titanium::dock::Dock>) + 'static) {
+        let (panes, bench) = (self.panes.clone(), self.bench.clone());
+        cx.defer(move |cx| {
+            let Some(main) = bench.upgrade().map(|b| b.read(cx).chrome.window()) else { return };
+            main.update(cx, |_, window, cx| panes.update(cx, |d, cx| f(d, window, cx))).ok();
+        });
+    }
+
+    /// The pop-out was opened: its handle, for its title and the main window's ownership.
+    pub(crate) fn popout_opened(&mut self, window: AnyWindowHandle, cx: &mut Context<Self>) {
+        self.popout = Some(window);
+        let title = self.window_title(cx);
+        window.update(cx, |_, w, _| w.set_window_title(&title)).ok();
+    }
+
+    /// The preview pane left a dock. When it left for good (the pop-out's close button closed it), it docks again,
+    /// unless the app is closing (AP-PREV-55); a move between the column and the pop-out leaves it shown.
     pub(crate) fn popout_closed(&mut self, cx: &mut Context<Self>) {
+        let id = self.panel.panel_id(cx);
+        if self.panes.read(cx).is_shown(id, cx) {
+            return;
+        }
         self.popout = None;
-        if self.exiting || !self.floating {
+        if self.exiting {
+            return;
+        }
+        let panel = self.panel.clone();
+        self.in_main(cx, move |d, window, cx| {
+            d.area().update(cx, |a, cx| a.add_panel_view(panel, titanium::dock::DockPlacement::Center, None, window, cx));
+        });
+        if !self.floating {
             return;
         }
         self.floating = false;
@@ -962,7 +995,13 @@ pub fn docked(record: RecordId, cx: &App) -> Option<AnyElement> {
     if hub.floating || hub.active != Some(record) || hub.compact_record(cx).is_some() {
         return None;
     }
-    Some(hub.dock.clone().into_any_element())
+    // The column's dock, as high as the preview draws itself (the dock fills whatever room it is given).
+    let area = hub.panes.read(cx).area().clone();
+    let slot = Card::new().flat().holed();
+    Some(match dock::docked_height(hub, cx) {
+        Some(height) => slot.height(height).child(area).into_any_element(),
+        None => slot.grow().child(area).into_any_element(),
+    })
 }
 
 /// The preview is docked in the right column beside `record` (not in its own window, not in an xanim's editor).
@@ -1070,3 +1109,4 @@ pub fn focus_preview(window: &mut Window, cx: &mut App) -> bool {
     focus.focus(window, cx);
     true
 }
+
