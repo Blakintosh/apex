@@ -96,9 +96,10 @@ impl Workbench {
             })
             .into_any_element(),
         };
-        // Borderless: the editor card's left border is the line between them (the Explorer's own would double it).
+        // Top and bottom borders only: the editor card's left border is the line between them (the Explorer's own
+        // would double it).
         Card::new()
-            .borderless()
+            .borders(Borders::TopBottom)
             .grow()
             .child(vstack().pad(Space::S2).child(self.suggesting(search, suggestions, cx)))
             .children(crate::persist::settings::snapshot(cx).explorer_search_fields.then(|| search_fields(&self.explorer, cx)))
