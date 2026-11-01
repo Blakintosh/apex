@@ -119,6 +119,28 @@ impl DockView {
     }
 }
 
+/// The docked preview's height as `DockView` draws it: folded to its header with nothing to render (AP-SHELL-26),
+/// else the render's height and the transport under it (AP-PREV-57); `None` when it fills its place (floating,
+/// maximized, a weapon's recoil preview (AP-PREV-03), or the Inspector tucked away). The column's dock slot is this
+/// high, since the dock draws a pane in whatever room it is given.
+pub(super) fn docked_height(h: &Hub, cx: &App) -> Option<f32> {
+    let recoil = h.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon);
+    let alone = matches!(h.frame.right.get(), Some(Right::PreviewOnly));
+    if h.floating || h.maximized || recoil || alone {
+        return None;
+    }
+    let Some(current) = h.current.as_ref() else { return Some(layout::PREVIEW_FOLDED) };
+    // An anim's transport (the slider, the notetrack strip and the readout) goes under the render, not into it.
+    // A material's summary and slots likewise (one row of cards; more scroll).
+    let p = current.read(cx);
+    let transport = match p.kind {
+        Kind::Anim => ANIM_TRANSPORT,
+        Kind::Material if !p.slots.is_empty() => MATERIAL_SLOTS,
+        _ => 0.0,
+    };
+    Some(h.preview_height(cx) + transport)
+}
+
 impl Render for DockView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(hub) = self.hub.upgrade() else { return vstack().into_any_element() };
@@ -141,32 +163,19 @@ impl Render for DockView {
                 vstack().pad(Space::S4).align(Align::Center).child(text(Text::Caption, empty).fg(Fg::Subtle)).into_any_element()
             }
         };
-        // A weapon's recoil preview takes the column (AP-PREV-03), as does a preview with the Inspector tucked away.
-        let recoil = h.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon);
-        let alone = matches!(h.frame.right.get(), Some(Right::PreviewOnly));
-        let fill = h.floating || h.maximized || recoil || alone;
         // A pane of the card around the right column; in its own window it is the card.
         let card = if h.floating { Card::new().holed() } else { Card::new().flat().holed() };
         // The header is a raised strip named "Preview", so the pane reads as its own place at a glance (issue #1).
-        let mut card = card.child(panel(Surface::Raised).child(header)).child(divider()).child(body);
-        if fill {
-            return card.grow().into_any_element();
-        }
+        let card = card.child(panel(Surface::Raised).child(header)).child(divider()).child(body);
+        let Some(card_height) = docked_height(h, cx) else { return card.grow().into_any_element() };
+        let card = card.height(card_height);
         // Nothing to render: the row folds to its 36 px header (AP-SHELL-26).
         if h.current.is_none() {
-            return card.height(layout::PREVIEW_FOLDED).into_any_element();
+            return card.into_any_element();
         }
         // The corner grip sizes the column's width and the preview's height together; a double-click goes back to
         // 16:9 (AP-PREV-57, AP-SHELL-28).
         let (width, height) = (h.right_width(cx), h.preview_height(cx));
-        // An anim's transport (the slider, the notetrack strip and the readout) goes under the render, not into it.
-        // A material's summary and slots likewise (one row of cards; more scroll).
-        let transport = match h.current.as_ref().map(|p| p.read(cx)) {
-            Some(p) if p.kind == Kind::Anim => ANIM_TRANSPORT,
-            Some(p) if p.kind == Kind::Material && !p.slots.is_empty() => MATERIAL_SLOTS,
-            _ => 0.0,
-        };
-        card = card.height(height + transport);
         let (resize, release, reset) = (self.hub.clone(), self.hub.clone(), self.hub.clone());
         CornerGrip::new("preview-corner", width, height, card)
             .tooltip(GRIP_TIP)
