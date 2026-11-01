@@ -268,8 +268,8 @@ fn hand_candidates(
 #[allow(clippy::too_many_arguments, reason = "C#'s ChooseHands takes the same eight: what the anim, the user and the weapon say")]
 /// The viewhands an anim plays on: its `previewModel`, else the ones chosen, else (inferred, so a first-person anim
 /// never shows a floating gun) the user's default and the weapon's `handModel` (see [`hand_candidates`]), the
-/// `previewModel` most sibling anims name, or the hands last chosen this session, each only when its joints fit the
-/// anim's skeleton.
+/// `previewModel` most sibling anims name, or the hands last chosen this session: the first whose joints fit the
+/// anim's skeleton, else the first that can be drawn at all (with its fit warning), as for the gun.
 fn choose_hands(
     pd: &PreviewData,
     fields: &HashMap<String, String>,
@@ -308,6 +308,9 @@ fn choose_hands(
     let mut tried: Vec<String> = Vec::new();
     // What went wrong with a candidate is said only when no candidate ends up drawn.
     let mut pending: Vec<SceneProblem> = Vec::new();
+    // The first hands that can be drawn but don't fit: drawn when none fits, as the gun's are (`choose_gun`), so a
+    // default the user named shows (with its fit warning) rather than nothing.
+    let mut misfit: Option<(String, Prepared, String)> = None;
     for (name, via) in candidates {
         check(cancel)?;
         if tried.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
@@ -330,14 +333,21 @@ fn choose_hands(
             Some((d, _)) if d <= FIT_TOLERANCE => return Ok((name, Some(model), Some(via))),
             // A model sharing no joints with the anim isn't hands at all: passed over without a word.
             Some((d, bone)) => {
-                notes.push(format!("{name} ({via}) skipped: joints off the anim skeleton by up to {d:.1} in ({bone})"));
+                let why = format!("joints off the anim skeleton by up to {d:.1} in ({bone})");
+                notes.push(format!("{name} ({via}) skipped: {why}"));
                 pending.push(fit_problem("hands", &name, &via, d, &bone));
+                if misfit.is_none() {
+                    misfit = Some((name, model, format!("{via}; {why}")));
+                }
             }
             None => {}
         }
     }
     problems.extend(pending);
-    Ok((String::new(), None, None))
+    Ok(match misfit {
+        Some((name, model, via)) => (name, Some(model), Some(via)),
+        None => (String::new(), None, None),
+    })
 }
 
 /// The first candidate that can be drawn and fits the anim skeleton, else the first that can be drawn at all.
