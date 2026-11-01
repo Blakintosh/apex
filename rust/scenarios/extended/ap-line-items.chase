@@ -41,7 +41,7 @@ expect role:status | value ~ Opened t7_loot_melee_bowie_view_ub
 click role:listitem "Materials"
 click role:button "Replace mc_mtl_wpn_t7_loot_bowieknife_handle"
 expect role:menuitem "Choose material…"
-expect role:menuitem "Use the model's material (Delete) — not overridden"
+expect role:menuitem "Use the model's material (Delete)" | disabled
 key escape
 expect role:button "Replace mc_mtl_wpn_t7_loot_bowieknife_handle" | focused
 key enter

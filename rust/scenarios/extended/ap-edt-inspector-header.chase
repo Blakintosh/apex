@@ -12,8 +12,8 @@ expect role:tab "camo_t7_base"
 expect no role:group "Open an asset to inspect it."
 click role:button "More actions"
 expect role:menuitem "Rename…"
-expect role:menuitem "Undo all changes — Nothing changed on this asset"
-expect role:menuitem "Open parent — No parent to open"
+expect role:menuitem "Undo all changes" | disabled
+expect role:menuitem "Open parent" | disabled
 key escape
 
 # AP-EDT-28: the Inspector doesn't repeat this session's changes; the editor's Changed view lists them.
