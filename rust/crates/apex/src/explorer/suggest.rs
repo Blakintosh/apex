@@ -214,16 +214,27 @@ pub struct Pick {
     text: String,
     selected: usize,
     closed: bool,
+    /// An entry was just completed: the list stays closed while the box holds only finished filters (a completed value
+    /// becomes a chip and leaves the box empty), and opens again with the next thing typed.
+    settled: bool,
 }
 
 impl Pick {
-    /// Follows the box's text: a change puts the highlight back on the first entry and opens the list again.
+    /// Follows the box's text: a change puts the highlight back on the first entry and opens the list again, unless
+    /// an entry was just completed and nothing has been typed since.
     fn sync(&mut self, text: &str) {
         if self.text != text {
             self.text = text.to_owned();
             self.selected = 0;
-            self.closed = false;
+            self.settled &= text.is_empty() || text.ends_with(' ');
+            self.closed = self.settled;
         }
+    }
+
+    /// An entry was completed (Tab, Enter or a click): the list closes until something is typed.
+    pub fn completed(&mut self) {
+        self.closed = true;
+        self.settled = true;
     }
 
     /// What the list shows for `text`, and the highlighted entry; `None` while it is closed or has nothing.
@@ -245,7 +256,11 @@ impl Pick {
             Key::Down => self.selected = (selected + 1) % len,
             Key::Up => self.selected = (selected + len - 1) % len,
             Key::Esc => self.closed = true,
-            Key::Tab | Key::Enter => return complete(text, &suggestions, selected).map_or(Reply::Pass, Reply::Complete),
+            Key::Tab | Key::Enter => {
+                let Some(next) = complete(text, &suggestions, selected) else { return Reply::Pass };
+                self.completed();
+                return Reply::Complete(next);
+            }
         }
         Reply::Taken
     }
@@ -382,6 +397,20 @@ mod tests {
     }
 
     #[test]
+    fn after_enter_the_list_stays_closed_until_something_is_typed() {
+        let o = options();
+        let mut pick = Pick::default();
+        assert_eq!(pick.press(Key::Enter, "gdt:anov", &o), Reply::Complete("gdt:anov ".into()));
+        assert!(pick.view("gdt:anov ", &o).is_none(), "the completed text");
+        assert!(pick.view("", &o).is_none(), "the value became a chip: an empty box lists no prefixes");
+        assert!(pick.view("t", &o).is_some(), "typing opens it again");
+        // Completing a prefix leaves the list open on its values.
+        let mut pick = Pick::default();
+        assert_eq!(pick.press(Key::Enter, "gd", &o), Reply::Complete("gdt:".into()));
+        assert!(pick.view("gdt:", &o).is_some());
+    }
+
+    #[test]
     fn ap_srch_16_a_quoted_value_with_a_space_is_one_token() {
         let s = suggest("type:xanim gdt:\"zm w", &options()).unwrap();
         assert_eq!(labels(&s), ["gdt:\"zm w\"", "zm weapons"], "the typed value's quote is closed");
@@ -409,8 +438,11 @@ mod tests {
         assert_eq!(pick.press(Key::Down, "type:", &o), Reply::Taken);
         assert_eq!(pick.view("type:", &o).unwrap().1, 0);
         pick.press(Key::Down, "type:", &o);
-        assert_eq!(pick.press(Key::Tab, "type:", &o), Reply::Complete("type:weapon ".into()));
-        assert_eq!(pick.press(Key::Enter, "type:", &o), Reply::Complete("type:weapon ".into()));
+        let mut tab = std::mem::take(&mut pick);
+        let mut enter = Pick { selected: tab.selected, text: tab.text.clone(), ..Pick::default() };
+        assert_eq!(tab.press(Key::Tab, "type:", &o), Reply::Complete("type:weapon ".into()));
+        assert_eq!(enter.press(Key::Enter, "type:", &o), Reply::Complete("type:weapon ".into()));
+        assert_eq!(tab.press(Key::Enter, "type:", &o), Reply::Pass, "completing closed the list");
     }
 
     #[test]

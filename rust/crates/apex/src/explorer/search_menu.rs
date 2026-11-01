@@ -233,6 +233,7 @@ impl SearchMenu {
                 .ok()
                 .flatten();
             if let Some(next) = suggestions.and_then(|s| suggest::complete(&typed, &s, i)) {
+                me.update(cx, |s, _| s.suggest.completed()).ok();
                 input.update(cx, |field, cx| {
                     field.replace_all(next, window, cx);
                     field.focus(window, cx);

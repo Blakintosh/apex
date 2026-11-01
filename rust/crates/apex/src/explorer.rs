@@ -1,6 +1,6 @@
 //! The Explorer (AP-BRW): the install's GDTs as a tree (GDT → type → asset, or type → asset; collapsed by default, rows
-//! built only for expanded groups), and a search box whose filters become chips. A name word switches to a flat list in
-//! search rank with the match highlighted; filters alone keep the tree, narrowed to what matches. Rows select singly
+//! built only for expanded groups), and a search box whose filters become chips. A search keeps the tree, narrowed to
+//! what matches: a name word's hits sit under their GDTs with the match highlighted, shipped hits after them. Rows select singly
 //! or in sets (Ctrl and Shift click), and a right-click opens the row's menu (AP-BRW-33).
 //!
 //! `rows` builds the rows from the document, `filters` lists what the Filters popover offers, `view` draws the pane
@@ -648,6 +648,7 @@ impl Explorer {
     /// Shows `text` as the Explorer's query: its filters become chips, its name words the text (Show changed assets,
     /// the search menu's Ctrl+Enter).
     pub fn set_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+            self.suggest.completed();
         self.chips.set_query(text);
         let words = self.chips.words().to_owned();
         self.input.update(cx, |input, cx| input.set_value(words, window, cx));
@@ -760,8 +761,9 @@ impl Explorer {
         self.expanded.contains(key) || self.auto.contains(key)
     }
 
-    /// A name search: every hit in search rank, the GDT's short name as a suffix, the first name word highlighted.
-    /// The type facets count the whole result and a picked one narrows the list (AP-BRW-23).
+    /// A name search: the hits (as many as the search shows) under their GDTs in the tree, the first name word
+    /// highlighted, the stock library's hits after them. The type facets count the whole result and a picked one
+    /// narrows the list (AP-BRW-23).
     fn build_flat(
         &mut self,
         doc: &Document,
@@ -800,16 +802,15 @@ impl Explorer {
         };
         self.facets = query::build_facets(&by_type, facet.as_deref());
         let ranked = query::rank_results(&groups, facet.as_deref(), &word);
-        let mut rows: Vec<Row> = ranked
-            .rows
-            .iter()
-            .map(|v| {
-                let name = doc.store.record(v.id).name();
-                let matched = find_ci(name, &word);
-                let gdt = query::short_gdt(doc.store.gdt(doc.store.record(v.id).gdt()).name()).to_string();
-                Row::Asset { id: v.id, depth: 0, suffix: self.view.gdt_names.then(|| gdt.into()), matched, kids: None, pinned_entry: false, slot: false, nested: false }
-            })
-            .collect();
+        // The hits keep their place in the tree: under their GDT (and type), as a filter's do.
+        let hits: HashSet<RecordId> = ranked.rows.iter().map(|v| v.id).collect();
+        let tree = Tree { doc, hits: Some(&hits), grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
+        let mut rows = rows::build(&tree, &mut self.auto);
+        for row in &mut rows {
+            if let Row::Asset { id, matched, .. } = row {
+                *matched = find_ci(doc.store.record(*id).name(), &word);
+            }
+        }
         let mut note = ranked.note;
         let mut shown = ranked.shown;
         let mut need = None;
