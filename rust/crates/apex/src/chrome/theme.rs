@@ -194,8 +194,9 @@ mod tests {
     #[test]
     fn ap_theme_07_type_scale_heights_and_radii() {
         let sizes: Vec<f32> = [Text::Micro, Text::Caption, Text::Body, Text::Subhead].iter().map(|t| t.size_px()).collect();
-        assert_eq!(sizes, [11., 12., 13., 15.]);
-        assert!((Text::Body.line_px() - 18.).abs() < f32::EPSILON);
+        // Body is 14/20 in Barlow, a size up from 0.4.4's 13/18 (Barlow reads small at 13).
+        assert_eq!(sizes, [11., 12., 14., 15.]);
+        assert!((Text::Body.line_px() - 20.).abs() < f32::EPSILON);
         assert_eq!((ControlSize::Compact.height_px(), ControlSize::Default.height_px()), (24., 28.));
         // Titanium's radii: 0.4.4's 4/5/6/7/8/10 settle on the shared scale, 8 for overlays (dialogs).
         let radii: Vec<f32> = [Radius::Xs, Radius::Sm, Radius::Md, Radius::Lg, Radius::Xl].iter().map(|r| r.value()).collect();
@@ -203,10 +204,10 @@ mod tests {
     }
 
     #[test]
-    fn ap_theme_08_data_is_mono_in_lilex_and_the_ui_face_is_windows_own() {
+    fn ap_theme_08_data_is_mono_in_lilex_and_the_ui_face_is_barlow() {
         assert_eq!(Text::Mono.family(), "Lilex");
         assert_eq!(Text::MonoSmall.family(), "Lilex");
-        // The Titanium look sets UI text in Segoe UI Variable (0.4.4: Geist, then Segoe UI Variable).
-        assert!(Text::Body.family().starts_with("Segoe UI"));
+        // The Titanium look sets UI text in Barlow, Datum's text face (0.4.4: Geist, then Segoe UI Variable).
+        assert_eq!(Text::Body.family(), "Barlow");
     }
 }
