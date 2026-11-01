@@ -285,6 +285,10 @@ pub struct UiSettings {
     /// The default comes before the weapon's `handModel` (on, the default), or after it. Written only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub prefer_default_viewhands: bool,
+    /// Text is smoothed in grayscale (on, the default), not with Windows' ClearType, whose colour fringes assume an
+    /// RGB-stripe LCD and look grainy on OLED panels (Settings, Display; new in the port). Written only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub grayscale_text: bool,
     /// What a material is previewed on (`Cube`, `Plane`...; APE's Shape menu; new in the port, 0.4.4 drew a sphere).
     /// Written only once chosen; the app reads a value it doesn't know as `Sphere`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -337,6 +341,7 @@ impl Default for UiSettings {
             main_window: None,
             default_viewhands: None,
             prefer_default_viewhands: true,
+            grayscale_text: true,
             preview_shape: None,
             preview_sky: None,
             schema_version: 0,

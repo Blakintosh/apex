@@ -87,6 +87,17 @@ fn ap_set_01_a_fresh_file_is_0_4_4s_text_plus_the_schema_version() {
 }
 
 #[test]
+fn grayscale_text_is_on_by_default_and_written_only_when_off() {
+    let mut s = UiSettings::default();
+    assert!(s.grayscale_text);
+    assert!(!to_json(&s).contains("GrayscaleText"), "a default file stays 0.4.4's");
+    s.grayscale_text = false;
+    let json = to_json(&s);
+    assert!(json.contains("\"GrayscaleText\": false"), "{json}");
+    assert!(!parse(&json).unwrap().grayscale_text);
+}
+
+#[test]
 fn the_default_viewhands_are_written_only_once_set_and_the_preference_only_when_off() {
     let mut s = UiSettings::default();
     assert!(s.default_viewhands.is_none() && s.prefer_default_viewhands, "default: none, and mine wins");

@@ -20,6 +20,7 @@ pub fn check_hands(name: &str, known: Option<bool>) -> Option<String> {
 struct SettingsDialog {
     hands: Entity<RefField>,
     prefer: bool,
+    grayscale: bool,
     error: Option<SharedString>,
     document: Option<Entity<crate::document::Document>>,
     _sub: Subscription,
@@ -50,7 +51,7 @@ impl SettingsDialog {
                 this.set_hands(name.trim(), window, cx);
             }
         });
-        SettingsDialog { hands, prefer: saved.prefer_default_viewhands, error: None, document, _sub: sub }
+        SettingsDialog { hands, prefer: saved.prefer_default_viewhands, grayscale: saved.grayscale_text, error: None, document, _sub: sub }
     }
 
     fn set_hands(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -64,12 +65,28 @@ impl SettingsDialog {
         cx.notify();
     }
 
+    fn set_grayscale(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.grayscale = on;
+        keep(cx, move |u| u.grayscale_text = on);
+        apply_text_smoothing(on, cx);
+        window.refresh();
+        cx.notify();
+    }
+
     fn set_prefer(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.prefer = on;
         keep(cx, move |u| u.prefer_default_viewhands = on);
         window.refresh();
         cx.notify();
     }
+}
+
+/// Grayscale text smoothing, or the platform's (ClearType when Windows has it on). ClearType's colour fringes assume
+/// an RGB-stripe LCD, and on an OLED panel they make small text look grainy; browsers draw grayscale too.
+pub(crate) fn apply_text_smoothing(grayscale: bool, cx: &mut App) {
+    use titanium::actions::gpui::TextRenderingMode;
+    cx.set_text_rendering_mode(if grayscale { TextRenderingMode::Grayscale } else { TextRenderingMode::PlatformDefault });
+    cx.refresh_windows();
 }
 
 /// Changes the settings and tells everything that follows them (open previews reload).
@@ -94,6 +111,7 @@ impl Workbench {
         titanium::overlay::open_dialog(window, cx, move |_, cx| {
             let s = state.read(cx);
             let this = state.clone();
+            let smooth = state.clone();
             let body = vstack()
                 .gap(Space::S3)
                 .child(text(Text::Subhead, "Preview"))
@@ -104,7 +122,16 @@ impl Workbench {
                 )
                 .child(Checkbox::new("settings-prefer-default", "Prefer my default over the weapon's handModel", s.prefer).on_toggle(
                     move |on, window, cx| this.update(cx, |s, cx| s.set_prefer(on, window, cx)),
-                ));
+                ))
+                .child(text(Text::Subhead, "Display"))
+                .child(
+                    Field::new(
+                        "Text smoothing",
+                        Checkbox::new("settings-grayscale-text", "Grayscale text smoothing", s.grayscale)
+                            .on_toggle(move |on, window, cx| smooth.update(cx, |s, cx| s.set_grayscale(on, window, cx))),
+                    )
+                    .hint("Sharper on OLED screens. Off uses Windows' ClearType."),
+                );
             DialogSpec::message("Settings", body, "Close").on_close(super::refocus(&back))
         });
     }

@@ -13,7 +13,7 @@ mod place;
 mod refs;
 mod rename;
 mod revert;
-mod settings;
+pub(crate) mod settings;
 
 use ap_model::record::{GdtId, RecordId};
 use ap_model::store::{AssetStore, StoreEvent, UNKNOWN_TYPE};

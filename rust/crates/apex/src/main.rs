@@ -59,6 +59,8 @@ fn main() {
         let saved = persist::settings::snapshot(cx);
         let theme = chrome::theme::choose(&saved.theme, titanium::theme::system_is_dark(cx), chrome::theme::high_contrast());
         titanium::init(theme, cx);
+        // Text smoothing (Settings): grayscale unless it was turned off for ClearType.
+        dialogs::settings::apply_text_smoothing(saved.grayscale_text, cx);
         chrome::theme::sync_contrast(cx);
         commands::bind(cx);
         // Dialogs are 430 wide and a confirm opens with Cancel focused, as 0.4.4's cards do (AP-SHELL-33).
