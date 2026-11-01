@@ -194,8 +194,8 @@ mod tests {
     #[test]
     fn ap_theme_07_type_scale_heights_and_radii() {
         let sizes: Vec<f32> = [Text::Micro, Text::Caption, Text::Body, Text::Subhead].iter().map(|t| t.size_px()).collect();
-        // Body is 14/20 in Barlow, a size up from 0.4.4's 13/18 (Barlow reads small at 13).
-        assert_eq!(sizes, [11., 12., 14., 15.]);
+        // Micro, Caption and Body are a size up from 0.4.4's 11, 12 and 13 (Barlow reads small).
+        assert_eq!(sizes, [12., 13., 14., 15.]);
         assert!((Text::Body.line_px() - 20.).abs() < f32::EPSILON);
         assert_eq!((ControlSize::Compact.height_px(), ControlSize::Default.height_px()), (24., 28.));
         // Titanium's radii: 0.4.4's 4/5/6/7/8/10 settle on the shared scale, 8 for overlays (dialogs).
