@@ -154,6 +154,7 @@ impl Workbench {
             .content(move |_, cx| filters_panel(&target, cx));
         hstack()
             .pad_x(Space::S3)
+            .pad_y(Space::S1)
             .gap(Space::S1)
             .align(Align::Center)
             .child(div_grow(text(Text::Caption, caption).fg(Fg::Subtle).truncate()))
@@ -181,7 +182,8 @@ impl Workbench {
         // About seven px a character in the explorer's width, less the margins.
         let room = (((self.chrome.explorer_width as f32) - 40.0) / 7.0).max(12.0) as usize;
         let (shown, hidden) = query::fit_facets(&e.facets, room);
-        let mut row = hstack().pad_x(Space::S2).gap(Space::S1).align(Align::Center);
+        // In line with the count above it, the chips apart and the row clear of the tree's header.
+        let mut row = hstack().pad_x(Space::S3).pad_y(Space::S2).gap(Space::S2).align(Align::Center);
         for &i in &shown {
             let f = &e.facets[i];
             row = row.child(
