@@ -3,23 +3,23 @@
 
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 expect named role:button
 expect named role:checkbox
 expect named role:tab
 
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 key tab
-expect role:tree "Explorer" | focused
+expect role:tree "Assets" | focused
 key shift-tab
-expect role:textinput "Search assets" | focused
+expect role:textinput "Name filter" | focused
 
 # With an asset open, the tab strip comes after the tree, then the editor.
 click role:rowheader "wpn_t7_camo"
 key right
 key enter
 expect role:tab "camo_t7_base" | selected
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 key tab tab
 expect role:tablist "Open assets" | focused
 key tab

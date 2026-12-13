@@ -17,15 +17,6 @@ pub enum Lane {
 }
 
 impl Lane {
-    pub fn name(self) -> &'static str {
-        match self {
-            Lane::Notes => "Notes",
-            Lane::FromAnim => "From anim",
-            Lane::Fx => "FX",
-            Lane::Sound => "Sound",
-        }
-    }
-
     /// The custom-note prefix a note added on this lane takes.
     fn prefix(self) -> &'static str {
         match self {
@@ -45,11 +36,6 @@ pub fn lane_of(id: &str) -> Lane {
     } else {
         Lane::Notes
     }
-}
-
-/// The lanes shown: From anim only when the xanim has notes of its own (AP-NOTE-06).
-pub fn lanes(has_export: bool) -> Vec<Lane> {
-    if has_export { vec![Lane::Notes, Lane::FromAnim, Lane::Fx, Lane::Sound] } else { vec![Lane::Notes, Lane::Fx, Lane::Sound] }
 }
 
 /// One note: an entry note (its fields edit through the asset's rows) or one the xanim exports (read-only).
@@ -79,10 +65,6 @@ impl NoteRow {
     /// The note's one name (AP-NOTE-04).
     pub fn name(&self) -> String {
         self.marker.name()
-    }
-
-    pub fn track_text(&self) -> &'static str {
-        self.lane.name()
     }
 
     /// The frame where there is no field for it (AP-NOTE-09): "Start", "End", "↪ N" for a linked note, or the frame.
@@ -121,41 +103,10 @@ impl NoteRow {
     }
 }
 
-/// What a note does, for the colour of its chip's stripe: a sound, a rumble, any other (script) notify, or one the
-/// xanim carries itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoteKind {
-    Sound,
-    Rumble,
-    Notify,
-    FromAnim,
-}
-
-impl NoteKind {
-    /// An entry note's kind from its GDT action ("Sound", "Rumble", "Self Notify", "Play Fx"...).
-    pub fn of_action(action: Option<&str>) -> NoteKind {
-        let a = action.unwrap_or_default().to_ascii_lowercase();
-        if a.contains("sound") {
-            NoteKind::Sound
-        } else if a.contains("rumble") {
-            NoteKind::Rumble
-        } else {
-            NoteKind::Notify
-        }
-    }
-}
-
 /// Whether an action parameter named `title` is a bone (a tag): the table gives it the Bone column.
 pub fn is_bone_param(title: &str) -> bool {
     let t = title.to_ascii_lowercase();
     t.contains("bone") || t.split(|c: char| !c.is_alphanumeric()).any(|w| w == "tag")
-}
-
-impl NoteRow {
-    /// The kind of the note's chip.
-    pub fn kind(&self) -> NoteKind {
-        if self.is_read_only() { NoteKind::FromAnim } else { NoteKind::of_action(self.marker.action.as_deref()) }
-    }
 }
 
 /// The anim's loaded clip as its preview shows it: the timeline's markers, the xanim's own notes and its last frame.
@@ -209,12 +160,27 @@ fn wanted(markers: &[NotetrackMarker]) -> Vec<(String, NotetrackMarker, Lane)> {
     out
 }
 
+/// A row's place in playing order: frame, the entry's actions before exported cues, lane, then slot by number
+/// (`customnote2` before `customnote10`) or the cue's key.
+fn sort_key(r: &NoteRow) -> (i32, bool, Lane, String, usize, String) {
+    let (prefix, n) = match r.id() {
+        Some(id) => {
+            let end = id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            (id[..end].to_owned(), id[end..].parse().unwrap_or(0))
+        }
+        None => (String::new(), 0),
+    };
+    (r.marker.frame, r.is_read_only(), r.lane, prefix, n, r.key.clone())
+}
+
 impl Rows {
-    /// Brings the rows to `markers` (AP-NOTE-05): a row is kept per note (its marker replaced), and the order changes
-    /// only when notes come or go, a new one spliced in where its frame puts it. Returns whether the set changed.
+    /// Brings the rows to `markers` (AP-NOTE-05): a row is kept per note (its marker replaced, so the selection follows
+    /// its slot), and the list is in playing order: by frame, the entry's actions before the clip's own cues on a
+    /// frame, then by slot. Returns whether the set or the order changed.
     pub fn sync(&mut self, markers: &[NotetrackMarker]) -> bool {
         let wanted = wanted(markers);
-        let same = wanted.len() == self.by_key.len() && wanted.iter().all(|(k, _, _)| self.by_key.contains_key(k));
+        let keep: HashSet<&str> = wanted.iter().map(|(k, _, _)| k.as_str()).collect();
+        self.by_key.retain(|k, _| keep.contains(k.as_str()));
         for (key, marker, lane) in &wanted {
             match self.by_key.get_mut(key) {
                 Some(row) => row.marker = marker.clone(),
@@ -223,34 +189,11 @@ impl Rows {
                 }
             }
         }
-        if same {
-            return false;
-        }
-        let keep: HashSet<&str> = wanted.iter().map(|(k, _, _)| k.as_str()).collect();
-        self.by_key.retain(|k, _| keep.contains(k.as_str()));
-        let mut ordered: Vec<&(String, NotetrackMarker, Lane)> = wanted.iter().collect();
-        ordered.sort_by_key(|(_, m, lane)| (m.frame, *lane));
-        if self.order.is_empty() || ordered.is_empty() {
-            self.order = ordered.into_iter().map(|(k, _, _)| k.clone()).collect();
-            return true;
-        }
-        self.order.retain(|k| keep.contains(k.as_str()));
-        let present: HashSet<String> = self.order.iter().cloned().collect();
-        for (key, marker, lane) in ordered {
-            if present.contains(key) {
-                continue;
-            }
-            let at = self
-                .order
-                .iter()
-                .position(|k| {
-                    let r = &self.by_key[k];
-                    !(r.marker.frame < marker.frame || (r.marker.frame == marker.frame && r.lane <= *lane))
-                })
-                .unwrap_or(self.order.len());
-            self.order.insert(at, key.clone());
-        }
-        true
+        let mut order: Vec<String> = self.by_key.keys().cloned().collect();
+        order.sort_by(|a, b| sort_key(&self.by_key[a]).cmp(&sort_key(&self.by_key[b])));
+        let changed = order != self.order;
+        self.order = order;
+        changed
     }
 
     pub fn get(&self, key: &str) -> Option<&NoteRow> {
@@ -267,18 +210,6 @@ impl Rows {
 
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
-    }
-
-    pub fn has_export(&self) -> bool {
-        self.by_key.values().any(NoteRow::is_read_only)
-    }
-
-    /// The header's count and its tip (AP-NOTE-07).
-    pub fn count(&self) -> (String, String) {
-        let total = self.by_key.len();
-        let gdt = self.by_key.values().filter(|r| !r.is_read_only()).count();
-        let text = if total > 0 { total.to_string() } else { String::new() };
-        (text, format!("{} in the GDT entry, {} exported in the xanim", count(gdt, "note"), count(total - gdt, "note")))
     }
 
     /// The xanim's own notes, by name, for borrowing a frame (APE's Use Existing Note list).
@@ -322,10 +253,6 @@ impl Rows {
     }
 }
 
-fn count(n: usize, word: &str) -> String {
-    if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
-}
-
 /// A note's problem (AP-NOTE-12): its first field problem, else a frame past the clip's last frame.
 pub fn problem_of(field: Option<String>, row: &NoteRow, last_frame: i32) -> Option<String> {
     field.or_else(|| {
@@ -342,10 +269,10 @@ pub fn add_frame(playhead: f64) -> i32 {
 /// The Add button's tip: where the note will land.
 pub fn add_tip(playhead: f64) -> String {
     if playhead < 0.5 {
-        "Add a sound note at frame 1, the first a note can use (Insert). Double-click a lane to add one at that frame.".into()
+        "Add a sound note at frame 1 (Insert). For frame 0, choose Add start action under More actions.".into()
     } else {
         format!(
-            "Add a sound note at the playhead, frame {} (Insert). Double-click a lane to add one at that frame.",
+            "Add a sound note at the playhead, frame {} (Insert). Double-click the ruler to add one at another frame.",
             add_frame(playhead)
         )
     }
@@ -356,12 +283,7 @@ pub fn free_id(lane: Lane, action: &dyn Fn(&str) -> String) -> Option<String> {
     if lane == Lane::FromAnim {
         return None;
     }
-    let prefix = lane.prefix();
-    (0..notes::capacity(prefix)).map(|i| format!("{prefix}{i}")).find(|id| {
-        let a = action(&format!("{id}action"));
-        let a = a.trim();
-        a.is_empty() || a == "None"
-    })
+    free_slot(lane.prefix(), action)
 }
 
 /// Values to write as one undo step, and what the step is called.
@@ -442,6 +364,229 @@ pub(super) fn uses_param(hidden: Option<bool>, rules_ran: bool) -> bool {
 /// A note added this session: its action was empty or None when the entry opened (AP-NOTE-13).
 pub(super) fn is_added(was: Option<&str>) -> bool {
     was.is_some_and(|w| matches!(w.trim(), "" | "None"))
+}
+
+// ── The redesigned editor: counts, filters, slots and the writes it adds ─────────────────────────────────────────
+
+/// The filter bar's counts: the entry's actions, the clip's exported cues, and actions with a problem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub actions: usize,
+    pub cues: usize,
+    pub problems: usize,
+}
+
+impl Rows {
+    pub fn counts(&self) -> Counts {
+        let mut c = Counts::default();
+        for r in self.by_key.values() {
+            if r.is_read_only() {
+                c.cues += 1;
+            } else {
+                c.actions += 1;
+                c.problems += usize::from(r.problem.is_some());
+            }
+        }
+        c
+    }
+
+}
+
+/// What the list shows. The clip's own cues are collapsed while the entry has actions and shown for an export-only
+/// clip, unless the user chose; the text matches across every slot prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filter {
+    pub query: String,
+    pub actions: bool,
+    /// `None`: automatic (shown only when the entry has no actions).
+    pub cues: Option<bool>,
+    pub problems: bool,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Filter { query: String::new(), actions: true, cues: None, problems: false }
+    }
+}
+
+impl Filter {
+    /// Whether the clip's own cues are listed.
+    pub fn cues_shown(&self, counts: Counts) -> bool {
+        self.cues.unwrap_or(counts.actions == 0)
+    }
+
+    /// Whether anything narrows the list beyond the automatic default.
+    pub fn is_narrowed(&self) -> bool {
+        !self.query.trim().is_empty() || !self.actions || self.problems || self.cues == Some(false)
+    }
+
+    /// Whether `row` is listed.
+    pub fn passes(&self, row: &NoteRow, counts: Counts) -> bool {
+        let scope = if row.is_read_only() { self.cues_shown(counts) && !self.problems } else { self.actions && (!self.problems || row.problem.is_some()) };
+        scope && matches_query(row, &self.query)
+    }
+
+    /// The keys listed, in list order.
+    pub fn shown(&self, rows: &Rows) -> Vec<String> {
+        let counts = rows.counts();
+        rows.iter().filter(|r| self.passes(r, counts)).map(|r| r.key.clone()).collect()
+    }
+}
+
+/// Whether every word of `query` is in the row: its name, slot, action and family, parameter, or the cue's own name.
+pub fn matches_query(row: &NoteRow, query: &str) -> bool {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return true;
+    }
+    let action = if row.is_read_only() { row.export_action() } else { row.marker.action.clone().unwrap_or_default() };
+    let family = notes::group_of(&action).unwrap_or_default();
+    let hay = format!(
+        "{} {} {} {} {} {} {}",
+        row.name(),
+        row.id().unwrap_or_default(),
+        action,
+        family,
+        row.marker.param.as_deref().unwrap_or_default(),
+        row.marker.label,
+        row.problem.as_deref().map_or("", |_| "problem"),
+    )
+    .to_lowercase();
+    words.iter().all(|w| hay.contains(w.as_str()))
+}
+
+/// The first free slot of `prefix` (its action empty or None).
+pub fn free_slot(prefix: &str, action: &dyn Fn(&str) -> String) -> Option<String> {
+    (0..notes::capacity(prefix)).map(|i| format!("{prefix}{i}")).find(|id| {
+        let a = action(&format!("{id}action"));
+        let a = a.trim();
+        a.is_empty() || a == "None"
+    })
+}
+
+/// The slot a new ordinary action takes: a general note, else a sound note once the 50 general ones are used. The
+/// error says why nothing can be added (the button's tip).
+pub fn add_slot(action: &dyn Fn(&str) -> String) -> Result<String, String> {
+    free_slot("customnote", action)
+        .or_else(|| free_slot("sound_customnote", action))
+        .ok_or_else(|| "All 50 notes and 20 sound notes are used: remove one to add another".to_owned())
+}
+
+pub fn boundary_slot(start: bool, action: &dyn Fn(&str) -> String) -> Option<String> {
+    let (general, sound) = if start { ("startupnote", "sound_startupnote") } else { ("shutdownnote", "sound_shutdownnote") };
+    free_slot(general, action).or_else(|| free_slot(sound, action))
+}
+
+/// A boundary action on the clip's first or last frame.
+pub fn add_boundary(id: &str, start: bool) -> Writes {
+    Writes {
+        values: vec![(format!("{id}action"), "Sound".into()), (format!("{id}actionparam1"), String::new()), (format!("{id}actionparam2"), String::new())],
+        description: format!("Added a Sound action at the {}", if start { "start" } else { "end" }),
+    }
+}
+
+/// A copy of an action in slot `id` at `frame` (Duplicate at playhead): its action and parameters, its own frame.
+pub fn duplicate(id: &str, action: &str, param1: &str, param2: &str, frame: i32, name: &str) -> Writes {
+    let frame = frame.clamp(1, 10_000);
+    Writes {
+        values: vec![
+            (format!("{id}action"), action.to_owned()),
+            (format!("{id}frame"), frame.to_string()),
+            (format!("{id}actionparam1"), param1.to_owned()),
+            (format!("{id}actionparam2"), param2.to_owned()),
+            (format!("{id}useexistingnote"), String::new()),
+        ],
+        description: format!("Duplicated {name} at frame {frame}"),
+    }
+}
+
+/// A linked action made its own at the frame it plays on now, in one step: the link cleared and the frame kept.
+pub fn detach(row: &NoteRow) -> Option<Writes> {
+    let id = row.id().filter(|_| row.has_frame() && !row.is_read_only())?;
+    let frame = row.marker.frame.clamp(1, 10_000);
+    Some(Writes {
+        values: vec![(format!("{id}useexistingnote"), String::new()), (format!("{id}frame"), frame.to_string())],
+        description: format!("Detached {} at frame {frame}", row.name()),
+    })
+}
+
+/// What is wrong with a link to the cue `linked`: no cue of that name, or several on different frames (the game takes
+/// one; matching text alone never says which).
+pub fn link_problem(linked: &str, exports: &[(String, i32)]) -> Option<String> {
+    let mut frames: Vec<i32> = exports.iter().filter(|(n, _)| n.eq_ignore_ascii_case(linked)).map(|(_, f)| *f).collect();
+    frames.sort_unstable();
+    frames.dedup();
+    match frames.len() {
+        0 => Some(format!("Linked to {linked}, which the xanim doesn't export")),
+        1 => None,
+        _ => Some(format!(
+            "Linked to {linked}, which the xanim exports on frames {}: choose one or detach",
+            frames.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+/// The frame readout: "F23 / 79" (the last frame, not the count; the count is in the tip).
+pub fn readout(frame: f64, last_frame: i32) -> String {
+    if last_frame > 0 { format!("F{} / {last_frame}", frame.round() as i32) } else { "F\u{2014}".to_owned() }
+}
+
+/// The readout's tip: the clip's length in frames, then the transport's own label (time and rate).
+pub fn readout_tip(last_frame: i32, label: &str) -> String {
+    if last_frame > 0 { format!("{} frames  \u{b7}  {label}", last_frame + 1) } else { "The anim isn't loaded".to_owned() }
+}
+
+/// A row's frame as the list shows it outside the editor: Start, End, a linked "↪ 23", or the frame; a frame past the
+/// clip carries the clip's end ("84 > 79").
+pub fn frame_cell_text(row: &NoteRow, linked: bool, last_frame: i32) -> String {
+    let t = row.frame_text(linked);
+    if !row.is_read_only() && last_frame > 0 && row.marker.frame > last_frame && row.has_frame() { format!("{t} > {last_frame}") } else { t }
+}
+
+/// Where a row comes from, for its Source column.
+pub fn source_text(row: &NoteRow, linked: bool) -> &'static str {
+    if row.is_read_only() {
+        "Anim"
+    } else if linked {
+        "Linked"
+    } else {
+        "GDT"
+    }
+}
+
+/// The last four choices on this tab. The full list keeps each action in one place,
+/// and typing a search always uses the usual action and family matches.
+#[derive(Default)]
+pub struct RecentActions(Vec<String>);
+
+impl RecentActions {
+    pub fn remember(&mut self, action: &str) {
+        if !matches!(action, "" | "None") {
+            self.0.retain(|a| a != action);
+            self.0.insert(0, action.to_owned());
+            self.0.truncate(4);
+        }
+    }
+
+    pub fn groups(&self, actions: &[String], filter: Option<&str>) -> Vec<notes::ActionGroup> {
+        let mut groups = notes::grouped(actions, filter);
+        if filter.is_none() {
+            let recent: Vec<_> = self.0.iter().filter(|a| actions.contains(a)).cloned().collect();
+            if !recent.is_empty() {
+                for (_, entries) in &mut groups {
+                    entries.retain(|a| !recent.contains(a));
+                }
+                groups.retain(|(_, entries)| !entries.is_empty());
+                groups.insert(0, (Some("Recent"), recent));
+            }
+        }
+        groups
+    }
+}
+
+/// Whether a row's action plays a sound the preview can audition.
+pub fn can_audition(row: &NoteRow) -> bool {
+    row.marker.is_sound()
 }
 
 #[cfg(test)]

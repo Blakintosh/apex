@@ -6,8 +6,10 @@
 # check` runs it with $C, $DATA and $APP_EXE set; it launches and quits the app itself.
 set -u
 fail() { echo "    $*"; $C quit >/dev/null 2>&1; exit 1; }
-status() { $C query 'role:status' | python -c "import json,sys;print(json.load(sys.stdin)[0]['value'])" | tr -d '\r'; }
+status() { $C query 'role:status' | python -c "import json,sys;print(' '.join((n.get('value') or '') for n in json.load(sys.stdin)))" | tr -d '\r'; }
 await() { for _ in $(seq 1 50); do $C query "$1" 2>/dev/null | grep -q '"visible":true' && return 0; sleep 0.2; done; return 1; }
+# Nothing unsaved: the session chip and its Save button are gone (AP-SHELL-18).
+gone() { for _ in $(seq 1 50); do $C query "$1" 2>/dev/null | grep -q '"visible":true' || return 0; sleep 0.2; done; return 1; }
 GDT="$DATA/install/source_data/ar_an94.gdt"
 # What another program did: sets skipLowAmmoVox in the file to a new value, where the user will have switched it on.
 change_on_disk() { python - "$GDT" "$1" <<'PY'
@@ -19,8 +21,8 @@ PY
 }
 value_on_disk() { grep -a -m1 -o '"skipLowAmmoVox" "[0-9]*"' "$GDT" | tr -d '\r'; }
 open_and_change() {
-    await 'role:textinput "Search assets"'
-    $C click 'role:textinput "Search assets"' >/dev/null
+    await 'role:textinput "Name filter"'
+    $C click 'role:textinput "Name filter"' >/dev/null
     $C type ar_an94_zm >/dev/null
     await 'role:treeitem "ar_an94_zm"' || fail "no ar_an94_zm in the list"
     $C click 'role:treeitem "ar_an94_zm"' >/dev/null
@@ -33,7 +35,7 @@ open_and_change() {
 }
 
 $C launch app >/dev/null || fail "the app didn't start"
-for _ in $(seq 1 50); do status | grep -q Loaded && break; sleep 0.2; done
+for _ in $(seq 1 50); do status | grep -q ' / ' && break; sleep 0.2; done
 open_and_change
 
 # 1. Cancel writes nothing.
@@ -54,7 +56,7 @@ $C key ctrl-s >/dev/null
 await 'role:dialog "Changed on disk"' || fail "no dialog the second time; status: $(status)"
 $C click 'role:radiobutton "Take the file'"'"'s"' >/dev/null
 $C key enter >/dev/null
-await 'role:button "No changes"' || fail "Take the file's left a change; status: $(status)"
+gone '#title-save' || fail "Take the file's left a change; status: $(status)"
 [ "$(value_on_disk)" = '"skipLowAmmoVox" "3"' ] || fail "Take the file's wrote the file: $(value_on_disk)"
 status | grep -q "^Took the file's version of ar_an94_zm" || fail "status after Take the file's: $(status)"
 echo "    Take the file's: $(status)"
@@ -68,7 +70,7 @@ change_on_disk 4
 $C key ctrl-s >/dev/null
 await 'role:dialog "Changed on disk"' || fail "no dialog the third time; status: $(status)"
 $C key enter >/dev/null
-await 'role:button "No changes"' || fail "Keep mine didn't save; status: $(status)"
+gone '#title-save' || fail "Keep mine didn't save; status: $(status)"
 [ "$(value_on_disk)" != '"skipLowAmmoVox" "4"' ] || fail "Keep mine left the other program's value in the file"
 echo "    Keep mine: $(status)"
 $C quit >/dev/null

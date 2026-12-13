@@ -63,12 +63,15 @@ impl ExplorerPane {
 }
 
 impl Render for ExplorerPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(bench) = self.bench.upgrade() else { return vstack().into_any_element() };
         self.shown = Some(bench_key(bench.read(cx)));
         let explorer = bench.read(cx).explorer.clone();
         self.follow_stock(&explorer, cx);
         let card = bench.update(cx, |b, cx| b.render_explorer(cx).into_any_element());
+        if explorer.update(cx, |e, _| std::mem::take(&mut e.focus_pending)) {
+            focus_tree("explorer", window, cx);
+        }
         vstack().fill().child(card).into_any_element()
     }
 }

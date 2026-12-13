@@ -19,10 +19,14 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The most assets `Recent` holds (AP-SET-13).
 pub const RECENT_MAX: usize = 30;
 
-/// The Explorer's width on a fresh install and after a double-click on its splitter: 0.4.4's 248, 30% wider.
-pub const EXPLORER_DEFAULT_WIDTH: f64 = 322.0;
-/// The Explorer's width is restored within this range (AP-SET-09).
-pub const EXPLORER_WIDTH_RANGE: (f64, f64) = (220.0, 600.0);
+/// The left column's width on a fresh install and after a double-click on its splitter. The column holds the Preview
+/// over the asset list over the Filters, as APE's does, so it starts wider than 0.4.4's 248 px Explorer.
+pub const EXPLORER_DEFAULT_WIDTH: f64 = 420.0;
+/// The left column's width is restored within this range (AP-SET-09): wide enough for the Filters' four rows, and
+/// up to whatever the window leaves once the editor has its minimum (`layout::left_limits` holds that). The upper
+/// end only keeps a damaged file's number sane: 0.4.4's 900 stopped the splitter dead on a wide monitor, where the
+/// preview could have taken more.
+pub const EXPLORER_WIDTH_RANGE: (f64, f64) = (320.0, 4000.0);
 /// The right column's width is restored within this range (AP-SET-09).
 pub const RIGHT_COLUMN_WIDTH_RANGE: (f64, f64) = (280.0, 900.0);
 /// The docked preview's height is restored within this range (AP-SET-09).
@@ -120,6 +124,19 @@ pub struct WindowPlacement {
     pub width: f64,
     pub height: f64,
     pub maximized: bool,
+}
+
+/// The Explorer's Filters box as it was left: what each row's box holds and which rows are on (Name, Types, GDTs,
+/// Values). New in the port; 0.4.4 started with the box empty every run.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct ExplorerFilters {
+    pub name: String,
+    pub types: String,
+    pub gdts: String,
+    pub values: String,
+    /// Which rows are on, in the box's order.
+    pub on: [bool; 4],
 }
 
 /// Asset type to dock height, keys compared ignoring case (C#'s `Dictionary(OrdinalIgnoreCase)`), kept in the order
@@ -248,6 +265,14 @@ pub struct UiSettings {
     /// writes back as itself (AP-SET-12).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub preview_off: bool,
+    /// The 3D preview always draws the 8-bit sRGB picture, on an HDR display too. Off (the default), it draws for
+    /// the display: HDR where Windows has HDR on, sRGB elsewhere. Written only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub preview_sdr_output: bool,
+    /// What the HDR preview shows SDR white at, in nits; `None` (the default) follows Windows' "SDR content
+    /// brightness" for the display.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_hdr_white: Option<u32>,
     /// Where that window was; `None`: not placed yet.
     pub preview_window: Option<WindowPlacement>,
     /// Pinned assets, by name.
@@ -258,6 +283,10 @@ pub struct UiSettings {
     pub bo3_root: Option<String>,
     /// `stocklib.exe`, when it isn't where the install keeps it or named by `STOCKLIB_PATH`.
     pub stocklib_path: Option<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub disabled_extensions: std::collections::BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recoil_provider: Option<String>,
     /// The map or mod the last local copy of a stock asset went into (`usermap:zm_guns`); offered first next time.
     pub clone_target: Option<String>,
     /// The soundalias CSV the last local copy of a stock sound went into (full path); offered first next time.
@@ -297,6 +326,31 @@ pub struct UiSettings {
     /// Written only while one is chosen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_sky: Option<String>,
+    /// How much the preview's sky is blurred behind the model, 0 (off, the default) to 1 (View, Preview rendering;
+    /// new in the port). Written only when on, in whole percents; the app clamps what it reads.
+    #[serde(skip_serializing_if = "is_zero", serialize_with = "write_fraction")]
+    pub preview_skybox_blur: f32,
+    /// What the preview shows behind the model instead of the skybox: `Studio` or `Solid` (View, Preview rendering;
+    /// new in the port). Written only while it isn't the skybox, the default; the app reads a value it doesn't know
+    /// as the skybox.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_background: Option<String>,
+    /// The Solid background's grey, a display level from 0 (black) (View, Preview rendering; new in the port).
+    /// Written only once chosen, in whole percents; the app clamps what it reads.
+    #[serde(skip_serializing_if = "is_unset_fraction", serialize_with = "write_some_fraction")]
+    pub preview_background_shade: Option<f32>,
+    /// The Studio background's floor has a faint grid (View, Preview rendering; new in the port). Written only when
+    /// on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub preview_studio_grid: bool,
+    /// A preview that takes a while to load shows the animated loader (on, the default); off, only the words
+    /// "Loading…" (View, Preview rendering; new in the port). Written only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_loader_animated: bool,
+    /// The Explorer's Filters box as it was left (new in the port). Written only once there is one; without it the
+    /// boxes start empty and every row off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explorer_filters: Option<ExplorerFilters>,
     /// The schema the file was written with (0: 0.4.4's, which wrote none). Written as at least [`SCHEMA_VERSION`].
     pub schema_version: u32,
     /// Keys this version doesn't know, written back as they were.
@@ -317,6 +371,8 @@ impl Default for UiSettings {
             preview_light_state: "Morning".to_owned(),
             preview_floating: false,
             preview_off: false,
+            preview_sdr_output: false,
+            preview_hdr_white: None,
             text_size: 100,
             explorer_sort: "Name".to_owned(),
             explorer_type_folders: true,
@@ -330,6 +386,8 @@ impl Default for UiSettings {
             pinned_gdts: Vec::new(),
             bo3_root: None,
             stocklib_path: None,
+            disabled_extensions: Default::default(),
+            recoil_provider: None,
             clone_target: None,
             sound_alias_file: None,
             recent: Vec::new(),
@@ -344,6 +402,12 @@ impl Default for UiSettings {
             grayscale_text: true,
             preview_shape: None,
             preview_sky: None,
+            preview_skybox_blur: 0.0,
+            preview_background: None,
+            preview_background_shade: None,
+            preview_studio_grid: false,
+            preview_loader_animated: true,
+            explorer_filters: None,
             schema_version: 0,
             extra: Map::new(),
         }
@@ -400,4 +464,31 @@ fn is_hundred(v: &u32) -> bool {
 
 fn is_name(v: &str) -> bool {
     v == "Name"
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+fn is_zero(v: &f32) -> bool {
+    // Nothing, or not a number: both are "off".
+    v.is_nan() || *v <= 0.0
+}
+
+/// A fraction as a double in whole percents, so 0.37 is written `0.37` and 1 is `1`, as System.Text.Json writes them.
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's serialize_with passes a reference")]
+fn write_fraction<S: serde::Serializer>(v: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_f64((f64::from(*v) * 100.0).round() / 100.0)
+}
+
+/// Nothing chosen, or not a number: neither is written.
+#[allow(clippy::ref_option, reason = "serde's skip_serializing_if passes a reference")]
+fn is_unset_fraction(v: &Option<f32>) -> bool {
+    v.is_none_or(f32::is_nan)
+}
+
+/// A chosen fraction, as [`write_fraction`] writes one (only called with one: see [`is_unset_fraction`]).
+#[allow(clippy::ref_option, reason = "serde's serialize_with passes a reference")]
+fn write_some_fraction<S: serde::Serializer>(v: &Option<f32>, serializer: S) -> Result<S::Ok, S::Error> {
+    match v {
+        Some(v) => write_fraction(v, serializer),
+        None => serializer.serialize_none(),
+    }
 }

@@ -1,10 +1,19 @@
 //! The install's GDTs as an asset lookup (C# `GdtIndex`, `LayeredGdtLookup`): `source_data` and `model_export`, with
 //! `texture_assets`, `art_assets` and `xanim_export` behind them (APE resolves through gdtdb, which covers those too).
 //! The editor hands in its own lookup instead, so unsaved edits preview.
+//!
+//! The index holds where each entry is, not what it says: a full install has 160,000 entries in these folders and a
+//! preview asks for a few dozen, so parsing every field of every one (as this did, 1.3 s before the first preview
+//! could start) is work nobody reads. The first use scans each file once for its entries' names and extents, by the
+//! same rules `parse_gdt` reads them with; an entry's fields are parsed from its own text the first time it is asked
+//! for, and kept.
 
 use std::collections::HashMap;
+use std::io::{Read as _, Seek as _, SeekFrom};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
 
 use ap_gdt::encoding::GdtEncoding;
 use ap_gdt::parse::fold_key;
@@ -15,25 +24,173 @@ use rayon::prelude::*;
 pub trait SharedLookup: GdtLookup + Send + Sync {}
 impl<T: GdtLookup + Send + Sync> SharedLookup for T {}
 
-/// Every `*.gdt` under some roots, parsed on first use; later files win.
+/// Every `*.gdt` under some roots, scanned on first use; later files win.
 pub struct GdtIndex {
     roots: Vec<PathBuf>,
     entries: OnceLock<Index>,
-    merged: Mutex<HashMap<(String, usize), GdtEntry>>,
+    /// The entries read so far, by their place in the index (`None`: its file no longer has it).
+    read: Mutex<HashMap<usize, Option<Arc<GdtEntry>>>>,
+    merged: Mutex<HashMap<usize, GdtEntry>>,
+}
+
+/// One scanned file, as it was when scanned.
+struct Scanned {
+    path: PathBuf,
+    length: u64,
+    modified: Option<SystemTime>,
+    /// All ASCII: an entry's extent in the text is its extent in the file, so its bytes can be read alone.
+    ascii: bool,
+}
+
+/// One entry: its name and where its text is.
+struct Slot {
+    name: String,
+    file: u32,
+    text: Range<usize>,
 }
 
 struct Index {
+    files: Vec<Scanned>,
     /// Every entry, in file order.
-    all: Vec<GdtEntry>,
+    all: Vec<Slot>,
     /// The last entry of each (folded) name.
     last: HashMap<String, usize>,
     /// Every entry of each name, oldest first.
     by_name: HashMap<String, Vec<usize>>,
 }
 
+// ── The scan: `parse_gdt`'s walk over a file, keeping only each entry's name and extent ─────────────────────────────
+
+/// Skips white space and `//` comments, as `parse_gdt` does (`char::is_whitespace`, a comment to the line's end).
+fn skip_ws(text: &str, i: &mut usize) {
+    let b = text.as_bytes();
+    while *i < b.len() {
+        let c = b[*i];
+        if c < 0x80 {
+            if matches!(c, 9..=13 | 32) {
+                *i += 1;
+            } else if c == b'/' && b.get(*i + 1) == Some(&b'/') {
+                while *i < b.len() && b[*i] != b'\n' {
+                    *i += 1;
+                }
+            } else {
+                break;
+            }
+        } else {
+            match text[*i..].chars().next() {
+                Some(ch) if ch.is_whitespace() => *i += ch.len_utf8(),
+                _ => break,
+            }
+        }
+    }
+}
+
+/// Steps over one character (whatever it is).
+fn step(text: &str, i: &mut usize) {
+    *i += text.get(*i..).and_then(|rest| rest.chars().next()).map_or(1, char::len_utf8);
+}
+
+/// `parse_gdt`'s `read_string`: steps over one character (the opening quote), then runs to the next quote and past
+/// it, or to the end. Returns what lies between.
+fn read_string(text: &str, i: &mut usize) -> Range<usize> {
+    let b = text.as_bytes();
+    if *i >= b.len() {
+        *i = b.len();
+        return b.len()..b.len();
+    }
+    step(text, i);
+    let start = (*i).min(b.len());
+    match b[start..].iter().position(|&c| c == b'"') {
+        Some(n) => {
+            *i = start + n + 1;
+            start..start + n
+        }
+        None => {
+            *i = b.len();
+            start..b.len()
+        }
+    }
+}
+
+/// Each entry of a GDT's text: its name's extent and its own (from the name's quote to the end of its body).
+fn scan(text: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    let b = text.as_bytes();
+    let n = b.len();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    skip_ws(text, &mut i);
+    if i < n && b[i] == b'{' {
+        i += 1;
+    }
+    loop {
+        skip_ws(text, &mut i);
+        if i >= n || b[i] == b'}' {
+            break;
+        }
+        if b[i] != b'"' {
+            step(text, &mut i);
+            continue;
+        }
+        let start = i;
+        let name = read_string(text, &mut i);
+        skip_ws(text, &mut i);
+        if i < n && (b[i] == b'(' || b[i] == b'[') {
+            let close = if b[i] == b'(' { b')' } else { b']' };
+            i += 1;
+            skip_ws(text, &mut i);
+            read_string(text, &mut i);
+            skip_ws(text, &mut i);
+            if i < n && b[i] == close {
+                i += 1;
+            }
+        }
+        skip_ws(text, &mut i);
+        if i < n && b[i] == b'{' {
+            i += 1;
+            loop {
+                skip_ws(text, &mut i);
+                if i >= n {
+                    break;
+                }
+                if b[i] == b'}' {
+                    i += 1;
+                    break;
+                }
+                if b[i] != b'"' {
+                    step(text, &mut i);
+                    continue;
+                }
+                read_string(text, &mut i);
+                skip_ws(text, &mut i);
+                if i < n && b[i] == b'"' {
+                    read_string(text, &mut i);
+                }
+            }
+        }
+        out.push((name, start..i.min(n)));
+    }
+    out
+}
+
+/// A file as scanned, with its entries' names and extents.
+type ScannedFile = (Scanned, Vec<(String, Range<usize>)>);
+
+/// Scans one file; `None` when it can't be read.
+fn scan_file(path: &Path) -> Option<ScannedFile> {
+    // A file that can't be read (one mid-save) is skipped, as the C# skipped an IOException.
+    let mut file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+    file.read_to_end(&mut bytes).ok()?;
+    let ascii = bytes.is_ascii();
+    let text = GdtEncoding::western().decode(&bytes);
+    let entries = scan(&text).into_iter().map(|(name, extent)| (text[name].to_owned(), extent)).collect();
+    Some((Scanned { path: path.to_path_buf(), length: meta.len(), modified: meta.modified().ok(), ascii }, entries))
+}
+
 impl GdtIndex {
     pub fn new(roots: Vec<PathBuf>) -> GdtIndex {
-        GdtIndex { roots, entries: OnceLock::new(), merged: Mutex::new(HashMap::new()) }
+        GdtIndex { roots, entries: OnceLock::new(), read: Mutex::new(HashMap::new()), merged: Mutex::new(HashMap::new()) }
     }
 
     /// `source_data` and `model_export`.
@@ -46,10 +203,19 @@ impl GdtIndex {
         GdtIndex::new(vec![root.join("texture_assets"), root.join("art_assets"), root.join("xanim_export")])
     }
 
-    /// Reads and indexes the GDTs now (they are otherwise read at the first lookup): a background task warms the
-    /// index so the first preview doesn't wait for it.
+    /// Scans the GDTs now (they are otherwise scanned at the first lookup): a background task warms the index so the
+    /// first preview doesn't wait for it.
     pub fn warm(&self) {
         self.index();
+    }
+
+    /// [`GdtIndex::warm`] on at most `threads` threads of its own, leaving the other cores to whatever else is
+    /// starting (a launch scans while the window is still being made).
+    pub fn warm_on(&self, threads: usize) {
+        match rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build() {
+            Ok(pool) => pool.install(|| self.warm()),
+            Err(_) => self.warm(),
+        }
     }
 
     fn index(&self) -> &Index {
@@ -61,55 +227,65 @@ impl GdtIndex {
                 found.sort_by_key(|p| p.to_string_lossy().to_lowercase());
                 files.extend(found);
             }
-            let encoding = GdtEncoding::western();
-            let parsed: Vec<Vec<GdtEntry>> = files
-                .par_iter()
-                .map(|f| match std::fs::read(f) {
-                    Ok(bytes) => parse_gdt(&encoding.decode(&bytes), &f.to_string_lossy()),
-                    // A file that can't be read (one mid-save) is skipped, as the C# skipped an IOException.
-                    Err(_) => Vec::new(),
-                })
-                .collect();
-            let mut index = Index { all: Vec::new(), last: HashMap::new(), by_name: HashMap::new() };
-            for entries in parsed {
-                for e in entries {
-                    let key = fold_key(&e.name).into_owned();
+            let scanned: Vec<Option<ScannedFile>> = files.par_iter().map(|f| scan_file(f)).collect();
+            let total = scanned.iter().flatten().map(|(_, e)| e.len()).sum();
+            let mut index = Index {
+                files: Vec::with_capacity(scanned.len()),
+                all: Vec::with_capacity(total),
+                last: HashMap::with_capacity(total),
+                by_name: HashMap::with_capacity(total),
+            };
+            for (file, entries) in scanned.into_iter().flatten() {
+                let at = index.files.len() as u32;
+                index.files.push(file);
+                for (name, text) in entries {
+                    let key = fold_key(&name).into_owned();
                     let i = index.all.len();
                     index.last.insert(key.clone(), i);
                     index.by_name.entry(key).or_default().push(i);
-                    index.all.push(e);
+                    index.all.push(Slot { name, file: at, text });
                 }
             }
             index
         })
     }
 
-    /// The entry at `i` with its parent chain merged (root first, children overriding; the first gdf wins).
-    fn merged(&self, i: usize) -> GdtEntry {
+    /// The entry at `i` as its file has it, read the first time it is asked for.
+    fn own(&self, i: usize) -> Option<Arc<GdtEntry>> {
+        if let Some(known) = self.read.lock().unwrap_or_else(PoisonError::into_inner).get(&i) {
+            return known.clone();
+        }
         let index = self.index();
-        let e = &index.all[i];
+        let slot = &index.all[i];
+        let entry = read_entry(&index.files[slot.file as usize], slot).map(Arc::new);
+        self.read.lock().unwrap_or_else(PoisonError::into_inner).entry(i).or_insert(entry).clone()
+    }
+
+    /// The entry at `i` with its parent chain merged (root first, children overriding; the first gdf wins).
+    fn merged(&self, i: usize) -> Option<GdtEntry> {
+        let index = self.index();
+        let e = self.own(i)?;
         if e.parent.is_none() {
-            return e.clone();
+            return Some((*e).clone());
         }
-        let key = (fold_key(&e.name).into_owned(), i);
-        if let Some(m) = self.merged.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-            return m.clone();
+        if let Some(m) = self.merged.lock().unwrap_or_else(PoisonError::into_inner).get(&i) {
+            return Some(m.clone());
         }
-        let mut chain = Vec::new();
+        let mut chain: Vec<Arc<GdtEntry>> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut cur = Some(i);
         while let Some(c) = cur {
-            let entry = &index.all[c];
+            // An entry whose file no longer has it ends the chain there.
+            let Some(entry) = self.own(c) else { break };
             if !seen.insert(fold_key(&entry.name).into_owned()) {
                 break;
             }
-            chain.push(c);
             cur = entry.parent.as_ref().and_then(|p| index.last.get(fold_key(p).as_ref()).copied());
+            chain.push(entry);
         }
         let mut fields = HashMap::new();
         let mut gdf = None;
-        for &c in chain.iter().rev() {
-            let entry = &index.all[c];
+        for entry in chain.iter().rev() {
             if gdf.is_none() {
                 gdf = entry.gdf.clone();
             }
@@ -117,10 +293,39 @@ impl GdtIndex {
                 fields.insert(k.clone(), v.clone());
             }
         }
-        let m = GdtEntry { gdf, fields, ..e.clone() };
-        self.merged.lock().unwrap_or_else(PoisonError::into_inner).insert(key, m.clone());
-        m
+        let m = GdtEntry { gdf, fields, ..(*e).clone() };
+        self.merged.lock().unwrap_or_else(PoisonError::into_inner).insert(i, m.clone());
+        Some(m)
     }
+}
+
+/// Reads one entry from its file. A file that is as it was when scanned gives up the entry's own text (read alone
+/// when the file is ASCII); one that changed since is read whole and the entry is the last of its name in it now.
+fn read_entry(file: &Scanned, slot: &Slot) -> Option<GdtEntry> {
+    let source = file.path.to_string_lossy();
+    let mut handle = std::fs::File::open(&file.path).ok()?;
+    let meta = handle.metadata().ok()?;
+    let unchanged = meta.len() == file.length && meta.modified().ok() == file.modified;
+    if unchanged && file.ascii {
+        let mut bytes = vec![0u8; slot.text.len()];
+        handle.seek(SeekFrom::Start(slot.text.start as u64)).ok()?;
+        handle.read_exact(&mut bytes).ok()?;
+        // Not ASCII after all: the file changed under an unchanged time; fall through to the whole file.
+        if let Ok(text) = std::str::from_utf8(&bytes)
+            && bytes.is_ascii()
+        {
+            return parse_gdt(text, &source).into_iter().next();
+        }
+        handle.seek(SeekFrom::Start(0)).ok()?;
+    }
+    let mut bytes = Vec::new();
+    handle.read_to_end(&mut bytes).ok()?;
+    let text = GdtEncoding::western().decode(&bytes);
+    if unchanged && !file.ascii {
+        return parse_gdt(text.get(slot.text.clone())?, &source).into_iter().next();
+    }
+    let key = fold_key(&slot.name);
+    parse_gdt(&text, &source).into_iter().rev().find(|e| fold_key(&e.name) == key)
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -138,13 +343,16 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 impl GdtLookup for GdtIndex {
     fn find(&self, name: &str) -> Option<GdtEntry> {
         let i = *self.index().last.get(fold_key(name).as_ref())?;
-        Some(self.merged(i))
+        self.merged(i)
     }
 
     /// Newest to oldest, the first whose merged type matches (or has none).
     fn find_typed(&self, name: &str, type_: &str) -> Option<GdtEntry> {
         let list = self.index().by_name.get(fold_key(name).as_ref())?;
-        list.iter().rev().map(|&i| self.merged(i)).find(|m| m.gdf.as_deref().is_none_or(|g| GdtEntry::is_type(g, type_)))
+        list.iter()
+            .rev()
+            .filter_map(|&i| self.merged(i))
+            .find(|m| m.gdf.as_deref().is_none_or(|g| GdtEntry::is_type(g, type_)))
     }
 }
 
@@ -264,6 +472,182 @@ mod tests {
         put(&dir.path().join("cycle"), "c.gdt", &gdt("\"x\" [ \"y\" ] { \"p\" \"1\" }\r\n\"y\" [ \"x\" ] { \"q\" \"2\" }"));
         let cyclic = GdtIndex::new(vec![dir.path().join("cycle")]);
         assert_eq!(field(cyclic.find("x"), "p").as_deref(), Some("1"));
+    }
+
+    /// The index as it was: every entry of every file parsed up front, later files winning, chains merged through
+    /// the last entry of each name. What the lazy index must answer like.
+    struct Eager {
+        all: Vec<GdtEntry>,
+        last: HashMap<String, usize>,
+        by_name: HashMap<String, Vec<usize>>,
+    }
+
+    impl Eager {
+        fn new(roots: &[PathBuf]) -> Eager {
+            let mut files: Vec<PathBuf> = Vec::new();
+            for root in roots {
+                let mut found = Vec::new();
+                collect(root, &mut found);
+                found.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+                files.extend(found);
+            }
+            let parsed: Vec<Vec<GdtEntry>> = files
+                .par_iter()
+                .map(|f| match fs::read(f) {
+                    Ok(bytes) => parse_gdt(&GdtEncoding::western().decode(&bytes), &f.to_string_lossy()),
+                    Err(_) => Vec::new(),
+                })
+                .collect();
+            let mut e = Eager { all: Vec::new(), last: HashMap::new(), by_name: HashMap::new() };
+            for entry in parsed.into_iter().flatten() {
+                let key = fold_key(&entry.name).into_owned();
+                e.last.insert(key.clone(), e.all.len());
+                e.by_name.entry(key).or_default().push(e.all.len());
+                e.all.push(entry);
+            }
+            e
+        }
+
+        fn merged(&self, i: usize) -> GdtEntry {
+            let e = &self.all[i];
+            if e.parent.is_none() {
+                return e.clone();
+            }
+            let (mut chain, mut seen, mut cur) = (Vec::new(), std::collections::HashSet::new(), Some(i));
+            while let Some(c) = cur {
+                let entry = &self.all[c];
+                if !seen.insert(fold_key(&entry.name).into_owned()) {
+                    break;
+                }
+                chain.push(c);
+                cur = entry.parent.as_ref().and_then(|p| self.last.get(fold_key(p).as_ref()).copied());
+            }
+            let (mut fields, mut gdf) = (HashMap::new(), None);
+            for &c in chain.iter().rev() {
+                if gdf.is_none() {
+                    gdf = self.all[c].gdf.clone();
+                }
+                fields.extend(self.all[c].fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
+            GdtEntry { gdf, fields, ..e.clone() }
+        }
+
+        fn find(&self, name: &str) -> Option<GdtEntry> {
+            self.last.get(fold_key(name).as_ref()).map(|&i| self.merged(i))
+        }
+
+        fn find_typed(&self, name: &str, type_: &str) -> Option<GdtEntry> {
+            let list = self.by_name.get(fold_key(name).as_ref())?;
+            list.iter().rev().map(|&i| self.merged(i)).find(|m| m.gdf.as_deref().is_none_or(|g| GdtEntry::is_type(g, type_)))
+        }
+    }
+
+    /// Every entry of `roots`, asked by name and by name and type, answers as the eager index answers.
+    fn assert_same_as_eager(roots: Vec<PathBuf>) -> usize {
+        let eager = Eager::new(&roots);
+        let lazy = GdtIndex::new(roots);
+        let index = lazy.index();
+        assert_eq!(index.all.len(), eager.all.len(), "the scan finds the entries the parser finds");
+        for (slot, entry) in index.all.iter().zip(&eager.all) {
+            assert_eq!(slot.name, entry.name);
+        }
+        let mismatches: Vec<String> = (0..eager.all.len())
+            .into_par_iter()
+            .filter_map(|i| {
+                let name = &eager.all[i].name;
+                let own = lazy.own(i);
+                if own.as_deref() != Some(&eager.all[i]) {
+                    return Some(format!("{name}: its own entry in {}", eager.all[i].source_file));
+                }
+                if lazy.find(name) != eager.find(name) {
+                    return Some(format!("{name}: find"));
+                }
+                let merged = eager.merged(i);
+                let type_ = merged.gdf.as_deref().map_or("", |g| g.trim_end_matches(".gdf"));
+                for t in [type_, "material", "xmodel", "image"] {
+                    if lazy.find_typed(name, t) != eager.find_typed(name, t) {
+                        return Some(format!("{name}: find_typed {t}"));
+                    }
+                }
+                None
+            })
+            .collect();
+        assert!(mismatches.is_empty(), "{} differ, first: {:?}", mismatches.len(), &mismatches[..mismatches.len().min(5)]);
+        eager.all.len()
+    }
+
+    #[test]
+    fn the_scan_splits_awkward_text_where_the_parser_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        let cases: &[(&str, &[u8])] = &[
+            ("plain.gdt", b"{\r\n\t\"a\" ( \"t.gdf\" )\r\n\t{\r\n\t\t\"k\" \"1\"\r\n\t}\r\n\t\"b\" [ \"a\" ]\r\n\t{\r\n\t\t\"k\" \"2\"\r\n\t}\r\n}\r\n"),
+            ("no_outer_brace.gdt", b"\"a\" ( \"t.gdf\" ) { \"k\" \"1\" }"),
+            ("comments.gdt", b"// lead {\r\n{ // \"not\" ( \"x\" )\r\n\"a\" ( \"t.gdf\" ) // c\r\n{ // } \"\r\n\"k\" \"1\" // \"j\" \"9\"\r\n} }"),
+            ("braces_in_values.gdt", b"{ \"a\" ( \"t.gdf\" ) { \"k\" \"}}{\" \"j\" \"1\" } \"b\" ( \"t.gdf\" ) { } }"),
+            ("nested_braces.gdt", b"{ \"a\" ( \"t.gdf\" ) { \"k\" { x } \"j\" \"1\" } \"b\" ( \"t.gdf\" ) { \"k\" \"2\" } }"),
+            ("key_without_value.gdt", b"{ \"a\" ( \"t.gdf\" ) { \"k\" \"j\" \"1\" \"last\" } \"b\" ( \"t.gdf\" ) { \"k\" } }"),
+            ("no_brackets.gdt", b"{ \"junk\" \"b\" ( \"t.gdf\" ) { \"k\" \"1\" } \"c\" { \"k\" \"2\" } }"),
+            ("empty_brackets.gdt", b"{ \"a\" ( ) { \"k\" \"1\" } \"b\" [ ] { } \"c\" ( \"t.gdf\" { \"k\" \"3\" } }"),
+            ("stray.gdt", b"{ ??? \"a\" ( \"t.gdf\" ) { ; \"k\" \"1\" x } ; \"b\" [ \"a\" ] { } }"),
+            ("unclosed_body.gdt", b"{ \"a\" ( \"t.gdf\" ) { \"k\" \"1\""),
+            ("unclosed_string.gdt", b"{ \"a\" ( \"t.gdf\" ) { \"k\" \"1"),
+            ("unclosed_name.gdt", b"{ \"a\" ( \"t.gdf\" ) { } \"b"),
+            ("ends_in_header.gdt", b"{ \"a\" ( \"t.gdf\" ) { } \"b\" ("),
+            ("ends_after_bracket.gdt", b"{ \"a\" ( \"t.gdf\""),
+            ("empty.gdt", b""),
+            ("stub.gdt", b"{\r\n}\r\n"),
+            ("after_the_close.gdt", b"{ \"a\" ( \"t.gdf\" ) { } } \"b\" ( \"t.gdf\" ) { }"),
+            ("duplicates.gdt", b"{ \"a\" ( \"t.gdf\" ) { \"k\" \"1\" } \"A\" ( \"u.gdf\" ) { \"k\" \"2\" } \"a\" [ \"A\" ] { \"j\" \"3\" } }"),
+            // Windows-1252: an accented name and value, a no-break space between tokens (white space to the parser).
+            ("western.gdt", b"{ \"caf\xE9\" ( \"t.gdf\" )\xA0{ \"k\" \"na\xEFve\" \xA0 \"j\" \"1\" } \xE9 \"b\" ( \"t.gdf\" ) { \"k\" \"\x80\" } }"),
+            ("western_bracket.gdt", b"{ \"a\" (\xE9\"t.gdf\" ) { \"k\" \"1\" } \"b\" [\xA0\"a\" ] { } }"),
+        ];
+        for (name, bytes) in cases {
+            put_bytes(&root, name, bytes);
+        }
+        let n = assert_same_as_eager(vec![root]);
+        assert!(n > 30, "the cases hold entries ({n})");
+    }
+
+    fn put_bytes(root: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    #[test]
+    fn an_entry_is_read_when_asked_for_and_a_file_changed_since_the_scan_reads_as_it_is_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        let a = put(&root, "a.gdt", &gdt("\"one\" ( \"t.gdf\" ) { \"k\" \"1\" }\r\n\"two\" ( \"t.gdf\" ) { \"k\" \"2\" }"));
+        let index = GdtIndex::new(vec![root]);
+        index.warm();
+        assert!(index.read.lock().unwrap().is_empty(), "the scan reads no entry");
+        assert_eq!(field(index.find("two"), "k").as_deref(), Some("2"));
+        assert_eq!(index.read.lock().unwrap().len(), 1, "only the entry asked for");
+        // The file is rewritten (longer, so its entries moved) before `one` is first read.
+        fs::write(&a, gdt("\"zero\" ( \"t.gdf\" ) { \"k\" \"0\" }\r\n\"one\" ( \"t.gdf\" ) { \"k\" \"changed\" }")).unwrap();
+        assert_eq!(field(index.find("one"), "k").as_deref(), Some("changed"), "read from the file as it is now");
+        assert_eq!(field(index.find("two"), "k").as_deref(), Some("2"), "what was read is kept");
+        // An entry the file no longer has is not found; a file that is gone gives nothing.
+        fs::write(&a, gdt("\"zero\" ( \"t.gdf\" ) { }")).unwrap();
+        let fresh = GdtIndex::new(vec![dir.path().join("source_data")]);
+        fresh.warm();
+        fs::remove_file(&a).unwrap();
+        assert!(fresh.find("zero").is_none());
+    }
+
+    /// The whole install, read only: every entry answers as the index that parsed everything up front answered.
+    /// Skipped unless `APEX_TEST_BO3` names the Black Ops III folder.
+    #[test]
+    fn every_install_entry_answers_as_the_eager_index_did() {
+        let Ok(root) = std::env::var("APEX_TEST_BO3") else { return };
+        let root = Path::new(&root);
+        let main = assert_same_as_eager(vec![root.join("source_data"), root.join("model_export")]);
+        let extras = assert_same_as_eager(vec![root.join("texture_assets"), root.join("art_assets"), root.join("xanim_export")]);
+        assert!(main > 1000, "the install's entries were read ({main}, {extras})");
     }
 
     #[test]

@@ -20,6 +20,7 @@ use ap_render_data::hashing::XModelLodParameters;
 use super::lookup::OverlayLookup;
 use super::raw_anim::{self, RawAnim};
 use super::reuse::{Prepared, PreparedCache};
+use super::setup::{HandsOutcome, HandsTrial};
 use super::weapons::{WeaponLookup, WeaponViewmodel};
 use crate::assets::shapes::{PreviewShape, preview_sphere};
 use crate::assets::{ModelOptions, prepare_meshes, prepare_model, prepare_shape};
@@ -139,7 +140,8 @@ pub struct PreviewClip {
 /// What the user chose for a viewmodel preview (`None`: found from the GDTs).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ViewmodelChoice {
-    /// The viewhands drawn when the anim has no `previewModel`.
+    /// The viewhands chosen for this preview: they win over the anim's own `previewModel` (a preview choice, never
+    /// written to the GDT).
     pub hands: Option<String>,
     /// The view gun replacing the found one; `none` hides it.
     pub gun: Option<String>,
@@ -149,6 +151,9 @@ pub struct ViewmodelChoice {
     pub default_hands: Option<String>,
     /// Whether the default comes before the weapon's `handModel` (on) or after it (off).
     pub prefer_default: bool,
+    /// The sibling vote with the editor's view (`previewModel`, anims naming it), when the caller has it; else the vote
+    /// is taken from disk.
+    pub sibling_hands: Option<(String, usize)>,
 }
 
 /// What kind of trouble a viewmodel part is in.
@@ -189,11 +194,30 @@ fn draw_problem(part: &str, name: &str) -> SceneProblem {
 }
 
 fn fit_problem(part: &str, name: &str, via: &str, d: f32, bone: &str) -> SceneProblem {
+    let text = if part == "hands" {
+        format!("Joint offsets for {name} ({via}) differ from the animation by up to {d:.1} in ({bone}).")
+    } else {
+        format!("The {part} {name} ({via}) has joints off the anim skeleton by up to {d:.1} in ({bone}).")
+    };
     SceneProblem {
         kind: ProblemKind::Fit,
         part: part.to_owned(),
-        text: format!("The {part} {name} ({via}) has joints off the anim skeleton by up to {d:.1} in ({bone})."),
+        text,
     }
+}
+
+/// Which weapon a composition plays with, as the setup decided (`setup::associate`).
+#[derive(Clone, Debug, Default)]
+pub enum WeaponPlan {
+    /// Look it up on disk, first found (the old way, and recoil's callers').
+    #[default]
+    Lookup,
+    /// This weapon.
+    Use(WeaponViewmodel),
+    /// Materially different weapons tie: the one whose gun alone fits the rig is used, else none.
+    Tie(Vec<WeaponViewmodel>),
+    /// No weapon.
+    Nothing,
 }
 
 /// A composed viewmodel.
@@ -209,9 +233,19 @@ pub struct ViewmodelScene {
     pub hands_via: Option<String>,
     /// What is wrong with the picture, if anything.
     pub problems: Vec<SceneProblem>,
+    /// Every viewhands candidate looked at, and what became of it.
+    pub hands_trail: Vec<HandsTrial>,
+    /// The drawn viewhands' joint offsets match the anim skeleton (first-person evidence).
+    pub hands_fit: bool,
+    /// The view gun drawn and where it came from.
+    pub gun: Option<(String, String)>,
+    /// The weapon whose gun and attachments are drawn.
+    pub weapon: Option<String>,
+    /// How a tie between weapons was broken by the rig fit, or why it couldn't be.
+    pub tie_note: Option<String>,
 }
 
-/// Largest distance (inches) a joint of an inferred model may sit from the anim skeleton's joint of the same name.
+/// Tolerance in inches for hand joint offsets and gun bind positions.
 const FIT_TOLERANCE: f32 = 0.5;
 
 fn skeleton_of(p: &Prepared) -> Option<AnimSkeleton> {
@@ -265,11 +299,39 @@ fn hand_candidates(
     out
 }
 
+/// Hands can have a different rest pose. Rigid parts still need to line up in the gun's root frame.
+fn misfit_of(
+    anim_skeleton: Option<&AnimSkeleton>,
+    model: &Prepared,
+    compare: fn(&AnimSkeleton, &AnimSkeleton) -> Option<(f32, String)>,
+) -> Option<(f32, String)> {
+    let anim_sk = anim_skeleton?;
+    if model.model.lods.is_empty() {
+        return Some((0.0, String::new()));
+    }
+    skeleton_of(model).and_then(|sk| compare(anim_sk, &sk))
+}
+
+fn hands_fit(anim_skeleton: Option<&AnimSkeleton>, model: &Prepared) -> bool {
+    misfit_of(anim_skeleton, model, AnimRig::viewhands_mismatch).is_some_and(|(d, _)| d <= FIT_TOLERANCE)
+}
+
+/// The viewhands chosen, the hands' trail, and the drawn hands' fit.
+struct Hands {
+    name: String,
+    model: Option<Prepared>,
+    via: Option<String>,
+    trail: Vec<HandsTrial>,
+    fit: bool,
+}
+
 #[allow(clippy::too_many_arguments, reason = "C#'s ChooseHands takes the same eight: what the anim, the user and the weapon say")]
-/// The viewhands an anim plays on: its `previewModel`, else the ones chosen, else (inferred, so a first-person anim
-/// never shows a floating gun) the user's default and the weapon's `handModel` (see [`hand_candidates`]), the
-/// `previewModel` most sibling anims name, or the hands last chosen this session: the first whose joints fit the
-/// anim's skeleton, else the first that can be drawn at all (with its fit warning), as for the gun.
+#[allow(clippy::too_many_lines)]
+/// The viewhands an anim plays on: the ones chosen for this preview, else its `previewModel`, else (inferred, so a
+/// first-person anim never shows a floating gun) the user's default and the weapon's `handModel` (see
+/// [`hand_candidates`]), the `previewModel` most sibling anims name, or the hands last chosen this session: the first
+/// whose joints fit the anim's skeleton, else the first that can be drawn at all (with its fit warning), as for the
+/// gun. Every candidate looked at goes in the trail, with what became of it.
 fn choose_hands(
     pd: &PreviewData,
     fields: &HashMap<String, String>,
@@ -280,23 +342,47 @@ fn choose_hands(
     notes: &mut Vec<String>,
     problems: &mut Vec<SceneProblem>,
     cancel: &CancelFlag,
-) -> Result<(String, Option<Prepared>, Option<String>)> {
-    let preview_model = field(fields, "previewModel");
-    if !preview_model.is_empty() && pd.data.gdt.find_typed(preview_model, "xmodel").is_some() {
-        return Ok((preview_model.to_owned(), Some(pd.prepare_model(preview_model, &model_options())?), None));
+) -> Result<Hands> {
+    let mut trail: Vec<HandsTrial> = Vec::new();
+    let trial = |name: &str, via: &str, outcome: HandsOutcome| HandsTrial { name: name.to_owned(), via: via.to_owned(), outcome };
+    if let Some(chosen) = choice.hands.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
+        if pd.data.gdt.find_typed(chosen, "xmodel").is_none() {
+            trail.push(trial(chosen, "chosen", HandsOutcome::NotAnXmodel));
+        } else {
+            match try_prepare(pd, chosen, notes) {
+                Some(m) => {
+                    let fit = hands_fit(anim_skeleton, &m);
+                    trail.push(trial(chosen, "chosen", HandsOutcome::Used));
+                    return Ok(Hands { name: chosen.to_owned(), model: Some(m), via: Some("chosen".into()), trail, fit });
+                }
+                None => {
+                    trail.push(trial(chosen, "chosen", HandsOutcome::CouldNotDraw));
+                    problems.push(draw_problem("hands", chosen));
+                }
+            }
+        }
     }
-    if let Some(chosen) = choice.hands.as_deref().map(str::trim).filter(|h| !h.is_empty())
-        && pd.data.gdt.find_typed(chosen, "xmodel").is_some()
-    {
-        match try_prepare(pd, chosen, notes) {
-            Some(m) => return Ok((chosen.to_owned(), Some(m), Some("chosen".into()))),
-            None => problems.push(draw_problem("hands", chosen)),
+    let preview_model = field(fields, "previewModel");
+    if !preview_model.is_empty() {
+        if pd.data.gdt.find_typed(preview_model, "xmodel").is_none() {
+            trail.push(trial(preview_model, "previewModel", HandsOutcome::NotAnXmodel));
+        } else if let Some(m) = try_prepare(pd, preview_model, notes) {
+            let fit = hands_fit(anim_skeleton, &m);
+            trail.push(trial(preview_model, "previewModel", HandsOutcome::Used));
+            return Ok(Hands { name: preview_model.to_owned(), model: Some(m), via: None, trail, fit });
+        } else {
+            trail.push(trial(preview_model, "previewModel", HandsOutcome::CouldNotDraw));
+            problems.push(draw_problem("previewModel", preview_model));
         }
     }
     let weapon_hands = weapon
         .and_then(|w| w.hands.as_deref().filter(|h| !h.is_empty()).map(|h| (h.to_owned(), format!("handModel of {}", w.weapon))));
     let candidates = hand_candidates(choice, weapon_hands, || {
-        pd.weapons.common_hands(&pd.source_data(), Some(model_file)).map(|s| {
+        let vote = match &choice.sibling_hands {
+            Some((model, anims)) => Some(super::weapons::SiblingHands { model: model.clone(), anims: *anims }),
+            None => pd.weapons.common_hands(&pd.source_data(), Some(model_file)),
+        };
+        vote.map(|s| {
             let via = if s.anims == 1 {
                 "previewModel of an anim on this skeleton".to_owned()
             } else {
@@ -310,44 +396,86 @@ fn choose_hands(
     let mut pending: Vec<SceneProblem> = Vec::new();
     // The first hands that can be drawn but don't fit: drawn when none fits, as the gun's are (`choose_gun`), so a
     // default the user named shows (with its fit warning) rather than nothing.
-    let mut misfit: Option<(String, Prepared, String)> = None;
+    let mut misfit: Option<(String, Prepared, String, usize)> = None;
+    let mut found: Option<(String, Prepared, String)> = None;
     for (name, via) in candidates {
         check(cancel)?;
+        if found.is_some() {
+            trail.push(trial(&name, &via, HandsOutcome::NotReached));
+            continue;
+        }
         if tried.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
             continue;
         }
         tried.push(name.clone());
         if pd.data.gdt.find_typed(&name, "xmodel").is_none() {
+            trail.push(trial(&name, &via, HandsOutcome::NotAnXmodel));
             continue;
         }
         let Some(model) = try_prepare(pd, &name, notes) else {
+            trail.push(trial(&name, &via, HandsOutcome::CouldNotDraw));
             pending.push(draw_problem("hands", &name));
             continue;
         };
-        let Some(anim_sk) = anim_skeleton else { return Ok((name, Some(model), Some(via))) };
-        if model.model.lods.is_empty() {
-            return Ok((name, Some(model), Some(via)));
+        if anim_skeleton.is_none() || model.model.lods.is_empty() {
+            trail.push(trial(&name, &via, HandsOutcome::Used));
+            found = Some((name, model, via));
+            continue;
         }
-        let off = skeleton_of(&model).and_then(|sk| AnimRig::bind_mismatch(anim_sk, &sk));
-        match off {
-            Some((d, _)) if d <= FIT_TOLERANCE => return Ok((name, Some(model), Some(via))),
-            // A model sharing no joints with the anim isn't hands at all: passed over without a word.
+        match misfit_of(anim_skeleton, &model, AnimRig::viewhands_mismatch) {
+            Some((d, _)) if d <= FIT_TOLERANCE => {
+                trail.push(trial(&name, &via, HandsOutcome::Used));
+                found = Some((name, model, via));
+            }
             Some((d, bone)) => {
-                let why = format!("joints off the anim skeleton by up to {d:.1} in ({bone})");
+                let why = format!("joint offsets differ by up to {d:.1} in ({bone})");
                 notes.push(format!("{name} ({via}) skipped: {why}"));
                 pending.push(fit_problem("hands", &name, &via, d, &bone));
+                trail.push(trial(&name, &via, HandsOutcome::Misfit(why.clone())));
                 if misfit.is_none() {
-                    misfit = Some((name, model, format!("{via}; {why}")));
+                    misfit = Some((name, model, format!("{via}; {why}"), trail.len() - 1));
                 }
             }
-            None => {}
+            // Shared placement tags alone do not identify compatible hands.
+            None => trail.push(trial(&name, &via, HandsOutcome::Unrelated)),
         }
+    }
+    if let Some((name, model, via)) = found {
+        let fit = hands_fit(anim_skeleton, &model);
+        return Ok(Hands { name, model: Some(model), via: Some(via), trail, fit });
     }
     problems.extend(pending);
     Ok(match misfit {
-        Some((name, model, via)) => (name, Some(model), Some(via)),
-        None => (String::new(), None, None),
+        Some((name, model, via, at)) => {
+            if let HandsOutcome::Misfit(why) = trail[at].outcome.clone() {
+                trail[at].outcome = HandsOutcome::UsedMisfit(why);
+            }
+            Hands { name, model: Some(model), via: Some(via), trail, fit: false }
+        }
+        None => Hands { name: String::new(), model: None, via: None, trail, fit: false },
     })
+}
+
+/// A tie between weapons: the one whose gun alone fits the rig, with the sentence saying so, else none and why.
+fn break_tie(pd: &PreviewData, tied: &[WeaponViewmodel], anim_skeleton: Option<&AnimSkeleton>) -> (Option<WeaponViewmodel>, String) {
+    let names = tied.iter().map(|w| w.weapon.as_str()).collect::<Vec<_>>().join(", ");
+    if anim_skeleton.is_none() {
+        return (None, format!("Choose weapon: {names} have different guns, and the anim has no skeleton to compare them on"));
+    }
+    let fitting: Vec<&WeaponViewmodel> = tied
+        .iter()
+        .filter(|w| {
+            pd.prepare_model(&w.gun_model, &model_options())
+                .ok()
+                .and_then(|m| misfit_of(anim_skeleton, &m, AnimRig::bind_mismatch))
+                .is_some_and(|(d, _)| d <= FIT_TOLERANCE)
+        })
+        .collect();
+    match fitting.as_slice() {
+        [one] => (Some((*one).clone()), format!("{}: of {names}, only its gun fits the rig", one.weapon)),
+        [] => (None, format!("Choose weapon: none of {names} has a gun that fits the rig")),
+        _ => (None, format!("Choose weapon: {names} all fit the rig with different guns")),
+    }
 }
 
 /// The first candidate that can be drawn and fits the anim skeleton, else the first that can be drawn at all.
@@ -396,7 +524,6 @@ fn choose_gun(
 
 /// The anim's viewmodel (AP-PREV-22): hands (or the anim's own model), gun, attachments, the rig and the authored clip.
 /// `weapon` is the weapon the anim plays for when the caller knows it; otherwise it is looked up.
-#[allow(clippy::too_many_lines)]
 pub fn prepare_viewmodel(
     pd: &PreviewData,
     anim: &str,
@@ -404,6 +531,21 @@ pub fn prepare_viewmodel(
     choice: &ViewmodelChoice,
     raw_anim_path: Option<&Path>,
     weapon: Option<WeaponViewmodel>,
+    cancel: &CancelFlag,
+) -> Result<ViewmodelScene> {
+    let plan = weapon.map_or(WeaponPlan::Lookup, WeaponPlan::Use);
+    prepare_viewmodel_planned(pd, anim, fields, choice, raw_anim_path, plan, cancel)
+}
+
+/// [`prepare_viewmodel`] with the weapon the setup decided on.
+#[allow(clippy::too_many_lines)]
+pub fn prepare_viewmodel_planned(
+    pd: &PreviewData,
+    anim: &str,
+    fields: &HashMap<String, String>,
+    choice: &ViewmodelChoice,
+    raw_anim_path: Option<&Path>,
+    plan: WeaponPlan,
     cancel: &CancelFlag,
 ) -> Result<ViewmodelScene> {
     let mut notes: Vec<String> = Vec::new();
@@ -418,11 +560,20 @@ pub fn prepare_viewmodel(
     };
     check(cancel)?;
     let mut base_skeleton: Option<Arc<AnimSkeleton>> = anim_mesh.as_ref().and_then(AnimSkeleton::from_xmesh).map(Arc::new);
-    let for_weapon = weapon.clone();
-    let weapon = weapon.or_else(|| pd.weapons.find(&pd.source_data(), anim, Some(&model_file)));
+    let mut tie_note = None;
+    let (for_weapon, weapon) = match plan {
+        WeaponPlan::Lookup => (None, pd.weapons.find(&pd.source_data(), anim, Some(&model_file))),
+        WeaponPlan::Use(w) => (Some(w.clone()), Some(w)),
+        WeaponPlan::Nothing => (None, None),
+        WeaponPlan::Tie(tied) => {
+            let (w, note) = break_tie(pd, &tied, base_skeleton.as_deref());
+            tie_note = Some(note);
+            (w.clone(), w)
+        }
+    };
     check(cancel)?;
 
-    let (mut hands, hands_model, hands_via) =
+    let Hands { name: mut hands, model: hands_model, via: hands_via, trail: hands_trail, fit: hands_fit } =
         choose_hands(pd, fields, choice, weapon.as_ref(), &model_file, base_skeleton.as_deref(), &mut notes, &mut problems, cancel)?;
     let primary = match (&hands_model, anim_mesh) {
         (Some(m), _) => {
@@ -464,6 +615,8 @@ pub fn prepare_viewmodel(
         gun_tag = weapon.as_ref().map_or_else(|| "tag_weapon".to_owned(), |w| w.gun_tag.clone());
     }
     let mut members: Vec<(Prepared, Option<String>)> = Vec::new();
+    let mut drawn_gun: Option<(String, String)> = None;
+    let mut drawn_weapon: Option<String> = None;
     if let Some((gun, gun_model, gun_via)) = choose_gun(pd, &candidates, base_skeleton.as_deref(), &mut notes, &mut problems) {
         members.push((gun_model, Some(gun_tag.clone())));
         let via = match &for_weapon {
@@ -471,9 +624,11 @@ pub fn prepare_viewmodel(
             _ => gun_via,
         };
         notes.push(format!("gun {gun} ({via})"));
+        drawn_gun = Some((gun.clone(), via));
         if let Some(w) = &weapon
             && w.gun_model.eq_ignore_ascii_case(&gun)
         {
+            drawn_weapon = Some(w.weapon.clone());
             for a in &w.attachments {
                 match try_prepare(pd, &a.model, &mut notes) {
                     Some(am) => {
@@ -510,6 +665,11 @@ pub fn prepare_viewmodel(
         hands: hands_model.is_some().then_some(hands),
         hands_via: if hands_model.is_some() { hands_via } else { None },
         problems,
+        hands_trail,
+        hands_fit: hands_fit && hands_model.is_some(),
+        gun: drawn_gun,
+        weapon: drawn_weapon,
+        tie_note,
     })
 }
 

@@ -25,6 +25,7 @@ mod save;
 pub mod session;
 pub mod settings;
 pub mod shipped;
+pub mod snapshot;
 #[cfg(windows)]
 mod stamp;
 mod steam;

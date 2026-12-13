@@ -3,7 +3,8 @@
 //! deferred decals → HemiAO → light culling → HDR clear → sky → emissive and lit-forward opaque → DS0 copy (only with
 //! SSS) → deferred lighting → SSS lit + blur → forward decals → OIT (only with transparent draws) → exposure downscale
 //! (diagnostics only) → tonemap → SMAA → depth-to-alpha. No bloom, lens flares, volumetrics or distortion (no work in
-//! any capture).
+//! any capture). Two steps are Apex's own and off by default, straight after the sky stage: a background in the sky's
+//! place (`background`), or else the sky blur (`sky_blur`).
 
 use anyhow::Result;
 use windows::Win32::Graphics::Direct3D11::{D3D11_CLEAR_DEPTH, D3D11_CLEAR_STENCIL, ID3D11RenderTargetView, ID3D11ShaderResourceView};
@@ -14,6 +15,8 @@ use super::draw::{DrawItem, ScenePass, Technique, draw_items, draws};
 use super::lighting::{SceneLighting, bind_lighting};
 use super::post::{DepthToAlphaPass, ExposurePass, SmaaPass, TonemapPass};
 use super::scene::{CASCADES, SssPass, SunShadowPass, forward, gbuffer, gbuffer_decals};
+use super::background::{BackgroundPass, Consts as BackgroundConsts};
+use super::sky_blur::SkyBlurPass;
 use super::stages;
 use crate::constants::SceneConsts;
 use crate::shaders::ShaderBindings;
@@ -39,6 +42,18 @@ pub struct FrameInputs<'a> {
     pub output: &'a ID3D11RenderTargetView,
     /// Model coverage into the output's alpha (APE's post-SMAA draw). Off for a composited viewport.
     pub depth_to_alpha: bool,
+    /// How much the sky is blurred behind the model, 0 (APE's frame: the pass isn't run) to 1 (`sky_blur`).
+    pub skybox_blur: f32,
+    /// What is drawn behind the model instead of the sky (`background`); `None` is the sky. With one, `sky_items`
+    /// should be empty and the blur is not run.
+    pub background: Option<BackgroundConsts>,
+}
+
+impl FrameRenderer {
+    /// The target the last frame's tonemap read: the HDR lit picture, transparents included.
+    pub fn resolved_hdr(&self) -> usize {
+        self.resolved.get()
+    }
 }
 
 pub struct FrameRenderer {
@@ -52,6 +67,13 @@ pub struct FrameRenderer {
     tonemap: TonemapPass,
     smaa: SmaaPass,
     depth_to_alpha: DepthToAlphaPass,
+    /// Made by the first frame that blurs its sky: its shaders are not APE's cached ones and take time to compile,
+    /// which a device that never blurs doesn't spend.
+    sky_blur: std::cell::OnceCell<SkyBlurPass>,
+    /// Made by the first frame with a background other than the sky, for the same reason.
+    background: std::cell::OnceCell<BackgroundPass>,
+    /// Which target the last frame's tonemap read (RT33, or RT35 after transparents): what HDR output reads too.
+    resolved: std::cell::Cell<usize>,
 }
 
 impl FrameRenderer {
@@ -67,6 +89,9 @@ impl FrameRenderer {
             tonemap: TonemapPass::new(rc)?,
             smaa: SmaaPass::new(rc)?,
             depth_to_alpha: DepthToAlphaPass::new(rc)?,
+            sky_blur: std::cell::OnceCell::new(),
+            background: std::cell::OnceCell::new(),
+            resolved: std::cell::Cell::new(id::HDR),
         })
     }
 
@@ -135,6 +160,32 @@ impl FrameRenderer {
         unsafe { ctx.ClearRenderTargetView(hdr.rtv()?, &CLEAR_COLOR) };
         forward(rc, t, f.sky_items, Technique::Emissive, stages::sky(), None)?;
         done("RENDER_STAGE_EMISSIVE_SKY");
+        // Apex's own: a background in the sky's place, on the same pixels (nothing of the model is there yet).
+        if let Some(consts) = &f.background {
+            let pass = match self.background.get() {
+                Some(pass) => pass,
+                None => {
+                    let made = BackgroundPass::new(&rc.device)?;
+                    self.background.get_or_init(|| made)
+                }
+            };
+            pass.run(ctx, t, depth.srv()?, consts)?;
+            done("ApexBackground");
+        }
+        // Apex's own: the sky alone is in the lit buffer now, so this is where it is blurred (nothing of the model is
+        // there to bleed, and the model is drawn sharp over it next). Not run at all without a blur.
+        if f.skybox_blur > 0.0 && f.background.is_none() {
+            let pass = match self.sky_blur.get() {
+                Some(pass) => pass,
+                None => {
+                    let made = SkyBlurPass::new(&rc.device)?;
+                    self.sky_blur.get_or_init(|| made)
+                }
+            };
+            if pass.run(ctx, t, depth.srv()?, f.skybox_blur)? {
+                done("ApexSkyBlur");
+            }
+        }
 
         let sun_array = self.shadow.srv()?;
         let cull: [&ID3D11ShaderResourceView; 3] = [t.get(id::LIGHT_CULL)?.srv()?, t.get(id::PROBE_CULL)?.srv()?, t.get(id::DECAL_CULL)?.srv()?];
@@ -167,6 +218,7 @@ impl FrameRenderer {
         // Without transparent draws the counts stay zero and oit_compute only copies RT33 into RT35, so post reads RT33
         // directly. Diagnostics get APE's full sequence.
         let mut resolved = hdr;
+        let mut resolved_id = id::HDR;
         if diagnostics || draws(f.items, Technique::Oit) {
             let scene_resolve = if f.items.iter().any(|i| i.pass(Technique::Oit).is_some_and(|p| p.bindings.uses(SCENE_RESOLVE_NAME))) {
                 let copy = t.scene_resolve()?;
@@ -204,6 +256,7 @@ impl FrameRenderer {
                 },
             )?;
             resolved = t.get(id::HDR_RESOLVED)?;
+            resolved_id = id::HDR_RESOLVED;
             self.oit.resolve(rc, t, hdr, resolved)?;
             done("Gfx::RenderOIT");
         }
@@ -212,6 +265,7 @@ impl FrameRenderer {
             self.exposure.run(rc, t, resolved.srv()?)?;
             done("ExposureDownscale");
         }
+        self.resolved.set(resolved_id);
         let ldr = self.tonemap.run(rc, t, resolved.srv()?)?;
         done("TonemapLUT");
         self.smaa.run(rc, t, ldr, f.output)?;

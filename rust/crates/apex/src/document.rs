@@ -1,14 +1,21 @@
 //! The open install as one GPUI entity: the asset store, which assets have problems, and its revision. The Explorer,
 //! the editor tabs and the inspector all read it; edits go through it so every view sees the same state.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ap_gdf::GdfRuntime;
 use ap_model::record::RecordId;
-use ap_model::store::AssetStore;
+use ap_model::store::{AssetStore, ScanAsset};
 use ap_model::view::RecordView;
+
+/// What a search off the UI thread reads: every asset by GDT (`AssetStore::scan_snapshot`).
+pub type Corpus = Arc<Vec<Vec<ScanAsset>>>;
+
+/// Which state of the store and of its problems something was worked out from.
+pub type CorpusKey = (u64, usize);
 
 pub struct Document {
     pub store: AssetStore,
@@ -29,20 +36,21 @@ pub struct Document {
     pub bodies: Option<Arc<ap_files::sources::DiskBodies>>,
     /// The installed schema extensions (AP-EXT): empty until the install has loaded, or when none are installed.
     pub extensions: Arc<ap_ext::Registry>,
+    pub installed_extensions: Arc<ap_ext::Registry>,
     /// A save is running (or about to): placements and class changes wait for it, and so do their undo and redo
     /// (AP-BRW-43). Kept by `persist`.
     pub save_running: bool,
     // ── Stock (stock/): what each opened shipped asset has read about itself, by its record ──
     pub stock_origins: std::collections::HashMap<RecordId, ap_stock::StockOrigin>,
+    /// The copy the palette's and the Explorer's scans read, made again only when the store has changed.
+    corpus: RefCell<Option<(CorpusKey, Corpus)>>,
 }
 
-/// Where extensions are installed (AP-EXT-01): `APEX_EXTENSIONS_DIR`, else `extensions` in Apex's roaming data
-/// folder (`APEX_DATA_DIR` or `APEX_SETTINGS_DIR` keep it out of the real `%AppData%\Apex`).
-pub fn extensions_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os(ap_ext::registry::DIR_VARIABLE).filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(dir));
-    }
-    ap_files::settings::DataEnv::from_system().folders().map(|f| f.roaming.join("extensions"))
+pub fn discover_extensions(root: &std::path::Path) -> ap_ext::Registry {
+    let dev = std::env::var_os(ap_ext::registry::DIR_VARIABLE).filter(|d| !d.is_empty()).map(PathBuf::from);
+    let registry = ap_files::components::ComponentRegistry::from_system();
+    let manual = ap_files::settings::DataEnv::from_system().folders_named("Apex").map(|f| f.roaming.join("extensions"));
+    ap_ext::Registry::new(ap_ext::loader::discover(root, dev.as_deref(), registry.as_ref().map(|r| r.root()), manual.as_deref()))
 }
 
 impl Document {
@@ -58,9 +66,30 @@ impl Document {
             nav: crate::nav::Nav::default(),
             bodies: None,
             extensions: Arc::default(),
+            installed_extensions: Arc::default(),
             save_running: false,
             stock_origins: std::collections::HashMap::new(),
+            corpus: RefCell::new(None),
         }
+    }
+
+    /// The state of the store a search's answer holds for: a change to an asset or to the problems moves it.
+    pub fn corpus_key(&self) -> CorpusKey {
+        (self.store.revision(), self.problems.len())
+    }
+
+    /// The copy of every asset a scan reads on another thread, kept until the store changes.
+    pub fn scan_corpus(&self) -> Corpus {
+        let key = self.corpus_key();
+        let mut held = self.corpus.borrow_mut();
+        if let Some((have, groups)) = held.as_ref()
+            && *have == key
+        {
+            return groups.clone();
+        }
+        let groups = Arc::new(self.store.scan_snapshot(&self.problems));
+        *held = Some((key, groups.clone()));
+        groups
     }
 
     /// The extensions that add to `type_name`'s assets, merged with its deffile (empty without a schema).

@@ -2,7 +2,7 @@
 # budget (Apex.Shots/AnimLayoutChecks.cs, AnimBudgets). The fixture's AN-94 anims stand in for the C# fixture anim.
 
 timeout 90000
-expect role:status | value ~ Loaded
+expect role:rowheader "ar_an94"
 timeout 3000
 key ctrl-p
 type vm_an94_t7_ads_base_down
@@ -15,7 +15,7 @@ expect role:button "+ Add note"
 # fail instead of measuring an empty window.
 gate xanim_open warmup 5 runs 30 "Open an xanim (Quick Open, Enter)"
   before key ctrl-w
-  before click role:textinput "Search assets"
+  before click role:textinput "Name filter"
   before key ctrl-p
   before type vm_an94_t7_ads_base_down
   before wait 400

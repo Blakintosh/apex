@@ -82,9 +82,12 @@ fn wrap(hub: &WeakEntity<Hub>, body: AnyElement, window: &mut Window, cx: &mut A
     .into_any_element()
 }
 
+/// The pop-out's place as last saved: x, y, width and height in whole pixels.
+type SavedPlace = Cell<Option<(i32, i32, i64, i64)>>;
+
 /// Saves the pop-out's place when it changed since it was last saved (the window draws after every move).
 fn save_place(window: &mut Window, cx: &mut App) {
-    let last: Entity<Cell<Option<(i32, i32, i64, i64)>>> = window.use_keyed_state("apex-preview-popout-place", cx, |_, _| Cell::new(None));
+    let last: Entity<SavedPlace> = window.use_keyed_state("apex-preview-popout-place", cx, |_, _| Cell::new(None));
     let now = crate::persist::settings::saved_placement(placement(window));
     #[allow(clippy::cast_possible_truncation, reason = "a window's size in whole pixels")]
     let key = (now.x, now.y, now.width.round() as i64, now.height.round() as i64);

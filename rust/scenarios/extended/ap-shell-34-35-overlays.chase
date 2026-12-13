@@ -3,14 +3,14 @@
 
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 click role:rowheader "wpn_t7_camo"
 key right
 key enter
 expect role:tab "camo_t7_base" | selected
 
 # Ctrl+N asks for a name; Ctrl+W must not close the tab behind the dialog.
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 key ctrl-n
 expect role:dialog
 key ctrl-w
@@ -23,7 +23,7 @@ expect role:dialog
 key escape
 expect no role:dialog
 expect role:tab "camo_t7_base"
-expect role:textinput "Search assets" | focused
+expect role:textinput "Name filter" | focused
 
 # A click on the scrim cancels, never confirms (AP-SHELL-33).
 key ctrl-n
@@ -37,17 +37,17 @@ key ctrl-p
 expect role:dialog
 key escape
 expect no role:dialog
-expect role:textinput "Search assets" | focused
+expect role:textinput "Name filter" | focused
 
 # AP-SHELL-35: a chain (the palette, then the next palette a command of it opens) restores to where the chain began.
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 key ctrl-shift-p
 type go to asset
 key enter
 expect role:dialog
 key escape
 expect no role:dialog
-expect role:textinput "Search assets" | focused
+expect role:textinput "Name filter" | focused
 
 # Window shortcuts work again once the last layer is gone.
 key ctrl-w

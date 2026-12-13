@@ -1,4 +1,5 @@
-//! The main window: title bar and menus, the Explorer, the editor card and the status bar. The install is found, its
+//! The main window: title bar and menus, the left column (Preview, the asset list, the Filters), the editor card and
+//! the status bar. The install is found, its
 //! GDTs indexed and its deffiles interpreted on a background task; the window is up and drawn before any of it lands.
 
 use std::collections::HashMap;
@@ -18,12 +19,16 @@ pub(crate) use loading::plural;
 mod opening;
 mod persisted;
 
+/// Starts loading the install before the window exists (`main`); see [`loading::start_early`].
+pub(crate) fn start_early_load(settings: &ap_files::settings::UiSettings) -> loading::EarlyLoad {
+    loading::EarlyLoad(loading::start_early(settings.bo3_root.clone(), settings.stocklib_path.clone(), !settings.preview_off))
+}
+
 /// Where finding and loading the install stands.
 pub enum Install {
     Loading,
     NotFound,
-    /// `took`: launch to openable, for the status line (None for sample data).
-    Ready { gdts: usize, assets: usize, took: Option<std::time::Duration> },
+    Ready,
 }
 
 /// The editor tab strip's id, which Show all tabs opens the list of.
@@ -46,9 +51,9 @@ pub struct Workbench {
     // ── Asset editor ──
     /// Each open tab's editor, made when it's first opened.
     pub(crate) editors: HashMap<RecordId, Entity<AssetEditor>>,
-    /// The Inspector column (Ctrl+Shift+B).
+    /// An xanim's properties panel is on (Ctrl+Shift+B).
     pub(crate) inspector: bool,
-    /// The status line's news or progress; the install summary shows when there is none (chrome/status.rs).
+    /// The status bar's news or progress; it is empty when there is none (chrome/status.rs).
     pub(crate) status_line: crate::chrome::status::StatusLine,
     pub(crate) _note_clear: Option<Task<()>>,
     /// Where the keyboard was before the first of a chain of overlays opened; it goes back there (AP-SHELL-35).
@@ -67,7 +72,7 @@ pub struct Workbench {
     // ── Persistence (persist/): saving, the session journal, the watcher, settings ──
     pub(crate) persist: Entity<crate::persist::Persist>,
     _persist: Vec<Subscription>,
-    // ── Table mode and compare (overlays.rs): drawn over the editor area ──
+    // ── Compare and Stock sounds (overlays.rs): drawn over the editor area ──
     pub(crate) overlays: crate::overlays::Overlays,
     // ── Chrome (chrome/): the window title, the Explorer pane, updates, What's new, Locate… ──
     pub(crate) chrome: crate::chrome::Chrome,
@@ -87,7 +92,7 @@ impl Workbench {
                 this.run_asset_command(act.command, Some(aim), window, cx);
             }
         });
-        let enc = GdtEncoding::for_code_page(u16::try_from(winx::code_page::ansi_code_page()).unwrap_or(1252));
+        let enc = loading::system_encoding();
         let (persist, persist_links) = Self::make_persist(window, cx);
         let chrome = crate::chrome::Chrome::new(window, cx);
         let me = cx.entity();
@@ -130,7 +135,20 @@ impl Workbench {
         bench.explorer.update(cx, |e, cx| e.set_view(view, cx));
         if let Some(settings) = crate::persist::settings::get(cx) {
             let explorer = bench.explorer.clone();
-            cx.observe(&settings, move |_, _, cx| {
+            let mut previous = crate::persist::settings::snapshot(cx);
+            cx.observe(&settings, move |bench, _, cx| {
+                let now = crate::persist::settings::snapshot(cx);
+                if (previous.disabled_extensions != now.disabled_extensions || previous.recoil_provider != now.recoil_provider)
+                    && let Some(document) = &bench.document
+                {
+                    document.update(cx, |doc, cx| {
+                        if previous.disabled_extensions != now.disabled_extensions {
+                            doc.extensions = doc.installed_extensions.enabled(&now.disabled_extensions);
+                        }
+                        cx.notify();
+                    });
+                }
+                previous = now;
                 let view = crate::persist::settings::saved_view(cx);
                 explorer.update(cx, |e, cx| e.set_view(view, cx));
             })
@@ -206,16 +224,16 @@ impl Workbench {
     /// A command is about to run: when no overlay is open, whatever has the keyboard is where it goes back to once the
     /// overlays close. Overlays opened from overlays leave it be, so a chain restores to where it began.
     fn remember_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if titanium::overlay::is_dialog_open(window, cx) || self.overlays.sounds.is_some() || self.overlays.compare.is_some() || self.overlays.table.is_some() {
+        if titanium::overlay::is_dialog_open(window, cx) || self.overlays.sounds.is_some() || self.overlays.compare.is_some() {
             return;
         }
         self.focus_return = window.focused(cx);
     }
 
-    /// Table mode, compare or Stock sounds covers the editor area (a shortcut from the pop-out preview brings the main
+    /// Compare or Stock sounds covers the editor area (a shortcut from the pop-out preview brings the main
     /// window forward to show it, AP-SHELL-31).
     pub(crate) fn overlay_open(&self) -> bool {
-        self.overlays.sounds.is_some() || self.overlays.compare.is_some() || self.overlays.table.is_some()
+        self.overlays.sounds.is_some() || self.overlays.compare.is_some()
     }
 
     pub(crate) fn forget_closed(&mut self) {
@@ -245,6 +263,14 @@ impl Workbench {
             EditorEvent::Open(id) => {
                 // Following a reference says where it came from (AP-EDT-35).
                 let from = source.read(cx).asset_name();
+                if let Some(doc) = &this.document && let Some(hub) = crate::preview::hub(cx) {
+                    let store = &doc.read(cx).store;
+                    if store.record(*id).type_name().eq_ignore_ascii_case("xanim") {
+                        let origin = store.record(source.read(cx).id);
+                        let opener = ap_model::store::is_weapon_type(origin.type_name()).then(|| origin.name().to_owned());
+                        hub.update(cx, |h, cx| h.set_anim_opener(*id, opener, cx));
+                    }
+                }
                 this.open_asset(*id, true, window, cx);
                 if let Some(opened) = this.editors.get(id)
                     && opened.read(cx).asset_name() != from
@@ -300,10 +326,11 @@ impl Workbench {
         cx.notify();
     }
 
-    /// The editor's commands go to the active tab's editor; Ctrl+Shift+B shows or hides the Inspector in every tab.
+    /// The editor's commands go to the active tab's editor; Ctrl+Shift+B shows or hides the properties panel of every
+    /// xanim tab.
     fn run_in_editor(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if command == Command::ToggleInspector {
-            // From the Preview layout the Inspector comes back with the editing layout (AP-SHELL-25, AP-CMD-36).
+            // From the Preview layout the panel comes back with the editing layout (AP-SHELL-25, AP-CMD-36).
             if crate::preview::maximized(cx) {
                 crate::preview::leave_maximized(cx);
                 self.inspector = true;
@@ -312,7 +339,7 @@ impl Workbench {
             }
             let shown = self.inspector;
             for editor in self.editors.values() {
-                editor.update(cx, |e, cx| e.set_inspector(shown, cx));
+                editor.update(cx, |e, cx| e.set_panel(shown, cx));
             }
             return true;
         }
@@ -466,6 +493,8 @@ impl Workbench {
             Command::ThemeGraphite => Theme::set(ThemeId::Graphite, cx),
             Command::ThemeSlate => Theme::set(ThemeId::Slate, cx),
             Command::ThemeMidnight => Theme::set(ThemeId::Midnight, cx),
+            Command::ThemeTreyarch => Theme::set(ThemeId::Treyarch, cx),
+            Command::ThemeTreyarchLight => Theme::set(ThemeId::TreyarchLight, cx),
             Command::ThemeLight => Theme::set(ThemeId::Light, cx),
             Command::ThemeSystem => {
                 Theme::set(if titanium::theme::system_is_dark(cx) { ThemeId::Graphite } else { ThemeId::Light }, cx);
@@ -521,7 +550,7 @@ impl Workbench {
         let bench = cx.entity();
         let item = |c: Command| self.menu_item(c, &bench, cx);
         // The themes are a radio group: the saved choice shows a dot (AP-WIN-03).
-        let themes = [Command::ThemeSystem, Command::ThemeGraphite, Command::ThemeSlate, Command::ThemeMidnight, Command::ThemeLight]
+        let themes = [Command::ThemeSystem, Command::ThemeGraphite, Command::ThemeSlate, Command::ThemeMidnight, Command::ThemeTreyarch, Command::ThemeTreyarchLight, Command::ThemeLight]
             .map(|c| item(c).radio(crate::chrome::theme_checked(c, cx).unwrap_or(false)))
             .to_vec();
         MenuBar::new("menu-bar")
@@ -556,11 +585,12 @@ impl Workbench {
                 item(Command::Forward),
             ])
             .menu("View", vec![
-                item(Command::ToggleExplorer),
                 item(Command::ToggleInspector),
                 item(Command::ShowPreview),
                 item(Command::MaximizePreview),
                 item(Command::PreviewWindow),
+                // The preview's rendering options (new in the port): the output, the sky's blur, the lighting...
+                MenuEntry::submenu("Preview rendering", crate::preview::rendering::menu(cx)),
                 MenuEntry::Separator,
                 item(Command::ShowAllProperties),
                 item(Command::ShowSetProperties),
@@ -587,7 +617,6 @@ impl Workbench {
             ])
             .menu("Asset", vec![
                 item(Command::Compare),
-                item(Command::OpenAsTable),
                 MenuEntry::Separator,
                 item(Command::Rename),
                 item(Command::Duplicate),
@@ -619,31 +648,28 @@ impl Workbench {
             .menu("Help", vec![self.chrome_updates_menu(cx), item(Command::WhatsNew), item(Command::About)])
     }
 
+    /// What the status bar says while there is no news: that the GDTs are loading, or that there is no install.
+    /// Once the install is in it says nothing; the count at its right end says how much there is.
     pub(crate) fn status(&self) -> String {
         match &self.install {
             Install::Loading => "Loading GDTs…".into(),
             Install::NotFound => "No Black Ops III install found".into(),
-            Install::Ready { gdts, assets, .. } if self.chrome.sample => {
-                format!("Sample data · {gdts} GDTs · {assets} assets")
-            }
-            Install::Ready { gdts, assets, took } => loading::loaded_line(*gdts, *assets, *took),
+            Install::Ready => String::new(),
         }
     }
 
-    // The Explorer's pane is drawn in explorer/view.rs (`render_explorer`).
+    // The asset list and the Filters are drawn in explorer/view.rs (`render_explorer`).
 
     /// The active tab's editor (editor/), or what to do first.
     fn render_editor(&self, _window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        // ── Table mode and compare cover the editor area (overlays.rs) ──
+        // ── Compare and Stock sounds cover the editor area (overlays.rs) ──
         if let Some(overlay) = self.overlays.element() {
             return overlay;
         }
         if let Some(editor) = self.active_editor() {
             return vstack().grow().child(editor).into_any_element();
         }
-        // ── Chrome: the start page, or the no-install card (start.rs). With nothing open the right column is hidden and
-        // the start page takes the room, as 0.4.4's `showRight = hasAsset && …` does (AP-SHELL-26); the Inspector's
-        // "Open an asset to inspect it." exists in the C# view but is never on screen ──
+        // ── Chrome: the start page, or the no-install card (start.rs), in the editor's room ──
         crate::start::view(self, cx)
     }
 }
@@ -671,6 +697,12 @@ impl Workbench {
                     .changed(document.store.change_count(t.id) > 0);
                 if let Some(kind) = crate::explorer::kind_of(rec.type_name()) {
                     tab = tab.kind(kind);
+                }
+                // The type's vector icon where it has one, else its 2-char micro-code tile, else its glyph.
+                if let Some(icon) = crate::explorer::icon_of(rec.type_name()) {
+                    tab = tab.icon(icon);
+                } else if let Some(code) = crate::explorer::code_of(rec.type_name()) {
+                    tab = tab.code(code);
                 }
                 tab
             })
@@ -768,20 +800,29 @@ impl Workbench {
         self.sync_window_title(window, cx);
         // The unfiltered tree opens the GDT of the asset that is open (explorer/).
         self.explorer.read(cx).active.set(self.tabs.active_id());
-        // ── Chrome: the sidebar (the Explorer or its strip), and the card with its 44 px top row over the editor ──
-        let sidebar = self.chrome_explorer(window, cx);
+        // ── Chrome: the left column (Preview, the asset list, the Filters) and the card with its 36 px top row over
+        // the editor (no permanent footer; transient news floats as a toast over the editor's bottom-right corner) ──
+        let sidebar = self.chrome_left(window, cx);
         let top_row = self.chrome_top_row(tabs, cx);
-        // Banners float over the foot of the editor, never over the top row (AP-SHELL-12).
+        // Banners and transient status toasts float over the foot of the editor, never over the top row (AP-SHELL-12).
         let card = Card::new().holed().grow().child(top_row).child(
             titanium::shell::BannerHost::new(vstack().grow().child(self.render_editor(window, cx)))
-                .banners(crate::persist::Persist::render_alerts(&self.persist, cx)),
+                .banners(crate::persist::Persist::render_alerts(&self.persist, cx))
+                .toast(self.chrome_status_toast()),
         );
         scope.child(
             // A hole window: its backdrop paints the base surface around the 3D preview (preview/).
             vstack()
                 .fill()
-                .child(TitleBar::new().caption(40.).left(self.menus(cx)).right(self.chrome_title_right(cx)))
-                // The card sits 8 px in from the window's right, top and bottom (AP-SHELL-04).
+                // The search box is centred on the window; the bar keeps it out of the drag region, so a click on it
+                // is never taken for a window drag.
+                .child(
+                    TitleBar::new()
+                        .caption(crate::chrome::layout::TITLE_BAR)
+                        .left(self.menus(cx))
+                        .center(self.chrome_title_search(cx))
+                        .right(self.chrome_title_right(cx)),
+                )
                 .child(titanium::workspace::WorkArea::new(sidebar, card)),
         )
     }

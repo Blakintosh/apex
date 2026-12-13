@@ -55,6 +55,11 @@ impl ConsumerProbe {
             return ConsumerState::Unknown;
         };
         let Ok(root) = std::path::absolute(root) else { return ConsumerState::Unknown };
+        if let Some(path) = consumer.alternate_file.as_deref().and_then(|name| resolve_in(&root, name))
+            && path.is_file() && !is_link(&path).unwrap_or(true)
+        {
+            return ConsumerState::Present;
+        }
         let Some(path) = resolve_in(&root, &consumer.file) else { return ConsumerState::Unknown };
         let meta = match std::fs::metadata(&path) {
             Ok(m) => m,

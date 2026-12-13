@@ -15,6 +15,10 @@ fn the_installs_soundalias_csvs_index_and_a_few_raw_sounds_decode() {
     index.ready();
     let stats = index.stats();
     assert!(stats.names > 0, "no aliases indexed under {}", root.display());
+    let templates = root.join("share").join("raw").join("sound").join("templates");
+    if std::fs::read_dir(&templates).is_ok_and(|d| d.flatten().any(|e| e.path().extension().is_some_and(|x| x == "csv"))) {
+        assert!(stats.templates > 0, "the install's sound templates were not read");
+    }
 
     // Walk the raw folder for a handful of wavs the index can name; resolving the alias that uses one proves the path
     // rules, decoding it proves the decoder. Aliases are found by scanning the CSVs for a name with a raw file.

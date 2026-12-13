@@ -4,15 +4,17 @@
 # runs it with the app stopped and $C, $DATA and $APP_EXE set; it launches and quits the app itself.
 set -u
 fail() { echo "    $*"; $C quit >/dev/null 2>&1; [ -n "${HOLDER:-}" ] && taskkill //F //PID "$HOLDER" >/dev/null 2>&1; exit 1; }
-status() { $C query 'role:status' | python -c "import json,sys;print(json.load(sys.stdin)[0]['value'])" | tr -d '\r'; }
+status() { $C query 'role:status' | python -c "import json,sys;print(' '.join((n.get('value') or '') for n in json.load(sys.stdin)))" | tr -d '\r'; }
 # Waits (up to 10 s) for something matching the selector to be visible.
 await() { for _ in $(seq 1 50); do $C query "$1" 2>/dev/null | grep -q '"visible":true' && return 0; sleep 0.2; done; return 1; }
+# Nothing unsaved: the session chip and its Save button are gone (AP-SHELL-18).
+gone() { for _ in $(seq 1 50); do $C query "$1" 2>/dev/null | grep -q '"visible":true' || return 0; sleep 0.2; done; return 1; }
 GDT="$DATA/install/source_data/ar_an94.gdt"
 WIN=$(cygpath -w "$GDT")
 
 $C launch app >/dev/null || fail "the app didn't start"
-await 'role:status'; for _ in $(seq 1 50); do status | grep -q Loaded && break; sleep 0.2; done
-$C click 'role:textinput "Search assets"' >/dev/null
+await 'role:status'; for _ in $(seq 1 50); do status | grep -q ' / ' && break; sleep 0.2; done
+$C click 'role:textinput "Name filter"' >/dev/null
 $C type ar_an94_zm >/dev/null
 await 'role:treeitem "ar_an94_zm"' || fail "no ar_an94_zm in the list"
 $C click 'role:treeitem "ar_an94_zm"' >/dev/null
@@ -42,7 +44,7 @@ echo "    locked: Retry banner shown, change kept; status: $(status)"
 taskkill //F //PID "$HOLDER" >/dev/null 2>&1; HOLDER=
 sleep 0.5
 $C click 'role:button "Retry"' >/dev/null
-await 'role:button "No changes"' || fail "Retry didn't save; status: $(status)"
+gone '#title-save' || fail "Retry didn't save; status: $(status)"
 [ "$(status)" = "Saved 1 asset in 1 GDT" ] || fail "status after Retry: $(status)"
 echo "    Retry saved: $(status)"
 $C quit >/dev/null

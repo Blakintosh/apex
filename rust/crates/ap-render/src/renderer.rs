@@ -18,9 +18,12 @@ use crate::assets::{GpuModel, Kick, PreparedModel, PreviewPose};
 use crate::constants::{M4, PreviewConsts};
 use crate::device::{Acquired, DeviceResources};
 use crate::environment::{Environment, Light};
+use crate::passes::background::{self, Background, Footing};
 use crate::passes::lighting::SceneLighting;
+use crate::passes::loader::{LoaderInputs, LoaderPass};
 use crate::passes::overlay::LineOverlayPass;
 use crate::passes::{DrawItem, FrameInputs};
+use crate::preview::loader::{self, LoaderClock, LoaderFrame, LoaderLook, Want};
 use crate::scene::matrix::{mul, translation};
 use crate::scene::{PreviewCamera, scene_time, sun_shadow_views};
 use crate::targets::TargetSet;
@@ -53,9 +56,19 @@ pub struct PreviewStats {
     pub reads_aim: bool,
     /// Why the chosen sky isn't lighting the preview (its bake failed; the frame is lit as Day).
     pub light_error: Option<String>,
+    /// The last frame went to an HDR target (`PreviewRenderer::hdr` asked, and the display has HDR on).
+    pub hdr: bool,
+    /// What Windows shows SDR white at on the display of the last HDR frame, in nits, when it says.
+    pub windows_white: Option<f32>,
+    /// The last frame had the loader in it (easing in, in, or fading out).
+    pub loader: bool,
 }
 
 pub type SharedStats = Arc<Mutex<PreviewStats>>;
+
+/// What SDR white is shown at on an HDR display when neither the host nor Windows says: Windows' own default for SDR
+/// content on an HDR display is about this.
+pub const DEFAULT_PAPER_WHITE: f32 = 200.0;
 
 /// Wakes the host when something the frame waited for (a skybox) became ready.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -66,12 +79,32 @@ pub type PassListener = Arc<dyn Fn(&str) + Send + Sync>;
 /// A frame's GPU time is polled this long after it, and again while any timing query is pending (C#: 30 ms).
 pub const GPU_TIME_POLL: Duration = Duration::from_millis(30);
 
+/// Where a host wants the renderer's own points of a load noted (its launch timeline): set once, with
+/// [`set_timeline`]. Nothing is noted without it.
+static TIMELINE: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Has the renderer tell `mark` when a device's resources are made, when a model's GPU copy is ready and when the
+/// first frame with a new model has been drawn. The first caller's `mark` is kept.
+pub fn set_timeline(mark: fn(&str)) {
+    let _ = TIMELINE.set(mark);
+}
+
+fn timeline(event: &str) {
+    if let Some(mark) = TIMELINE.get() {
+        mark(event);
+    }
+}
+
 pub struct PreviewRenderer {
     env: Arc<Environment>,
+    /// The model on the GPU has not been in a drawn frame yet (for the timeline).
+    undrawn: bool,
     pub model: Option<Arc<PreparedModel>>,
     /// Skinning (`None` = bind pose). A pose made for another model is ignored.
     pub pose: Option<Box<dyn PreviewPose>>,
     pub camera: PreviewCamera,
+    /// Fit both halves of a material comparison to their shorter edge.
+    pub comparing: bool,
     /// Look from the pose's view tag with this FOV, when it has one.
     pub first_person_fov: Option<f32>,
     /// Recoil on the model and the camera; `None` or all zeros draws exactly the plain frame.
@@ -87,8 +120,32 @@ pub struct PreviewRenderer {
     pub sun_yaw: Option<f32>,
     /// Model coverage into the output's alpha (APE's widget); off for a composited viewport.
     pub depth_to_alpha: bool,
-    /// cb9 `time` from this instead of the host's clock (deterministic frames).
+    /// Draw for an HDR display when the viewport is on one (see `passes::hdr_out`); off draws the 8-bit sRGB picture
+    /// everywhere.
+    pub hdr: bool,
+    /// What SDR white is shown at on an HDR display, in nits; `None` takes what Windows shows SDR content at on
+    /// that display ([`DEFAULT_PAPER_WHITE`] when Windows doesn't say).
+    pub paper_white: Option<f32>,
+    /// cb9 `time` from this instead of the host's clock (deterministic frames). With it no loader is ever drawn: a
+    /// frame is its inputs' and nothing else's.
     pub time_override: Option<Duration>,
+    /// How much the sky is blurred behind the model, 0 (off: APE's frame) to 1; see `passes::sky_blur`.
+    pub skybox_blur: f32,
+    /// What is behind the model: the sky (APE's frame), or a studio or solid grey in its place (see
+    /// `passes::background`). Only the backdrop changes: the lighting, exposure, probes and shading stay the sky's.
+    /// The blur applies to the sky only.
+    pub background: Background,
+    /// A load is running whose loader has been showing since this time on `preview::loader::now`'s clock (the host
+    /// waited its debounce); `None`: the host has no load running. The renderer also shows the loader by itself while
+    /// a model's GPU copy is being made for longer than the debounce.
+    pub loading_since: Option<Duration>,
+    /// Draw the loader's animation (on by default). Off, a load changes nothing in the frame.
+    pub loader_animated: bool,
+    /// The UI theme's colours for the loader.
+    pub loader_look: LoaderLook,
+    /// The loader's clock reads this instead of `preview::loader::now` (a proof steps it by hand; `loading_since`
+    /// is then on this clock too).
+    pub loader_time: Option<Duration>,
     pub stats: SharedStats,
     /// Called when a skybox becomes ready; without it the sky loads on the render thread, blocking that frame.
     pub waker: Option<Waker>,
@@ -101,6 +158,11 @@ pub struct PreviewRenderer {
     /// Models whose GPU copy failed, so a frame doesn't try again.
     failed: Vec<usize>,
     overlay: Option<LineOverlayPass>,
+    hdr_out: Option<crate::passes::hdr_out::HdrOutPass>,
+    loader_pass: Option<LoaderPass>,
+    loader: LoaderClock,
+    /// The model's GPU copy is being made (the last `sync_model` said so).
+    model_pending: bool,
     timer: Option<GpuTimer>,
     sky_requested: Vec<Light>,
     bake_requested: Vec<String>,
@@ -114,6 +176,7 @@ impl PreviewRenderer {
             model: None,
             pose: None,
             camera: PreviewCamera::default(),
+            comparing: false,
             first_person_fov: None,
             kick: None,
             light: Light::default(),
@@ -122,7 +185,15 @@ impl PreviewRenderer {
             sun_pitch: None,
             sun_yaw: None,
             depth_to_alpha: false,
+            hdr: false,
+            paper_white: None,
             time_override: None,
+            skybox_blur: 0.0,
+            background: Background::Skybox,
+            loading_since: None,
+            loader_animated: true,
+            loader_look: LoaderLook::default(),
+            loader_time: None,
             stats: SharedStats::default(),
             waker: None,
             on_pass: None,
@@ -131,7 +202,12 @@ impl PreviewRenderer {
             gpu_model: None,
             attached: HashMap::new(),
             failed: Vec::new(),
+            undrawn: false,
             overlay: None,
+            hdr_out: None,
+            loader_pass: None,
+            loader: LoaderClock::default(),
+            model_pending: false,
             timer: None,
             sky_requested: Vec::new(),
             bake_requested: Vec::new(),
@@ -148,6 +224,31 @@ impl PreviewRenderer {
         let t = self.targets.as_ref().context("no frame drawn")?.get(crate::targets::id::HDR)?;
         let texture: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D = windows::core::Interface::cast(&t.resource)?;
         crate::gpu::read_subresource(gpu.device(), gpu.context(), &texture, 0, 0)
+    }
+
+    /// A loader that has been showing in the host since `since` (on `preview::loader::now`'s clock) carries on in
+    /// this viewport: the host showed its own while there was no viewport to draw one in.
+    pub fn adopt_loader(&mut self, since: Duration) {
+        self.loader.adopt(since);
+    }
+
+    fn loader_now(&self) -> Duration {
+        self.loader_time.unwrap_or_else(loader::now)
+    }
+
+    /// What the loader draws over this frame. Never anything with `time_override` set or the animation off, and never
+    /// anything over a model on screen (a reload leaves the render alone).
+    fn loader_frame(&mut self) -> LoaderFrame {
+        if self.time_override.is_some() || !self.loader_animated {
+            self.loader.reset();
+            return LoaderFrame::OFF;
+        }
+        let want = match (self.loading_since, self.model_pending) {
+            (Some(since), _) => Want::Since(since),
+            (None, true) => Want::Quiet,
+            (None, false) => Want::Idle,
+        };
+        self.loader.tick(self.loader_now(), want, self.gpu_model.is_some())
     }
 
     fn with_stats(&self, f: impl FnOnce(&mut PreviewStats)) {
@@ -175,6 +276,7 @@ impl PreviewRenderer {
             (None, None) => true,
             _ => false,
         };
+        self.model_pending = false;
         if same {
             self.with_stats(|s| s.model_loading = false);
             return;
@@ -200,13 +302,18 @@ impl PreviewRenderer {
                 if let Some((_, old)) = self.gpu_model.replace((model, g)) {
                     dev.release(old);
                 }
+                self.undrawn = true;
+                timeline("render: model on the GPU");
                 self.with_stats(|s| {
                     s.model_error = None;
                     s.model_ready = true;
                     s.model_loading = false;
                 });
             }
-            Acquired::Pending => self.with_stats(|s| s.model_loading = true),
+            Acquired::Pending => {
+                self.model_pending = true;
+                self.with_stats(|s| s.model_loading = true);
+            }
             Acquired::Failed(e) => {
                 self.failed.push(key);
                 if let Some((_, old)) = self.gpu_model.take() {
@@ -300,6 +407,15 @@ impl PreviewRenderer {
         }
     }
 
+    /// Where the drawn model stands, for a studio floor (its bind-pose bounds; the default footing before one is on
+    /// the GPU).
+    fn footing(&self) -> Footing {
+        self.gpu_model.as_ref().map_or_else(Footing::default, |(m, _)| {
+            let (min, max) = m.bounds();
+            Footing::of_bounds([min.x, min.y, min.z], [max.x, max.y, max.z])
+        })
+    }
+
     #[allow(clippy::too_many_lines)]
     fn draw(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> Result<()> {
         let started = Instant::now();
@@ -322,6 +438,9 @@ impl PreviewRenderer {
         // A playing pose advances one step per frame drawn, and keeps frames coming while it plays.
         let ticking = pose_applies && self.pose.as_mut().is_some_and(|p| p.tick(frame.time));
         let mut camera = self.camera;
+        if self.comparing {
+            camera.fov = comparison_fov(camera.fov, w, h);
+        }
         if let (Some(fov), true) = (self.first_person_fov, pose_applies)
             && let Some(tag) = self.pose.as_mut().and_then(|p| p.view_tag())
         {
@@ -361,9 +480,13 @@ impl PreviewRenderer {
                 it.object.world_matrix = mul(&it.object.world_matrix, kw);
             }
         }
-        // The SSI skybox at the camera origin (t30 world translation), sortDepth 1.
+        // The SSI skybox at the camera origin (t30 world translation), sortDepth 1. Not drawn, nor loaded, behind a
+        // background of Apex's own; the lighting below is the light's either way.
         let mut sky_items = Vec::new();
-        let sky = self.sky(&dev, &light);
+        let background = background::Consts::new(self.background, &main.transforms, main.wld_camera_position, self.footing(), (w, h));
+        let sky = if background.is_none() { self.sky(&dev, &light) } else { None };
+        // Behind a background nothing waits for the sky.
+        let sky_ready = sky.is_some() || background.is_some();
         if let Some(sky) = &sky {
             sky_items = sky.select_for_frame(&main, None, origin, None);
             let world = translation(camera.position);
@@ -371,6 +494,9 @@ impl PreviewRenderer {
                 it.object.world_matrix = world;
             }
         }
+        // What the loader draws over this frame (nothing, but for a load with nothing on screen that has run long enough
+        // to show one).
+        let loading = self.loader_frame();
         let lighting = dev.lighting(&light)?;
         let rc = &dev.rc;
         rc.upload_preview(&PreviewConsts { aim_down_sights: self.aim_down_sights.clamp(0.0, 1.0), in_preview: 1.0, ..PreviewConsts::default() })?;
@@ -385,6 +511,13 @@ impl PreviewRenderer {
             }
         };
         let diagnostics: Option<&mut dyn FnMut(&str)> = if listener.is_some() { Some(&mut heard) } else { None };
+        // An HDR frame: everything is drawn into an 8-bit target as ever, and the display's picture made from that
+        // and the HDR lit buffer at the end.
+        let hdr = frame.hdr.zip(self.hdr_out.as_ref());
+        let output = match &hdr {
+            Some((_, pass)) => pass.sdr_target(gpu.device(), (w, h))?,
+            None => frame.target.clone(),
+        };
         dev.frame.render(
             rc,
             targets,
@@ -394,8 +527,10 @@ impl PreviewRenderer {
                 items: &items,
                 sky_items: &sky_items,
                 lighting: SceneLighting { unused: &dev.unused, state: &lighting },
-                output: frame.target,
+                output: &output,
                 depth_to_alpha: self.depth_to_alpha,
+                skybox_blur: self.skybox_blur.clamp(0.0, 1.0),
+                background,
             },
             diagnostics,
         )?;
@@ -408,8 +543,39 @@ impl PreviewRenderer {
                 overlay.segments = overlay.segments.into_iter().map(place).collect();
                 overlay.joints = overlay.joints.into_iter().map(place).collect();
             }
-            pass.draw(gpu.device(), gpu.context(), frame.target, (w, h), &main.transforms.wld_to_clp, &overlay.segments, &overlay.joints)?;
+            pass.draw(gpu.device(), gpu.context(), &output, (w, h), &main.transforms.wld_to_clp, &overlay.segments, &overlay.joints)?;
         }
+        // The loader, over the finished 8-bit picture (and under the HDR pass, which gives way to it). Its pass is
+        // made by the first frame that draws one.
+        if loading.shown {
+            let loader_time = self.loader_now();
+            let pass = match &self.loader_pass {
+                Some(pass) => pass,
+                None => self.loader_pass.insert(LoaderPass::new(gpu.device())?),
+            };
+            pass.run(
+                gpu.context(),
+                &output,
+                &LoaderInputs {
+                    frame: loading,
+                    look: self.loader_look,
+                    tints: loader::light_tints(&light),
+                    time: loader_time,
+                    size: (w, h),
+                    scale: frame.scale,
+                },
+            )?;
+        }
+        if let Some((display, pass)) = &hdr {
+            let scene = targets.get(dev.frame.resolved_hdr())?;
+            let paper_white = self.paper_white.or(display.sdr_white_nits).unwrap_or(DEFAULT_PAPER_WHITE);
+            pass.run_under(gpu.context(), scene.srv()?, frame.target, (w, h), paper_white, display.max_nits, loading.cover())?;
+        }
+        let (hdr_on, windows_white) = (hdr.is_some(), hdr.as_ref().and_then(|(d, _)| d.sdr_white_nits));
+        self.with_stats(|s| {
+            s.hdr = hdr_on;
+            s.windows_white = windows_white;
+        });
         let gpu_ms = match &mut self.timer {
             Some(t) => {
                 t.end(gpu.context());
@@ -432,8 +598,9 @@ impl PreviewRenderer {
         };
         let animates = self.model.as_ref().is_some_and(|m| m.reads_scene_time()) || self.attached.values().any(|(m, _)| m.reads_scene_time());
         let reads_aim = self.model.as_ref().is_some_and(|m| m.reads_aim()) || self.attached.values().any(|(m, _)| m.reads_aim());
-        frame.set_continuous(animates || ticking);
-        let (cpu, frames, adapter, sky_ready) = (started.elapsed().as_secs_f64() * 1000.0, self.frames, gpu.adapter_name().to_owned(), sky.is_some());
+        // The loader keeps frames coming while it moves, and not a frame longer.
+        frame.set_continuous(animates || ticking || loading.animating);
+        let (cpu, frames, adapter) = (started.elapsed().as_secs_f64() * 1000.0, self.frames, gpu.adapter_name().to_owned());
         let light_error = self.env.light_error(&light);
         self.with_stats(|s| {
             s.cpu_ms = cpu;
@@ -448,9 +615,20 @@ impl PreviewRenderer {
             s.sky_ready = sky_ready;
             s.reads_aim = reads_aim;
             s.light_error = light_error;
+            s.loader = loading.shown;
         });
         Ok(())
     }
+}
+
+/// Match framing across narrow proof views. Widen only the projection, leaving the orbit,
+/// position and user zoom untouched. The renderer derives its vertical tangent from this FOV.
+fn comparison_fov(fov: f32, width: u32, height: u32) -> f32 {
+    if width >= height || width == 0 {
+        return fov;
+    }
+    let half = (fov.to_radians() * 0.5).tan() * height as f32 / width as f32;
+    2. * half.atan().to_degrees()
 }
 
 /// The camera looking out of a view tag (AP-PREV-36): at the tag's origin, its X axis forward, its Y axis left (so
@@ -475,10 +653,21 @@ pub fn kicked(camera: &PreviewCamera, view: &M4) -> PreviewCamera {
 }
 
 impl Renderer for PreviewRenderer {
+    fn output(&self) -> viewport::Output {
+        if self.hdr { viewport::Output::Hdr } else { viewport::Output::Sdr }
+    }
+
     fn device_created(&mut self, gpu: &Gpu) -> Result<()> {
+        timeline("render: viewport's device step starts");
         self.dev = Some(DeviceResources::get(gpu, &self.env)?);
         self.timer = Some(GpuTimer::new(gpu.device(), 4)?);
         self.overlay = Some(LineOverlayPass::new(gpu.device())?);
+        self.hdr_out = Some(crate::passes::hdr_out::HdrOutPass::new(gpu.device())?);
+        // A renderer that can show a loader has its shaders compiled now, on a worker, not on this thread.
+        if self.time_override.is_none() {
+            crate::passes::loader::warm();
+        }
+        timeline("render: viewport's device step done");
         let adapter = gpu.adapter_name().to_owned();
         self.with_stats(|s| s.adapter = adapter);
         Ok(())
@@ -491,13 +680,21 @@ impl Renderer for PreviewRenderer {
         self.failed.clear();
         self.targets = None;
         self.overlay = None;
+        self.hdr_out = None;
+        self.loader_pass = None;
+        self.model_pending = false;
         self.timer = None;
         self.dev = None;
         self.with_stats(|s| s.model_ready = false);
     }
 
     fn render(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> Result<()> {
-        self.draw(gpu, frame)
+        let drawn = self.draw(gpu, frame);
+        if self.undrawn && drawn.is_ok() {
+            self.undrawn = false;
+            timeline("render: first frame with the model");
+        }
+        drawn
     }
 
     fn poll(&mut self, gpu: &Gpu) -> Option<Duration> {
@@ -531,6 +728,15 @@ mod tests {
     use std::sync::Arc;
 
     use super::{first_person_camera, kicked, siege_time};
+
+    #[test]
+    fn comparison_preserves_framing_on_the_short_axis() {
+        let fov = 65_f32;
+        assert_eq!(super::comparison_fov(fov, 402, 240), fov);
+        let narrow = super::comparison_fov(fov, 200, 350);
+        let tangent = |degrees: f32| (degrees.to_radians() * 0.5).tan();
+        assert!((tangent(narrow) * 200. / 350. - tangent(fov)).abs() < 1e-5);
+    }
     use crate::assets::kick::transform;
     use crate::assets::{ModelOptions, PreparedModel, PreviewPose};
     use crate::scene::builder::tests::morning;

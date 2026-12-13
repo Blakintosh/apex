@@ -28,11 +28,33 @@ struct SettingsGlobal(Entity<Settings>);
 
 impl Global for SettingsGlobal {}
 
-/// Loads `ui.json` (or defaults: AP-SET-02, a run that keeps nothing: AP-SET-03) and makes it the app's settings.
-pub fn load(cx: &mut App) -> Entity<Settings> {
+/// `ui.json` as read, and the store that writes it.
+type Opened = (Option<SettingsStore>, Arc<UiSettings>);
+
+thread_local! {
+    /// What [`open_early`] read, until [`load`] takes it (both on the main thread).
+    static OPENED: std::cell::RefCell<Option<Opened>> = const { std::cell::RefCell::new(None) };
+}
+
+fn open() -> Opened {
     let folders = DataEnv::from_system().folders();
     let store = SettingsStore::open(folders.as_ref(), crate::clock::wall_now(), &ThreadWaiter).ok();
     let now = Arc::new(store.as_ref().map(|s| s.settings().clone()).unwrap_or_default());
+    (store, now)
+}
+
+/// Reads `ui.json` before the app exists, so the install can start loading while GPUI starts (`main`): the settings
+/// as read. [`load`] then makes these the app's settings rather than reading the file again.
+pub fn open_early() -> Arc<UiSettings> {
+    let opened = open();
+    let now = opened.1.clone();
+    OPENED.with(|o| *o.borrow_mut() = Some(opened));
+    now
+}
+
+/// Loads `ui.json` (or defaults: AP-SET-02, a run that keeps nothing: AP-SET-03) and makes it the app's settings.
+pub fn load(cx: &mut App) -> Entity<Settings> {
+    let (store, now) = OPENED.with(|o| o.borrow_mut().take()).unwrap_or_else(open);
     let entity = cx.new(|_| Settings { store, now });
     cx.set_global(SettingsGlobal(entity.clone()));
     entity
@@ -87,6 +109,8 @@ pub fn theme_for(name: &str, system_dark: bool) -> ThemeId {
         "Graphite" => ThemeId::Graphite,
         "Slate" => ThemeId::Slate,
         "Midnight" => ThemeId::Midnight,
+        "Treyarch" => ThemeId::Treyarch,
+        "TreyarchLight" => ThemeId::TreyarchLight,
         "Light" => ThemeId::Light,
         _ if system_dark => ThemeId::Graphite,
         _ => ThemeId::Light,
@@ -100,6 +124,8 @@ pub fn theme_name(command: Command) -> Option<&'static str> {
         Command::ThemeGraphite => "Graphite",
         Command::ThemeSlate => "Slate",
         Command::ThemeMidnight => "Midnight",
+        Command::ThemeTreyarch => "Treyarch",
+        Command::ThemeTreyarchLight => "TreyarchLight",
         Command::ThemeLight => "Light",
         _ => return None,
     })
@@ -134,17 +160,6 @@ pub fn keep_grouping(grouping: Grouping, cx: &mut App) {
 pub fn saved_view(cx: &App) -> crate::explorer::View {
     let s = snapshot(cx);
     crate::explorer::View { by_name: s.explorer_sort != "File", type_folders: s.explorer_type_folders, gdt_names: s.explorer_gdt_names }
-}
-
-/// Changes and saves one of the Explorer's View options; the Explorer follows.
-pub fn set_explorer_option(change: impl FnOnce(&mut UiSettings), cx: &mut App) {
-    if let Some(s) = get(cx) {
-        s.update(cx, |s, cx| {
-            s.update(change);
-            // The Explorer observes the settings for these (workbench.rs): it rebuilds its rows.
-            cx.notify();
-        });
-    }
 }
 
 /// Where the main window reopens (AP-WIN-12), as Titanium restores it.
@@ -229,6 +244,9 @@ mod tests {
     #[test]
     fn ap_set_08_unknown_theme_follows_windows() {
         assert_eq!(theme_for("Slate", true), ThemeId::Slate);
+        assert_eq!(theme_for("Treyarch", false), ThemeId::Treyarch);
+        assert_eq!(theme_for("TreyarchLight", true), ThemeId::TreyarchLight);
+        assert_eq!(theme_name(Command::ThemeTreyarchLight), Some("TreyarchLight"));
         assert_eq!(theme_for("System", false), ThemeId::Light);
         assert_eq!(theme_for("Fancy", true), ThemeId::Graphite);
         assert_eq!(theme_name(Command::ThemeSystem), Some("System"));
@@ -269,18 +287,17 @@ mod tests {
     #[test]
     fn ap_set_10_closing_a_small_window_keeps_the_saved_widths() {
         use crate::chrome::layout;
-        let mut saved = ap_files::settings::UiSettings { explorer_width: 300.0, right_column_width: 400.0, ..Default::default() };
+        let mut saved = ap_files::settings::UiSettings { explorer_width: 600.0, right_column_width: 400.0, ..Default::default() };
         // A small window fits both narrower, but the fit is only drawn: the settings are untouched.
         let inputs = layout::Inputs {
             window: 1100.0,
-            explorer_shown: true,
-            explorer_saved: saved.explorer_width,
+            left_saved: saved.explorer_width,
             right_shown: true,
             right_saved: saved.right_column_width,
             preview_layout: false,
         };
         let fitted = layout::fit(&inputs);
-        assert!(fitted.right < 400.0 || fitted.sidebar < 300.0, "the window really is too small");
+        assert!(fitted.right < 400.0 || fitted.sidebar < 600.0, "the window really is too small");
         // Closing records the window's placement and nothing else.
         let before = saved.clone();
         saved.main_window = Some(saved_placement(WindowPlacement { width: 1100.0, height: 640.0, x: 0.0, y: 0.0, maximized: false }));

@@ -3,6 +3,8 @@
 //! leaves out that part; an unknown member is noted and ignored, so a manifest written for a newer Apex still loads what
 //! this one knows. Never panics, and every message is the C#'s, word for word.
 
+mod discovery;
+pub use discovery::discover;
 mod fields;
 mod paths;
 mod records;
@@ -58,6 +60,12 @@ pub fn load_all(dir: &Path) -> Loaded {
         }
     };
     folders.sort_by(|a, b| cmp_ignore_case(&a.to_string_lossy(), &b.to_string_lossy()));
+    load_folders(folders, &mut out, false);
+    out.manifests.sort_by(|a, b| cmp_ignore_case(&a.id, &b.id));
+    out
+}
+
+fn load_folders(folders: Vec<PathBuf>, out: &mut Loaded, managed: bool) {
     for folder in folders {
         let path = folder.join(FILE_NAME);
         if !path.is_file() {
@@ -74,7 +82,7 @@ pub fn load_all(dir: &Path) -> Loaded {
             });
             continue;
         }
-        let Some(m) = read(&path, &mut out.diagnostics) else { continue };
+        let Some(m) = read_file(&path, &mut out.diagnostics, managed) else { continue };
         if out.manifests.iter().any(|x| eq_ignore_case(&x.id, &m.id)) {
             out.diagnostics.push(Diagnostic {
                 extension: m.id.clone(),
@@ -88,12 +96,14 @@ pub fn load_all(dir: &Path) -> Loaded {
         }
         out.manifests.push(m);
     }
-    out.manifests.sort_by(|a, b| cmp_ignore_case(&a.id, &b.id));
-    out
 }
 
 /// One manifest file, or `None` (and why, in `diagnostics`) when the extension is left out.
 pub fn read(path: &Path, diagnostics: &mut Vec<Diagnostic>) -> Option<Manifest> {
+    read_file(path, diagnostics, false)
+}
+
+fn read_file(path: &Path, diagnostics: &mut Vec<Diagnostic>, managed: bool) -> Option<Manifest> {
     let folder = path.parent().map(file_name_of).unwrap_or_else(|| path.to_string_lossy().into_owned());
     let disable = |diagnostics: &mut Vec<Diagnostic>, message: String| {
         diagnostics.push(Diagnostic { extension: folder.clone(), problem: Problem::Disabled, message });
@@ -116,11 +126,15 @@ pub fn read(path: &Path, diagnostics: &mut Vec<Diagnostic>) -> Option<Manifest> 
             return None;
         }
     };
-    read_bytes(&bytes, path, diagnostics)
+    parse_manifest(&bytes, path, diagnostics, managed)
 }
 
 /// A manifest from its bytes; `path` is where it lives (the folder name, the module's folder).
 pub fn read_bytes(bytes: &[u8], path: &Path, diagnostics: &mut Vec<Diagnostic>) -> Option<Manifest> {
+    parse_manifest(bytes, path, diagnostics, false)
+}
+
+fn parse_manifest(bytes: &[u8], path: &Path, diagnostics: &mut Vec<Diagnostic>, managed: bool) -> Option<Manifest> {
     let folder = path.parent().map(file_name_of).unwrap_or_else(|| path.to_string_lossy().into_owned());
     let text = json::text(bytes);
     let root = match json::parse(&text) {
@@ -135,7 +149,7 @@ pub fn read_bytes(bytes: &[u8], path: &Path, diagnostics: &mut Vec<Diagnostic>) 
         }
     };
     let mut reader = Reader::new(folder, path.to_path_buf(), diagnostics);
-    reader.manifest(&root)
+    reader.manifest(&root, managed)
 }
 
 /// One manifest's reading: its notes (also the section tooltip) and the lists and keys read so far.
@@ -294,7 +308,7 @@ impl<'d> Reader<'d> {
         None
     }
 
-    fn manifest(&mut self, root: &Node<'_>) -> Option<Manifest> {
+    fn manifest(&mut self, root: &Node<'_>, managed: bool) -> Option<Manifest> {
         if !root.is_object() {
             return self.disable(&format!("its {FILE_NAME} isn't a JSON object."));
         }
@@ -313,7 +327,7 @@ impl<'d> Reader<'d> {
         };
         self.source = id.clone();
         self.repeats(root, "its manifest");
-        if !eq_ignore_case(&id, &self.folder) {
+        if !managed && !eq_ignore_case(&id, &self.folder) {
             self.note(format!("its folder is named {}, not {id}.", self.folder));
         }
         let version = self.version(root);
@@ -458,7 +472,7 @@ impl<'d> Reader<'d> {
             return None;
         }
         self.repeats(e, "its consumer");
-        self.unknown(e, &["file", "contains"], |m| {
+        self.unknown(e, &["file", "contains", "alternateFile"], |m| {
             format!("Apex doesn't know the consumer member '{m}', so it was ignored.")
         });
         let file = self.string(e, "file", "its consumer");
@@ -484,7 +498,9 @@ impl<'d> Reader<'d> {
             );
             return None;
         };
-        Some(Consumer { file, contains })
+        let alternate_file = e.get("alternateFile").and_then(Node::as_str)
+            .filter(|name| resolve_in(Path::new(""), name).is_some()).map(str::to_owned);
+        Some(Consumer { file, contains, alternate_file })
     }
 
     fn export(&mut self, e: &Node<'_>) -> Option<Export> {
@@ -527,7 +543,7 @@ impl<'d> Reader<'d> {
             return None;
         }
         self.repeats(e, "its simulator");
-        self.unknown(e, &["module"], |m| format!("Apex doesn't know the simulator member '{m}', so it was ignored."));
+        self.unknown(e, &["module", "kind", "bindings"], |m| format!("Apex doesn't know the simulator member '{m}', so it was ignored."));
         let Some(module) = e.get("module").and_then(Node::as_str).map(str::to_owned) else {
             self.skip("its simulator has no module path, so the preview module was left out.".to_owned());
             return None;
@@ -541,7 +557,22 @@ impl<'d> Reader<'d> {
         if !full.is_file() {
             self.note(format!("its simulator module {module} isn't there; a preview that asks for it will say so."));
         }
-        Some(SimulatorModuleRef { module, full_path: full, folder })
+        let kind = match e.get("kind") {
+            None => Some("weapon-recoil".to_owned()),
+            Some(value) => value.as_str().map(str::to_owned),
+        };
+        let mut bindings = std::collections::BTreeMap::new();
+        if let Some(map) = e.get("bindings") {
+            self.repeats(map, "its simulator bindings");
+            for (name, value) in map.members() {
+                if let Some(key) = value.as_str().filter(|key| is_key(key)) {
+                    bindings.insert(name.clone(), key.to_owned());
+                } else {
+                    self.note(format!("Invalid simulator binding '{name}' was ignored."));
+                }
+            }
+        }
+        Some(SimulatorModuleRef { module, kind, bindings, full_path: full, folder })
     }
 }
 

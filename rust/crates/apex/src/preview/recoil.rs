@@ -159,8 +159,12 @@ impl Pane {
         let name = store.record(id).name().to_owned();
         let resolution = recoil_plan::resolve(&name, &value, &is_xmodel, &anim);
         let ext = ap_ext::AssetExtensions::read(store, id, doc.extension_schemas(&type_name));
-        let request = ext.simulator_requests().into_iter().next();
-        let extension_ms = request.as_ref().and_then(|r| ext.set_value(&r.extension.id, "wtFireTimeMs"));
+        let settings = crate::persist::settings::snapshot(cx);
+        let request = ext.recoil_request(settings.recoil_provider.as_deref());
+        let extension_ms = request.as_ref().and_then(|r| {
+            let key = r.extension.simulator.as_ref()?.bindings.get("fireIntervalMs")?;
+            ext.set_value(&r.extension.id, key)
+        });
         Asked { resolution, request, extension_ms }
     }
 

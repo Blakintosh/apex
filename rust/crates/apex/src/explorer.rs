@@ -1,33 +1,38 @@
 //! The Explorer (AP-BRW): the install's GDTs as a tree (GDT → type → asset, or type → asset; collapsed by default, rows
-//! built only for expanded groups), and a search box whose filters become chips. A search keeps the tree, narrowed to
-//! what matches: a name word's hits sit under their GDTs with the match highlighted, shipped hits after them. Rows select singly
-//! or in sets (Ctrl and Shift click), and a right-click opens the row's menu (AP-BRW-33).
+//! built only for expanded groups), and under it the Filters box, as APE has it: Name, Types, GDTs and Values. A
+//! filter keeps the tree, narrowed to what matches: a name's hits sit under their GDTs with the match highlighted,
+//! shipped hits after them. Rows select singly or in sets (Ctrl and Shift click), and a right-click opens the row's
+//! menu (AP-BRW-33).
 //!
-//! `rows` builds the rows from the document, `filters` lists what the Filters popover offers, `view` draws the pane
-//! and runs its commands, and `search_menu` is the dropdown behind the box's button.
+//! `rows` builds the rows from the document, `filters` is the Filters box's data, and `view` draws the pane and runs
+//! its commands.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ap_model::chips::QueryChips;
-use ap_model::query::{self, Existing, Facet, Matcher, QueryToken, TokenKind};
+use ap_model::query::{self, Existing, Facet, Matcher, QueryToken};
 use ap_model::record::{GdtId, RecordId};
 use ap_model::store::UNKNOWN_TYPE;
 use titanium::prelude::*;
 
 use crate::commands::Command;
-use crate::document::Document;
+use crate::document::{CorpusKey, Document};
+use crate::guard::GuardedSpawn as _;
+use crate::palette_scan::{self, Gate};
 
 pub(crate) mod bulk;
 pub(crate) mod filters;
+pub(crate) mod hidden;
 pub(crate) mod pane;
 mod rows;
+mod types;
+
+pub use types::{code_of, glyph_of, icon_of, kind_of};
 pub(crate) use rows::View;
-pub(crate) mod search_menu;
-pub(crate) mod suggest;
-mod suggest_view;
 pub(crate) mod view;
 
 use rows::{Row, Tree, group_counts};
@@ -46,8 +51,24 @@ fn gdt_counts(doc: &Document) -> std::collections::HashMap<GdtId, usize> {
     doc.store.gdts().filter(|(_, g)| g.is_live()).map(|(id, g)| (id, g.assets().len())).collect()
 }
 
-/// How long typing waits before the list follows it (AP-BRW-16).
-const TYPING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+/// How long a search may run before the status bar says "Searching…" (AP-BRW-16): a quick one never flashes it.
+const SEARCHING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// The assets a search found, and what it was the answer to: the search's text and the state of the store.
+struct Found {
+    key: FoundKey,
+    /// In record order, as a pass over the store finds them.
+    ids: Arc<Vec<RecordId>>,
+}
+
+type FoundKey = (String, CorpusKey);
+
+/// A search running off the UI thread (AP-BRW-16): what it answers, and the task that takes its answer.
+struct Scan {
+    key: FoundKey,
+    _task: Task<()>,
+    _slow: Task<()>,
+}
 
 /// How long the GDTs may load before the Explorer says so (AP-BRW-08): a quick load never flashes the line.
 const LOADING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
@@ -69,8 +90,21 @@ pub struct Explorer {
     document: Option<Entity<Document>>,
     /// The View options that shape the rows (issue #1), from ui.json.
     pub(crate) view: rows::View,
+    /// The Filters box's rows (filters.rs): the Name box, then Types, GDTs and Values.
     pub input: Entity<TextInput>,
+    pub(crate) types_input: Entity<TextInput>,
+    pub(crate) gdts_input: Entity<TextInput>,
+    pub(crate) values_input: Entity<TextInput>,
+    /// Which rows are on: one switched off keeps its text and filters nothing.
+    pub(crate) rows_on: [bool; 4],
+    /// Filters set from elsewhere, which have no row: Show changed assets, the status bar's problems count.
+    pub(crate) only: Vec<String>,
+    /// The rows as one search (`filters::compose`), which the matcher and the stock search read.
     chips: QueryChips,
+    /// How many assets the list shows, of how many there are (the status bar's count).
+    shown: (usize, usize),
+    /// The Filters box as a place the keyboard can be in (F6, ↓ into the list).
+    pub(crate) filters_focus: titanium::actions::FocusHandle,
     rows: Vec<Row>,
     expanded: HashSet<String>,
     /// Groups expanded because a filter matched few enough; dropped when the filter changes.
@@ -86,8 +120,7 @@ pub struct Explorer {
     /// A group row picked as the place Paste goes (its key).
     selected_group: Option<String>,
     grouping: Grouping,
-    /// "14 of 18,402 assets" while filtering; the cut-off note when the flat list was capped.
-    pub count_line: SharedString,
+    /// The cut-off note when the flat list was capped.
     pub note: SharedString,
     /// The type facet over a name search's results (AP-BRW-23), and the row it makes.
     facet: Option<String>,
@@ -96,26 +129,40 @@ pub struct Explorer {
     empty: Option<SharedString>,
     /// The types and GDTs that exist: a `type:` or `gdt:` that names one is exact (AP-BRW-18).
     existing: Existing,
-    /// The Filters popover's lists, kept until the document changes.
+    /// What the Types and GDTs lists offer, kept until the document changes.
     options: RefCell<Option<Rc<filters::Options>>>,
-    /// The popover's "Find a type or GDT" box.
+    /// The find box of whichever of those lists is open.
     find: Entity<TextInput>,
-    /// The pinned search fields' Property row (issue #1): key, comparison, value; Enter in either adds the chip.
+    /// The Values list's new condition: key, comparison, value; Enter in either adds it to the Values box.
     pub(crate) prop_key: Entity<TextInput>,
     pub(crate) prop_value: Entity<TextInput>,
     pub(crate) prop_op: &'static str,
     _prop_events: Vec<Subscription>,
-    /// The search box's suggestions (suggest.rs): which is highlighted, whether Esc closed them.
-    suggest: suggest::Pick,
-    /// The search box has the keyboard, which is when it suggests.
-    search_focused: bool,
+    /// The list takes the keyboard on its next draw (Show in tree): its focus handle lives in element state, which
+    /// only a render can reach.
+    pub(crate) focus_pending: bool,
     /// The asset the tabs have open, which the unfiltered tree opens the GDT of (AP-BRW-10). The workbench keeps it.
     pub(crate) active: Rc<Cell<Option<RecordId>>>,
     /// How many assets each GDT held when the list was last built.
     seen: std::collections::HashMap<GdtId, usize>,
     pub(crate) filter_scroll: UniformListScrollHandle,
-    /// Typing waits out [`TYPING_DELAY`] here.
-    typed: Option<Task<()>>,
+    /// The list as it was before the open asset was shown (explorer/hidden.rs); Back puts it back. A change to the
+    /// filters or the grouping by hand drops it.
+    back: Option<hidden::Before>,
+    /// Bumped whenever the rows are built, so the hidden-asset answer knows when it is stale.
+    rows_gen: u64,
+    hidden_memo: Cell<hidden::HiddenMemo>,
+    /// What the search last found; good while the search's text and the store stay as they were.
+    found: Option<Found>,
+    /// The search running off the UI thread, which a newer one overtakes (`gate`). The rows stay as they were until
+    /// its answer lands.
+    scan: Option<Scan>,
+    gate: Gate,
+    /// That search has run for [`SEARCHING_DELAY`]: the status bar says so.
+    scan_slow: bool,
+    /// The state of the store the rows were built from. A search may only wait on another thread while the rows on
+    /// screen are still true of the store.
+    built: Option<CorpusKey>,
     /// The GDTs are loading, and have been for [`LOADING_DELAY`] (AP-BRW-08).
     loading: bool,
     loading_shown: bool,
@@ -123,33 +170,32 @@ pub struct Explorer {
     me: WeakEntity<Explorer>,
     /// The stock library's side of the search: the source filter, the cards, the stock rows (stock/explorer.rs).
     pub(crate) stock: crate::stock::explorer::ExplorerStock,
-    _input_events: Subscription,
+    _input_events: Vec<Subscription>,
     _find_events: Subscription,
-    /// The keys the suggestions take before anything else sees them (Tab would otherwise move focus on).
-    _suggest_keys: Subscription,
 }
 
 impl Explorer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| text_input("Name, or type: gdt: prop: is:", window, cx));
-        let events = cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
-            match event {
-                TextInputEvent::Change => this.on_typed(window, cx),
-                TextInputEvent::Focus | TextInputEvent::Blur => {
-                    this.search_focused = matches!(event, TextInputEvent::Focus);
-                    cx.notify();
+        use filters::Row as F;
+        // The Filters box comes back as it was left; with nothing saved, the boxes are empty and every row is off.
+        let saved = crate::persist::settings::snapshot(cx).explorer_filters.clone().unwrap_or_default();
+        let mut boxed = |row: F, value: &str| {
+            let value = value.to_owned();
+            cx.new(|cx| {
+                let mut input = text_input(row.placeholder(), window, cx);
+                if !value.is_empty() {
+                    input.set_value(value, window, cx);
                 }
-                // Enter opens the top result as a kept tab (AP-BRW).
-                TextInputEvent::PressEnter { .. } => {
-                    this.flush_typed(cx);
-                    if let Some(id) = this.first_target(cx) {
-                        this.select_only(id, cx);
-                        cx.emit(Open { id, preview: false });
-                    }
-                }
-            }
-        });
-        let find = cx.new(|cx| text_input("Find a type or GDT", window, cx));
+                input
+            })
+        };
+        let input = boxed(F::Name, &saved.name);
+        let types_input = boxed(F::Types, &saved.types);
+        let gdts_input = boxed(F::Gdts, &saved.gdts);
+        let values_input = boxed(F::Values, &saved.values);
+        // Each box filters as it is typed in; Enter in any of them opens the first result as a kept tab (AP-BRW).
+        let events = Self::subscribe_filter_inputs([(F::Name, &input), (F::Types, &types_input), (F::Gdts, &gdts_input), (F::Values, &values_input)], window, cx);
+        let find = cx.new(|cx| text_input("Find", window, cx));
         let prop_key = cx.new(|cx| text_input("Any property", window, cx));
         let prop_value = cx.new(|cx| text_input("value", window, cx));
         let prop_events = [&prop_key, &prop_value]
@@ -167,17 +213,17 @@ impl Explorer {
                 cx.notify();
             }
         });
-        let me = cx.weak_entity();
-        let suggest_keys = cx.intercept_keystrokes(move |event, window, cx| {
-            let Some(key) = suggest::Key::of(&event.keystroke) else { return };
-            if me.update(cx, |e, cx| e.suggest_key(key, window, cx)).unwrap_or(false) {
-                cx.stop_propagation();
-            }
-        });
         let mut this = Explorer {
             document: None,
             input,
+            types_input,
+            gdts_input,
+            values_input,
+            rows_on: saved.on,
+            only: Vec::new(),
             chips: QueryChips::new(),
+            shown: (0, 0),
+            filters_focus: cx.focus_handle(),
             rows: Vec::new(),
             expanded: HashSet::new(),
             auto: HashSet::new(),
@@ -188,7 +234,6 @@ impl Explorer {
             selected_group: None,
             grouping: Grouping::Gdt,
             view: rows::View::default(),
-            count_line: SharedString::default(),
             note: SharedString::default(),
             facet: None,
             facets: Vec::new(),
@@ -200,12 +245,18 @@ impl Explorer {
             prop_value,
             prop_op: "=",
             _prop_events: prop_events,
-            suggest: Default::default(),
-            search_focused: false,
+            focus_pending: false,
             active: Rc::new(Cell::new(None)),
             seen: std::collections::HashMap::new(),
             filter_scroll: UniformListScrollHandle::new(),
-            typed: None,
+            back: None,
+            rows_gen: 0,
+            hidden_memo: Cell::new(None),
+            found: None,
+            scan: None,
+            gate: Gate::default(),
+            scan_slow: false,
+            built: None,
             loading: false,
             loading_shown: false,
             loading_timer: None,
@@ -213,11 +264,34 @@ impl Explorer {
             stock: Default::default(),
             _input_events: events,
             _find_events: find_events,
-            _suggest_keys: suggest_keys,
         };
+        this.sync_query(cx);
         // Apex starts by loading the GDTs.
         this.set_loading(true, cx);
         this
+    }
+
+    fn subscribe_filter_inputs(
+        fields: [(filters::Row, &Entity<TextInput>); 4],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        fields
+            .into_iter()
+            .map(|(row, field)| {
+                cx.subscribe_in(field, window, move |this: &mut Self, _, event: &TextInputEvent, _, cx| match event {
+                    TextInputEvent::Change => this.on_typed(row, cx),
+                    TextInputEvent::PressEnter { .. } => {
+                        this.settle(cx);
+                        if let Some(id) = this.first_target(cx) {
+                            this.select_only(id, cx);
+                            cx.emit(Open { id, preview: false });
+                        }
+                    }
+                    _ => {}
+                })
+            })
+            .collect()
     }
 
     /// The GDTs began loading (or stopped): the line that says so shows once [`LOADING_DELAY`] has passed (AP-BRW-08).
@@ -247,7 +321,7 @@ impl Explorer {
         !query::first_name_word(&self.tokens()).is_empty()
     }
 
-    /// Anything filters the list: a chip, or words in the box.
+    /// Anything filters the list: a row that is on and holds something, or a filter set from elsewhere.
     pub fn has_filter(&self) -> bool {
         !self.chips.query().trim().is_empty()
     }
@@ -292,7 +366,7 @@ impl Explorer {
         gdts.dedup();
         let vanished = self.seen.keys().any(|g| !counts.contains_key(g));
         let plain = self.grouping == Grouping::Gdt
-            && self.typed.is_none()
+            && self.scan.is_none()
             && !self.has_filter()
             && !vanished
             && gdts.len() <= SPLICE_LIMIT
@@ -307,8 +381,9 @@ impl Explorer {
         let doc = document.read(cx);
         let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
         rows::splice_gdts(&mut self.rows, &tree, &mut self.auto, &gdts);
+        self.rows_gen += 1;
         let total = doc.store.records().count();
-        self.count_line = format!("{} assets", query::group_thousands(total)).into();
+        self.shown = (total, total);
         self.empty = self.empty_text(total, false, total);
         cx.notify();
     }
@@ -331,39 +406,33 @@ impl Explorer {
         self.seen = gdt_counts(doc);
     }
 
-    /// The assets the search matches, in the store's order; every asset with no query (table mode's rows, AP-TBL-01).
-    pub fn matches(&self, cx: &App) -> Vec<RecordId> {
-        let Some(doc) = self.document.as_ref().map(|d| d.read(cx)) else { return Vec::new() };
-        let tokens = self.tokens();
-        // Shipped assets are the stock library's, not the session's: a table never holds them (0.4.4 listed only the
-        // local database).
-        let local = || doc.store.records().map(|(id, _)| id).filter(|&id| !doc.store.is_stock(id));
-        if tokens.is_empty() {
-            return local().collect();
-        }
-        let mut matcher = Matcher::new(&tokens);
-        local().filter(|&id| matcher.matches(&doc.view(id))).collect()
-    }
-
-    /// The search as typed, and its tokens (table mode waits on a scan of them, AP-TBL-03).
-    pub fn query_state(&self) -> (String, Vec<QueryToken>) {
-        (self.chips.query(), self.tokens())
-    }
-
     pub fn grouping(&self) -> Grouping {
         self.grouping
     }
 
-    /// Group by GDT file (Alt+1) or by type (Alt+2).
-    /// Enter in the pinned Property fields: their `prop:` chip joins the query, and the fields clear (issue #1).
+    /// How many assets the list shows, of how many there are.
+    pub fn counts(&self) -> (usize, usize) {
+        self.shown
+    }
+
+    /// A search has been running long enough to say so (AP-BRW-16).
+    pub fn searching(&self) -> bool {
+        self.scan.is_some() && self.scan_slow
+    }
+
+    /// The keyboard is in one of the Filters' boxes.
+    pub(crate) fn filters_focused(&self, window: &Window, cx: &App) -> bool {
+        self.filters_focus.contains_focused(window, cx)
+    }
+
+    /// Enter in the Values list's key or value: the condition joins the Values box, and the fields clear.
     pub(crate) fn commit_prop_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (key, value) = (self.prop_key.read(cx).value().to_string(), self.prop_value.read(cx).value().to_string());
-        let Some(raw) = search_menu::prop_chip(&key, self.prop_op, &value) else { return };
+        let Some(condition) = filters::condition_text(&key, self.prop_op, &value) else { return };
         self.prop_key.update(cx, |i, cx| i.set_value("", window, cx));
         self.prop_value.update(cx, |i, cx| i.set_value("", window, cx));
-        if !self.has_chip(&raw) {
-            self.toggle_filter(&raw, cx);
-        }
+        let text = filters::add_condition(&self.values_input.read(cx).value(), &condition);
+        self.set_row_text(filters::Row::Values, &text, window, cx);
     }
 
     /// The View options changed (issue #1): the rows are built again in the new order and shape.
@@ -382,6 +451,7 @@ impl Explorer {
             self.grouping = grouping;
             self.selected_group = None;
             self.auto.clear();
+            self.back = None;
             self.reapply(cx);
         }
     }
@@ -452,19 +522,38 @@ impl Explorer {
         self.open_groups_of(id, cx);
         let mut cleared = false;
         let mut at = self.row_of(id);
-        if at.is_none() && (!self.chips.query().trim().is_empty() || !self.input.read(cx).value().is_empty()) {
-            self.chips.clear();
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
-            self.chips.set_words("");
-            self.auto.clear();
-            self.typed = None;
-            self.rebuild(cx);
+        if at.is_none() && self.has_filter() {
+            // Every row is emptied, not the name alone: a type or a value left in its box would hide the asset again.
+            self.clear_filters(window, cx);
             self.open_groups_of(id, cx);
             cleared = true;
             at = self.row_of(id);
         }
         self.select_only(id, cx);
         (at, cleared)
+    }
+
+    /// Selects `id` and opens its groups only if the current search lists it (an asset opened from a Radiant link);
+    /// a hidden asset leaves the tree as it was. Returns the row to scroll to.
+    pub fn reveal_if_listed(&mut self, id: RecordId, cx: &mut Context<Self>) -> Option<usize> {
+        let doc = self.document.clone()?;
+        if !doc.read(cx).store.record(id).is_live() {
+            return None;
+        }
+        let before = self.expanded.clone();
+        self.open_groups_of(id, cx);
+        let Some(at) = self.row_of(id) else {
+            self.expanded = before;
+            self.rebuild(cx);
+            return None;
+        };
+        self.select_only(id, cx);
+        Some(at)
+    }
+
+    /// Whether a search is typed or chipped (Reveal asks before clearing it).
+    pub fn has_search(&self, cx: &App) -> bool {
+        !self.chips.query().trim().is_empty() || !self.input.read(cx).value().is_empty()
     }
 
     fn open_groups_of(&mut self, id: RecordId, cx: &mut Context<Self>) {
@@ -503,166 +592,247 @@ impl Explorer {
         self.rows.iter().position(|r| matches!(r, Row::Asset { id: i, pinned_entry: false, .. } if *i == id))
     }
 
-    /// The chips for the search box: (label, "Remove {raw}").
-    pub fn chips(&self) -> Vec<Chip> {
-        self.chips
-            .chips()
-            .iter()
-            .map(|c| {
-                let label = match c.kind() {
-                    TokenKind::Type => format!("type: {}", c.label()),
-                    TokenKind::Gdt => format!("gdt: {}", c.label()),
-                    _ => c.label(),
-                };
-                Chip::new(label, c.remove_name())
-            })
-            .collect()
+    /// A row's box.
+    pub(crate) fn row_input(&self, row: filters::Row) -> &Entity<TextInput> {
+        match row {
+            filters::Row::Name => &self.input,
+            filters::Row::Types => &self.types_input,
+            filters::Row::Gdts => &self.gdts_input,
+            filters::Row::Values => &self.values_input,
+        }
     }
 
-    fn on_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.input.read(cx).value().to_string();
-        let made_chip = self.chips.set_words(&text);
-        if self.chips.strip_finished_filters() {
-            // A finished filter became a chip: the box keeps only the words.
-            let words = self.chips.words().to_string();
-            self.input.update(cx, |input, cx| input.set_value(words, window, cx));
+    /// What the boxes hold now.
+    fn fields(&self, cx: &App) -> filters::Fields {
+        let text = |row: filters::Row| self.row_input(row).read(cx).value().to_string();
+        filters::Fields {
+            name: text(filters::Row::Name),
+            types: text(filters::Row::Types),
+            gdts: text(filters::Row::Gdts),
+            values: text(filters::Row::Values),
+            only: self.only.clone(),
         }
-        self.auto.clear();
-        crate::stock::explorer::reset_pages(self);
-        // A chip made or the box emptied is going back to a list, not a word being typed: that applies at once.
-        if made_chip || !self.has_filter() {
-            self.typed = None;
-            self.reapply(cx);
+    }
+
+    /// Reads the rows into the search the list is built from. True when the search changed.
+    fn sync_query(&mut self, cx: &App) -> bool {
+        let query = filters::compose(&self.fields(cx), self.rows_on);
+        if query == self.chips.query() {
+            return false;
+        }
+        self.chips.set_query(&query);
+        true
+    }
+
+    /// Keeps the Filters box for the next run (written a second after the last change).
+    fn save_filters(&self, cx: &mut Context<Self>) {
+        let f = self.fields(cx);
+        let saved = ap_files::settings::ExplorerFilters { name: f.name, types: f.types, gdts: f.gdts, values: f.values, on: self.rows_on };
+        if let Some(settings) = crate::persist::settings::get(cx) {
+            settings.update(cx, |s, _| s.update(|ui| ui.explorer_filters = Some(saved)));
+        }
+    }
+
+    /// A row's box was typed in: the row is on (typing in a box that is off would do nothing), and the list follows
+    /// each letter, as APE's does (AP-BRW-16). Over a big install the search runs on another thread ([`Self::hits`]).
+    fn on_typed(&mut self, row: filters::Row, cx: &mut Context<Self>) {
+        if !self.row_input(row).read(cx).value().trim().is_empty() {
+            self.rows_on[row.index()] = true;
+        }
+        self.save_filters(cx);
+        if !self.sync_query(cx) {
+            cx.notify();
             return;
         }
-        self.typed = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TYPING_DELAY).await;
-            this.update(cx, |this, cx| {
-                this.typed = None;
-                this.reapply(cx);
-            })
-            .ok();
-        }));
+        self.auto.clear();
+        self.back = None;
+        crate::stock::explorer::reset_pages(self);
+        self.reapply(cx);
     }
 
-    /// Applies typing still waiting out its delay (Enter and Down mean the query as it is now).
-    fn flush_typed(&mut self, cx: &mut Context<Self>) {
-        if self.typed.take().is_some() {
+    /// Enter and Down mean the filters as they are now: a search still running is finished here, before they act.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        if self.scan.is_some() {
+            self.drop_scan();
+            // Rows nothing vouches for: the search runs here and now.
+            self.built = None;
             self.reapply(cx);
         }
     }
 
-    pub fn chip_event(&mut self, event: ChipEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let changed = match event {
-            ChipEvent::Remove(i) => self.chips.remove(i),
-            ChipEvent::Clear => {
-                let had_words = !self.chips.words().is_empty();
-                self.chips.clear() || had_words
-            }
-            // Down from the search box moves into the results, on the first asset (AP-BRW).
-            ChipEvent::FocusOut => {
-                self.flush_typed(cx);
-                focus_tree("explorer", window, cx);
-                if let Some(id) = self.first_target(cx) {
-                    self.select_only(id, cx);
-                    cx.emit(Open { id, preview: true });
-                }
-                false
-            }
-        };
-        if changed {
-            self.typed = None;
-            self.auto.clear();
-            crate::stock::explorer::reset_pages(self);
-            self.reapply(cx);
+    /// Stops waiting for the search on the other thread; it notices and gives up.
+    fn drop_scan(&mut self) {
+        if self.scan.take().is_some() {
+            self.gate.cancel();
         }
+        self.scan_slow = false;
     }
 
-    /// What is typed in the search box while it has the keyboard and the caret is at the end of it (where suggestions
-    /// apply).
-    fn suggest_text(&self, cx: &App) -> Option<String> {
-        if !self.search_focused {
+    /// The assets the search finds. `None` while they are being found on another thread: the rows stay as they are
+    /// until [`Self::scan_done`] builds them.
+    ///
+    /// A search waits on another thread only over a big install, and only while the rows on screen are still true of
+    /// the store (the search's text changed, nothing else). After a change to the store the rows could name an asset
+    /// that is gone, so that search runs here.
+    fn hits(&mut self, tokens: &[QueryToken], cx: &mut Context<Self>) -> Option<Arc<Vec<RecordId>>> {
+        let document = self.document.clone()?;
+        let doc = document.read(cx);
+        let store_key = doc.corpus_key();
+        let key: FoundKey = (self.chips.query(), store_key);
+        if let Some(found) = &self.found
+            && found.key == key
+        {
+            return Some(found.ids.clone());
+        }
+        if self.built == Some(store_key) && palette_scan::filter_wants_async(doc.store.len()) {
+            if self.scan.as_ref().is_none_or(|s| s.key != key) {
+                self.start_scan(key, tokens.to_vec(), cx);
+            }
             return None;
         }
-        let input = self.input.read(cx);
-        let text = input.value().to_string();
-        (input.cursor() == text.len() && input.selected_range().is_empty()).then_some(text)
+        self.drop_scan();
+        let mut matcher = Matcher::new(tokens);
+        let ids: Vec<RecordId> = doc.store.records().map(|(id, _)| id).filter(|&id| matcher.matches(&doc.view(id))).collect();
+        let ids = Arc::new(ids);
+        self.found = Some(Found { key, ids: ids.clone() });
+        Some(ids)
     }
 
-    /// What the search box suggests for what is typed in it, and the highlighted entry.
-    pub(crate) fn suggestions(&mut self, cx: &App) -> Option<(suggest::Suggestions, usize)> {
-        let text = self.suggest_text(cx)?;
-        let options = self.filter_options(cx);
-        self.suggest.view(&text, &options)
+    /// Starts the search for `key` on another thread, overtaking any search before it.
+    fn start_scan(&mut self, key: FoundKey, tokens: Vec<QueryToken>, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else { return };
+        let corpus = document.read(cx).scan_corpus();
+        let generation = self.gate.keystroke(0);
+        let gate = self.gate.clone();
+        let work = cx.guarded_spawn(move || palette_scan::scan_all(&corpus, &tokens, &|| !gate.is_current(generation)));
+        let answers = key.clone();
+        let task = cx.spawn(async move |this, cx| {
+            // None: a newer search overtook it, or it failed. Either way the rows wait for the newer one.
+            let ids = work.await.flatten();
+            this.update(cx, |this, cx| this.scan_done(&answers, ids, cx)).ok();
+        });
+        let slow = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCHING_DELAY).await;
+            this.update(cx, |this, cx| {
+                this.scan_slow = this.scan.is_some();
+                cx.notify();
+            })
+            .ok();
+        });
+        self.scan_slow = false;
+        self.scan = Some(Scan { key, _task: task, _slow: slow });
     }
 
-    /// A key in the search box while it suggests: true when the list took it.
-    pub(crate) fn suggest_key(&mut self, key: suggest::Key, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(text) = self.suggest_text(cx) else { return false };
-        let options = self.filter_options(cx);
-        match self.suggest.press(key, &text, &options) {
-            suggest::Reply::Pass => false,
-            suggest::Reply::Taken => {
-                cx.notify();
-                true
-            }
-            suggest::Reply::Complete(next) => {
-                self.input.update(cx, |input, cx| input.replace_all(next, window, cx));
-                cx.notify();
-                true
-            }
+    /// The other thread's answer to `key`: the rows are built from it, unless a newer search has been asked for since.
+    fn scan_done(&mut self, key: &FoundKey, ids: Option<Vec<RecordId>>, cx: &mut Context<Self>) {
+        if self.scan.as_ref().is_none_or(|s| s.key != *key) {
+            return;
+        }
+        self.scan = None;
+        self.scan_slow = false;
+        match ids {
+            Some(ids) => self.found = Some(Found { key: key.clone(), ids: Arc::new(ids) }),
+            // The search failed on the other thread: it runs here, so the list is never left showing the old one.
+            None => self.built = None,
+        }
+        self.rebuild(cx);
+    }
+
+    /// Down from a Filters box moves into the list, on the first asset (AP-BRW).
+    pub(crate) fn step_into_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle(cx);
+        focus_tree("explorer", window, cx);
+        if let Some(id) = self.first_target(cx) {
+            self.select_only(id, cx);
+            cx.emit(Open { id, preview: true });
         }
     }
 
-    /// Completes entry `index` of the list, which was clicked.
-    pub(crate) fn suggest_pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.input.read(cx).value().to_string();
-        let options = self.filter_options(cx);
-        let Some((suggestions, _)) = self.suggest.view(&text, &options) else { return };
-        if let Some(next) = suggest::complete(&text, &suggestions, index) {
-            self.input.update(cx, |input, cx| {
-                input.replace_all(next, window, cx);
-                input.focus(window, cx);
-            });
-            cx.notify();
-        }
+    /// Switches a row on or off; its text stays.
+    pub(crate) fn set_row_on(&mut self, row: filters::Row, on: bool, cx: &mut Context<Self>) {
+        self.rows_on[row.index()] = on;
+        self.filter_changed(cx);
     }
 
-    /// Adds the chip `raw`, or takes it away when it is there (the Filters popover's rows and pills, AP-BRW-25).
+    /// Writes a row's box (a list ticked an item, a condition was added) and switches the row on.
+    pub(crate) fn set_row_text(&mut self, row: filters::Row, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = text.to_owned();
+        self.row_input(row).clone().update(cx, |input, cx| input.set_value(text, window, cx));
+        self.rows_on[row.index()] = true;
+        self.filter_changed(cx);
+    }
+
+    /// A list's line was ticked: its item goes into the row's box, or out of it.
+    pub(crate) fn toggle_item(&mut self, row: filters::Row, item: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = filters::toggle_item(&self.row_input(row).read(cx).value(), item);
+        self.set_row_text(row, &text, window, cx);
+    }
+
+    /// Switches a filter that has no row on or off: `is:changed`, `is:problems` (Show assets with problems).
     pub fn toggle_filter(&mut self, raw: &str, cx: &mut Context<Self>) {
-        if self.chips.toggle(raw) {
-            self.filter_changed(cx);
+        match self.only.iter().position(|o| o.eq_ignore_ascii_case(raw)) {
+            Some(at) => {
+                self.only.remove(at);
+            }
+            None => self.only.push(raw.to_owned()),
         }
+        self.filter_changed(cx);
     }
 
-    /// Whether the chip `raw` (in any spelling) is in the box.
+    /// Whether the filter `raw` (in any spelling) is part of the search now.
     pub fn has_chip(&self, raw: &str) -> bool {
         self.chips.contains(raw)
     }
 
-    /// Clear all filters (AP-CMD-45): the chips and the words go, the unfiltered tree comes back.
+    /// Clear (AP-CMD-45): every row emptied and off, as a first run has them, the filters set from elsewhere dropped;
+    /// the whole tree comes back.
     pub fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.rows_on = [false; 4];
         self.set_query("", window, cx);
     }
 
-    /// Shows `text` as the Explorer's query: its filters become chips, its name words the text (Show changed assets,
-    /// the search menu's Ctrl+Enter).
+    /// Shows `text` as the search: its name words, types, GDTs and conditions each go to their row, and the rest
+    /// (`is:changed`) is kept beside them (Show changed assets).
     pub fn set_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-            self.suggest.completed();
-        self.chips.set_query(text);
-        let words = self.chips.words().to_owned();
-        self.input.update(cx, |input, cx| input.set_value(words, window, cx));
+        let fields = filters::split(text);
+        for (row, value) in [
+            (filters::Row::Name, &fields.name),
+            (filters::Row::Types, &fields.types),
+            (filters::Row::Gdts, &fields.gdts),
+            (filters::Row::Values, &fields.values),
+        ] {
+            let value = value.clone();
+            if !value.is_empty() {
+                self.rows_on[row.index()] = true;
+            }
+            self.row_input(row).clone().update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+        self.only = fields.only;
         self.filter_changed(cx);
     }
 
-    /// The query as the box shows it, chips first.
-    pub fn query_text(&self) -> String {
-        self.chips.query()
+    /// Find assets with this value: the Filters box asks for `key = value` and nothing else. The condition goes in
+    /// the Values box; a value with a comma in it (a colour, a vector) cannot, as the box parts its conditions at
+    /// commas, so it is kept beside the rows, as Show changed assets is.
+    pub fn find_value(&mut self, key: &str, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(token) = filters::prop_token(key, "=", value) else { return };
+        self.rows_on = [true; 4];
+        if filters::fits_values_box(value) {
+            self.set_query(&token, window, cx);
+            return;
+        }
+        for row in filters::Row::ALL {
+            self.row_input(row).clone().update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.only = vec![token];
+        self.filter_changed(cx);
     }
 
     fn filter_changed(&mut self, cx: &mut Context<Self>) {
-        self.typed = None;
+        self.save_filters(cx);
+        self.sync_query(cx);
         self.auto.clear();
+        self.back = None;
         crate::stock::explorer::reset_pages(self);
         self.reapply(cx);
     }
@@ -673,7 +843,7 @@ impl Explorer {
         self.rebuild(cx);
     }
 
-    /// What Enter and Down in the search box open: the first asset row, or, when the search found only shipped assets,
+    /// What Enter and Down in a Filters box open: the first asset row, or, when the search found only shipped assets,
     /// the first stock row (its record is made now).
     fn first_target(&mut self, cx: &mut Context<Self>) -> Option<RecordId> {
         if let Some(id) = self.first_asset() {
@@ -718,12 +888,32 @@ impl Explorer {
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.rows_gen += 1;
+        let tokens = self.tokens();
+        let Some(document) = self.document.clone() else {
+            self.rows.clear();
+            self.note = SharedString::default();
+            self.empty = None;
+            return;
+        };
+        let hits = if tokens.is_empty() {
+            self.drop_scan();
+            None
+        } else {
+            match self.hits(&tokens, cx) {
+                Some(hits) => Some(hits),
+                // Being found on another thread: the rows stay until the answer builds them.
+                None => {
+                    cx.notify();
+                    return;
+                }
+            }
+        };
         self.rows.clear();
         self.note = SharedString::default();
         self.empty = None;
-        let Some(document) = self.document.clone() else { return };
         let doc = document.read(cx);
-        let tokens = self.tokens();
+        self.built = Some(doc.corpus_key());
         let total = doc.store.records().count();
         let mut need = None;
         let mut listed = total;
@@ -731,21 +921,19 @@ impl Explorer {
         if tokens.is_empty() {
             self.facet = None;
             self.facets.clear();
-            self.count_line = format!("{} assets", query::group_thousands(total)).into();
+            self.shown = (total, total);
             let tree = Tree { doc, hits: None, grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
             self.rows = rows::build(&tree, &mut self.auto);
         } else if !query::first_name_word(&tokens).is_empty() {
             let stock_query = self.stock.query_for(&tokens, cx);
-            need = self.build_flat(doc, &tokens, total, stock_query);
+            let hits = hits.unwrap_or_default();
+            need = self.build_flat(doc, &tokens, &hits, total, stock_query);
             listed = self.rows.len() + usize::from(need.is_some());
         } else {
             self.facet = None;
             self.facets.clear();
-            let mut matcher = Matcher::new(&tokens);
-            let hits: HashSet<RecordId> =
-                doc.store.records().map(|(id, _)| id).filter(|&id| matcher.matches(&doc.view(id))).collect();
-            self.count_line =
-                format!("{} of {} assets", query::group_thousands(hits.len()), query::group_thousands(total)).into();
+            let hits: HashSet<RecordId> = hits.unwrap_or_default().iter().copied().collect();
+            self.shown = (hits.len(), total);
             listed = hits.len();
             let tree = Tree { doc, hits: Some(&hits), grouping: self.grouping, expanded: &self.expanded, folded: &self.folded, auto_limit: AUTO_EXPAND, view: self.view };
             self.rows = rows::build(&tree, &mut self.auto);
@@ -768,14 +956,14 @@ impl Explorer {
         &mut self,
         doc: &Document,
         tokens: &[QueryToken],
+        found: &[RecordId],
         total: usize,
         stock_query: Option<ap_stock::StockQuery>,
     ) -> Option<crate::stock::explorer::StockNeed> {
         use crate::stock::explorer::{StockNeed, locals_of};
         use crate::stock::search;
         let word = query::first_name_word(tokens).to_string();
-        let mut matcher = Matcher::new(tokens);
-        let views: Vec<_> = doc.store.records().map(|(id, _)| doc.view(id)).filter(|v| matcher.matches(v)).collect();
+        let views: Vec<_> = found.iter().map(|&id| doc.view(id)).collect();
         let source = self.stock.source;
         let use_local = source.uses_local() || stock_query.is_none();
         let use_stock = stock_query.is_some() && source.uses_stock();
@@ -857,7 +1045,7 @@ impl Explorer {
             }
         }
         self.stock.flat = true;
-        self.count_line = search::count_line(shown, total, asset_count).into();
+        self.shown = (shown, total + asset_count.unwrap_or(0));
         self.note = note.into();
         self.rows = rows;
         need
@@ -1056,7 +1244,6 @@ impl Explorer {
             if same_type {
                 menu.push(self.act_item(format!("Compare {} assets", ids.len()), Command::Compare, &ids, None));
             }
-            menu.push(self.act_item(format!("Open {} as table", ids.len()), Command::OpenAsTable, &ids, None));
         }
         menu
     }
@@ -1135,39 +1322,6 @@ fn find_ci(haystack: &str, needle: &str) -> Option<Range<usize>> {
     Some(at..at + needle.len())
 }
 
-/// The asset kind's colour dot: weapons, surfaces, effects and animation, sound.
-pub fn kind_of(type_name: &str) -> Option<Kind> {
-    // 0.4.4's TypeStyles families (AP-THEME-03): weapons (D, lime), models (A, sky), surfaces (B, violet), motion
-    // (C); any other type has no family.
-    match type_name.to_ascii_lowercase().as_str() {
-        "weapon" | "bulletweapon" | "projectileweapon" | "grenadeweapon" | "gasweapon" | "riotshieldweapon" | "meleeweapon"
-        | "attachment" | "attachmentunique" | "attachment_unique" | "weaponcamo" => Some(Kind::D),
-        "xmodel" | "xmodelalias" | "character" | "vehicle" | "zbarrier" => Some(Kind::A),
-        "material" | "image" => Some(Kind::B),
-        "xanim" | "fx" | "sound" => Some(Kind::C),
-        _ => None,
-    }
-}
-
-/// The asset type's glyph in the palette (C# `TypeStyles.Glyph`, AP-PAL-05); "◈" for a type it doesn't name.
-pub fn glyph_of(type_name: &str) -> &'static str {
-    match type_name.to_ascii_lowercase().as_str() {
-        "weapon" | "bulletweapon" | "projectileweapon" | "grenadeweapon" | "gasweapon" | "riotshieldweapon" | "meleeweapon" => "⌖",
-        "attachment" | "attachmentunique" | "attachment_unique" => "⊕",
-        "weaponcamo" => "◒",
-        "xmodel" | "xmodelalias" => "◇",
-        "material" => "▨",
-        "image" => "▦",
-        "xanim" => "⌁",
-        "fx" => "✺",
-        "sound" => "◉",
-        "character" => "♟",
-        "vehicle" => "⬢",
-        "zbarrier" => "▤",
-        _ => "◈",
-    }
-}
-
 /// Open this asset: as the preview tab, or kept (AP-EDT).
 pub struct Open {
     pub id: RecordId,
@@ -1217,9 +1371,14 @@ impl TreeSource for Explorer {
                     .changed(rec.has_session_edits())
                     .problem(doc.problems.contains(id))
                     .chevron_gap(*slot)
-                    // The type's glyph, in its family's colour: a shape as well as a hue (issue #1).
+                    // The type's mark, in its family's colour: a shape as well as a hue (issue #1).
                     .glyph(glyph_of(rec.type_name()))
                     .derived(*nested);
+                if let Some(icon) = icon_of(rec.type_name()) {
+                    node = node.icon(icon);
+                } else if let Some(code) = code_of(rec.type_name()) {
+                    node = node.code(code);
+                }
                 if let Some(folded) = kids {
                     node = node.chevron(*folded);
                 }
@@ -1249,6 +1408,11 @@ impl TreeSource for Explorer {
                     .suffix(crate::stock::search::source_line(hit));
                 let shown_type = ap_stock::types::display_type(&hit.engine_type);
                 node = node.glyph(glyph_of(&shown_type));
+                if let Some(icon) = icon_of(&shown_type) {
+                    node = node.icon(icon);
+                } else if let Some(code) = code_of(&shown_type) {
+                    node = node.code(code);
+                }
                 if let Some(kind) = kind_of(&shown_type) {
                     node = node.kind(kind);
                 }

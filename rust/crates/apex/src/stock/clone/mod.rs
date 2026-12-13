@@ -134,7 +134,11 @@ impl CloneDialog {
         origin.deps = None;
         let target_at = preselected.or(if targets.is_empty() { None } else { Some(0) });
         let options = targets.iter().map(|t| ChoiceOption::labelled(t.argument.clone(), t.label())).collect();
-        let target_field = cx.new(|cx| ChoiceField::new("Map or mod to copy into", options, target_at, window, cx));
+        let target_field = cx.new(|cx| {
+            let mut f = ChoiceField::new("Map or mod to copy into", options, target_at, window, cx);
+            f.set_boxed(true, cx);
+            f
+        });
         let gdt_matches: Vec<usize> = (0..gdts.len()).collect();
         let items = Self::gdt_items(&gdts, &gdt_matches);
         let gdt_list = cx.new(|cx| {
@@ -728,7 +732,7 @@ impl CloneDialog {
                     body = body.child(
                         panel(Surface::Sunken)
                             .border(Border::Default)
-                            .radius(Radius::Md)
+                            .radius(Radius::Sm)
                             .pad(Space::S3)
                             .child(text(Text::Caption, plan.notes.join("\n")).fg(Fg::Muted)),
                     );
@@ -763,7 +767,7 @@ impl CloneDialog {
                 .child(
                     panel(Surface::Sunken)
                         .border(Border::Default)
-                        .radius(Radius::Md)
+                        .radius(Radius::Sm)
                         .pad(Space::S3)
                         .child(text(Text::Mono, self.zone_lines.clone())),
                 );

@@ -6,9 +6,9 @@
 # double-click reset to 16:9 is in ap-prev-dock.chase (and the height rule is ap_set_09_*). `chase check` runs it with $C, $DATA and $APP_EXE set.
 set -u
 fail() { echo "    $*"; $C quit >/dev/null 2>&1; exit 1; }
-status() { $C query 'role:status' | python -c "import json,sys;print(json.load(sys.stdin)[0]['value'])" | tr -d '\r'; }
+status() { $C query 'role:status' | python -c "import json,sys;print(' '.join((n.get('value') or '') for n in json.load(sys.stdin)))" | tr -d '\r'; }
 await() { for _ in $(seq 1 150); do $C query "$1" 2>/dev/null | grep -q '"visible":true' && return 0; sleep 0.2; done; return 1; }
-loaded() { for _ in $(seq 1 200); do status | grep -q "Loaded\|Restored\|Opened" && return 0; sleep 0.2; done; return 1; }
+loaded() { for _ in $(seq 1 200); do status | grep -q ' / '|Restored\|Opened" && return 0; sleep 0.2; done; return 1; }
 ui() { python -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$DATA/settings/ui.json" "$1" | tr -d '\r'; }
 grip() { $C query 'role:splitter "Resize the preview"' | python -c "import json,sys;b=json.load(sys.stdin)[0]['bounds'];print(round(b[0]),round(b[1]))" | tr -d '\r'; }
 restart() { $C quit >/dev/null; for _ in $(seq 1 50); do $C query 'role:status' >/dev/null 2>&1 || break; sleep 0.2; done; }

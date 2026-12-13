@@ -44,7 +44,7 @@ pub fn seconds(value: &str, fallback: f32) -> f32 {
     value.trim().parse::<f32>().ok().filter(|s| s.is_finite() && *s > 0.0).unwrap_or(fallback)
 }
 
-/// The cadence: the extension's own `wtFireTimeMs` (ms) when the weapon or an ancestor sets it finite and > 0, else
+/// The cadence: the provider's bound fire interval (ms) when the weapon or an ancestor sets it finite and > 0, else
 /// the weapon's `fireTime` (AP-PREV-62).
 pub fn fire_time_of(extension_ms: Option<&str>, fire_time: f32) -> f32 {
     extension_ms.and_then(|ms| ms.trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0).map_or(fire_time, |v| v / 1000.0)

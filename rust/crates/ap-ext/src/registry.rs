@@ -101,6 +101,17 @@ impl Registry {
         Registry::new(loader::load_all(dir))
     }
 
+    /// Re-merge enabled schemas so disabling a provider also releases its field names.
+    pub fn enabled(self: &Arc<Self>, disabled: &std::collections::BTreeSet<String>) -> Arc<Self> {
+        if disabled.is_empty() {
+            return self.clone();
+        }
+        Arc::new(Self {
+            manifests: self.manifests.iter().filter(|m| !disabled.contains(&m.id)).cloned().collect(),
+            merged: Mutex::new(Merged { diagnostics: self.diagnostics(), ..Merged::default() }),
+        })
+    }
+
     pub fn manifests(&self) -> &[Arc<Manifest>] {
         &self.manifests
     }

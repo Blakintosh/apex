@@ -59,6 +59,7 @@ impl Workbench {
                             this.tabs.select(i);
                             cx.notify();
                         }
+                        crate::clock::mark(&format!("session: {} tabs open", this.tabs.open.len()));
                     })
                     .ok();
                 })

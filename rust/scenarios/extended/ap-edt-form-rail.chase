@@ -2,11 +2,11 @@
 # extension's rows by its id as words; the keyboard going into a row (Shift+Tab here) selects it.
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
-click role:textinput "Search assets"
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
 type ar_an94
 key enter
-expect role:status | value ~ Opened ar_an94
+expect role:status "Status" | value ~ Opened ar_an94
 expect role:listitem "Fixture"
 click role:listitem "Ammo Options"
 expect role:listitem "Ammo Options" | selected

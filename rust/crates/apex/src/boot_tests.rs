@@ -67,8 +67,8 @@ fn ap_boot_05_a_stray_dxgi_dll_beside_the_exe_never_loads() {
     assert!(hardened.contains(r"\windows\system32\dxgi.dll"), "loaded {hardened}");
 }
 
-/// The order `main` follows (AP-BOOT-14): ui.json, then the saved theme, then Titanium's init (which registers Lilex),
-/// then the window, so the window opens in the saved theme with no flash of the Windows one.
+/// The order `main` follows (AP-BOOT-14): ui.json, then the saved theme, then Titanium's init (which registers the
+/// bundled fonts), then the window, so the window opens in the saved theme with no flash of the Windows one.
 #[test]
 #[allow(clippy::panic, reason = "a failed lookup names the missing line")]
 fn ap_boot_14_the_saved_theme_is_applied_before_the_window_exists() {

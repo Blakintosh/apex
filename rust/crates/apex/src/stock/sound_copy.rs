@@ -346,13 +346,13 @@ impl SoundCopy {
         }
         body.child(Field::new(
             "The audio goes to",
-            panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S2).child(
+            panel(Surface::Sunken).border(Border::Default).radius(Radius::Sm).pad(Space::S2).child(
                 text(Text::MonoSmall, format!("{}{}", self.audio_folder(), self.files_text)).fg(Fg::Muted).truncate(),
             ),
         ))
         .child(Field::new(
             "The rows it adds",
-            panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S2).child(
+            panel(Surface::Sunken).border(Border::Default).radius(Radius::Sm).pad(Space::S2).child(
                 vstack()
                     .max_height(ListHeight::Short)
                     .scroll("sound-copy-rows")
@@ -393,6 +393,20 @@ pub fn open(stock: Entity<Stock>, def: StockSoundDef, previewed: usize, window: 
     }))
 }
 
+fn boxed_choice(
+    label: &'static str,
+    options: Vec<ChoiceOption>,
+    selected: Option<usize>,
+    window: &mut Window,
+    cx: &mut Context<SoundCopy>,
+) -> Entity<ChoiceField> {
+    cx.new(|cx| {
+        let mut f = ChoiceField::new(label, options, selected, window, cx);
+        f.set_boxed(true, cx);
+        f
+    })
+}
+
 fn show(
     stock: Entity<Stock>,
     def: StockSoundDef,
@@ -414,7 +428,7 @@ fn show(
             .and_then(|l| choices.iter().position(|c| c.path.to_string_lossy().eq_ignore_ascii_case(&l.to_string_lossy())))
             .unwrap_or(0);
         let options = choices.iter().map(|c| ChoiceOption::labelled(c.path.to_string_lossy().into_owned(), c.label.clone())).collect();
-        let csv_field = cx.new(|cx| ChoiceField::new("Soundalias CSV", options, Some(csv_at), window, cx));
+        let csv_field = boxed_choice("Soundalias CSV", options, Some(csv_at), window, cx);
         let sub = cx.subscribe_in(&csv_field, window, |this: &mut SoundCopy, _, ChoiceEvent::Pick(i), window, cx| {
             this.csv_at = *i;
             this.refresh(window, cx);

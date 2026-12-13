@@ -4,9 +4,9 @@
 
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 click role:rowheader "wpn_t7_camo"
-expect role:tree "Explorer" | focused
+expect role:tree "Assets" | focused
 key right
 expect role:rowheader "wpn_t7_camo" | expanded
 expect role:treeitem "camo_t7_base" | selected
@@ -29,7 +29,7 @@ key escape
 expect no role:dialog
 
 click role:treeitem "camo_t7_weapon"
-expect role:tree "Explorer" | focused
+expect role:tree "Assets" | focused
 key shift-f10
 expect role:menuitem "Rename…"
 key escape

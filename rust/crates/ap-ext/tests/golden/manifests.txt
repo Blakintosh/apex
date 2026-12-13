@@ -657,7 +657,7 @@ I	psNumpsDuppsKindpsOkpsChoicepsRow#
 !	Note	rec	a check of rcList# reads zz, which isn't one of its columns, so it reads as empty.
 !	Skipped	rec	a check of rcList# ({ "message": "no rule" }) needs a when rule and a message, so it was left out.
 !	Note	rec	rcList#'s unique names "nope", which isn't one of its columns, so it was ignored.
-!	Skipped	rec	a record list in A has no key, or one that isn't a key name ending in # (wtKick#), so it was left out.
+!	Skipped	rec	a record list in A has no key, or one that isn't a key name ending in # (myList#), so it was left out.
 !	Skipped	rec	rcFlat#'s keys are also another field's or record list's, so it was left out.
 !	Skipped	rec	rcEmpty# has no usable positional column, so it was left out.
 !	Skipped	rec	rcList1#'s keys are also another field's or record list's, so it was left out.
@@ -676,7 +676,7 @@ N	a check of rcList# isn't valid (it ends where a value should be (at character 
 N	a check of rcList# reads zz, which isn't one of its columns, so it reads as empty.
 N	a check of rcList# ({ "message": "no rule" }) needs a when rule and a message, so it was left out.
 N	rcList#'s unique names "nope", which isn't one of its columns, so it was ignored.
-N	a record list in A has no key, or one that isn't a key name ending in # (wtKick#), so it was left out.
+N	a record list in A has no key, or one that isn't a key name ending in # (myList#), so it was left out.
 N	rcFlat#'s keys are also another field's or record list's, so it was left out.
 N	rcEmpty# has no usable positional column, so it was left out.
 N	rcList1#'s keys are also another field's or record list's, so it was left out.

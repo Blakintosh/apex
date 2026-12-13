@@ -55,6 +55,9 @@ pub struct WindowsPlatform {
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
     /// The windowing mode to start in, applied when `run` starts. Windowed when unset.
     initial_windowing: RefCell<Option<WindowingRequest>>,
+    /// The DirectX devices being made on a thread of their own since the platform was (Apex patch, PATCH.md):
+    /// `attach_gpu` takes them.
+    early_devices: RefCell<Option<std::thread::JoinHandle<Result<DirectXDevices>>>>,
     /// Set to stop the current `VSyncProvider` thread, which runs while windowed.
     vsync_stop: RefCell<Option<Arc<AtomicBool>>>,
     // The below members will never change throughout the entire lifecycle of the app.
@@ -182,6 +185,11 @@ impl WindowsPlatform {
         unsafe {
             OleInitialize(None).context("unable to initialize Windows OLE")?;
         }
+        // Apex patch (PATCH.md): the devices take as long to make as the text system does, and neither needs the
+        // other, so they are made side by side rather than one after the other.
+        let early_devices = (!headless)
+            .then(|| std::thread::Builder::new().name("gpui-directx-devices".into()).spawn(DirectXDevices::new).ok())
+            .flatten();
         // A platform that can become windowed needs the real text system from the start: the app
         // keeps the one it's created with. It gets DirectX devices when it becomes windowed.
         let (text_system, direct_write_text_system) = if !headless {
@@ -270,6 +278,7 @@ impl WindowsPlatform {
             handle,
             raw_window_handles,
             initial_windowing: RefCell::new(None),
+            early_devices: RefCell::new(early_devices),
             vsync_stop: RefCell::new(None),
             headless,
             icon,
@@ -408,7 +417,12 @@ impl WindowsPlatform {
 
     /// Creates the DirectX devices that windows draw with, and starts vsync.
     fn attach_gpu(&self) -> Result<()> {
-        let devices = DirectXDevices::new().context("Creating DirectX devices")?;
+        // The ones started with the platform, when they were (and made it); else made now.
+        let early = self.early_devices.borrow_mut().take().and_then(|making| making.join().ok()).and_then(Result::ok);
+        let devices = match early {
+            Some(devices) => devices,
+            None => DirectXDevices::new().context("Creating DirectX devices")?,
+        };
         if let Some(text_system) = &self.direct_write_text_system {
             text_system.handle_gpu_lost(&devices)?;
         }

@@ -293,8 +293,6 @@ fn ap_brw_14_a_filtered_result_of_few_assets_opens_its_groups_and_many_do_not() 
     assert!(s.shape(&rows)[0].starts_with("> w (2)"), "many hits stay folded behind their count");
 }
 
-use ap_model::chips::QueryChips;
-
 use super::super::filters::{self, Line};
 
 fn options_of_files(files: &[(&str, Vec<String>)]) -> filters::Options {
@@ -304,32 +302,25 @@ fn options_of_files(files: &[(&str, Vec<String>)]) -> filters::Options {
 fn option_lines(lines: &[Line]) -> Vec<(String, bool)> {
     lines
         .iter()
-        .filter_map(|l| if let Line::Option { token, on, .. } = l { Some((token.clone(), *on)) } else { None })
+        .filter_map(|l| if let Line::Option { item, on, .. } = l { Some((item.clone(), *on)) } else { None })
         .collect()
 }
 
 #[test]
-fn ap_brw_25_the_filter_lists_are_busiest_first_and_tick_what_is_in_the_box() {
+fn ap_brw_25_the_filter_lists_are_by_name_and_tick_what_is_in_the_box() {
     let o = options_of_files(&[
-        ("source_data/a.gdt", vec![root("x", "bulletweapon", &[]), root("x2", "bulletweapon", &[]), root("x3", "bulletweapon", &[])]),
         ("source_data/b.gdt", vec![root("camo1", "weaponcamo", &[])]),
+        ("source_data/a.gdt", vec![root("x", "bulletweapon", &[]), root("x2", "bulletweapon", &[]), root("x3", "bulletweapon", &[])]),
     ]);
+    // By name, as APE lists them, each with how many assets it holds.
     assert_eq!(o.types.iter().map(|t| (t.label.as_str(), t.count)).collect::<Vec<_>>(), [("bulletweapon", 3), ("weaponcamo", 1)]);
-    assert_eq!(o.gdts.iter().map(|g| g.token.as_str()).collect::<Vec<_>>(), ["gdt:a", "gdt:b"]);
-    let mut chips = QueryChips::new();
-    chips.set_query("type:bulletweapon gdt:b is:changed");
-    let lines = filters::lines(&o, "", &chips);
-    assert_eq!(lines[0], Line::Heading("Type"));
+    assert_eq!(o.gdts.iter().map(|g| g.item.as_str()).collect::<Vec<_>>(), ["a", "b"]);
     assert_eq!(
-        option_lines(&lines),
-        [
-            ("type:bulletweapon".to_owned(), true),
-            ("type:weaponcamo".to_owned(), false),
-            // Ticked GDTs come first.
-            ("gdt:b".to_owned(), true),
-            ("gdt:a".to_owned(), false),
-        ]
+        option_lines(&filters::type_lines(&o, "", "bulletweapon")),
+        [("bulletweapon".to_owned(), true), ("weaponcamo".to_owned(), false)]
     );
+    // Ticked GDTs come first.
+    assert_eq!(option_lines(&filters::gdt_lines(&o, "", "b")), [("b".to_owned(), true), ("a".to_owned(), false)]);
 }
 
 #[test]
@@ -338,13 +329,10 @@ fn ap_brw_25_typing_narrows_types_by_name_and_gdts_by_any_part_of_the_path() {
         ("source_data/zm/castle.gdt", vec![root("x", "bulletweapon", &[])]),
         ("source_data/mp/arena.gdt", vec![root("camo1", "weaponcamo", &[])]),
     ]);
-    let chips = QueryChips::new();
-    assert_eq!(option_lines(&filters::lines(&o, "cam", &chips)), [("type:weaponcamo".to_owned(), false)]);
-    assert_eq!(option_lines(&filters::lines(&o, "zm/", &chips)), [("gdt:castle".to_owned(), false)]);
-    assert_eq!(
-        filters::lines(&o, "zzz", &chips),
-        [Line::Note("No type or GDT has 'zzz' in its name.".to_owned())]
-    );
+    assert_eq!(option_lines(&filters::type_lines(&o, "cam", "")), [("weaponcamo".to_owned(), false)]);
+    assert_eq!(option_lines(&filters::gdt_lines(&o, "zm/", "")), [("castle".to_owned(), false)]);
+    assert_eq!(filters::type_lines(&o, "zzz", ""), [Line::Note("No type has 'zzz' in its name.".to_owned())]);
+    assert_eq!(filters::gdt_lines(&o, "zzz", ""), [Line::Note("No GDT has 'zzz' in its name.".to_owned())]);
 }
 
 #[test]
@@ -352,8 +340,8 @@ fn ap_brw_25_at_most_forty_gdts_show_with_a_line_saying_so() {
     let files: Vec<(String, Vec<String>)> = (0..45).map(|i| (format!("source_data/g{i:02}.gdt"), vec![root(&format!("a{i}"), "bulletweapon", &[])])).collect();
     let refs: Vec<(&str, Vec<String>)> = files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
     let o = options_of_files(&refs);
-    let lines = filters::lines(&o, "", &QueryChips::new());
-    assert_eq!(option_lines(&lines).iter().filter(|(t, _)| t.starts_with("gdt:")).count(), filters::GDT_LIMIT);
+    let lines = filters::gdt_lines(&o, "", "");
+    assert_eq!(option_lines(&lines).len(), filters::GDT_LIMIT);
     assert_eq!(lines.last(), Some(&Line::Note("40 of 45 GDTs. Type more of a name to find the rest.".to_owned())));
 }
 
@@ -364,15 +352,15 @@ fn ap_brw_25_a_short_name_two_gdts_share_is_told_apart_by_its_path() {
         ("source_data/mp/weapons.gdt", vec![root("y", "bulletweapon", &[])]),
         ("source_data/my gdt.gdt", vec![root("z", "bulletweapon", &[])]),
     ]);
-    let tokens: Vec<&str> = o.gdts.iter().map(|g| g.token.as_str()).collect();
-    assert!(tokens.contains(&"gdt:source_data/zm/weapons.gdt"), "{tokens:?}");
-    assert!(tokens.contains(&"gdt:source_data/mp/weapons.gdt"));
-    assert!(tokens.contains(&"gdt:\"my gdt\""), "a space is quoted: {tokens:?}");
-    // The chip it makes is the one the row ticks.
-    let mut chips = QueryChips::new();
-    chips.add("gdt:\"my gdt\"");
-    let lines = filters::lines(&o, "", &chips);
-    assert!(option_lines(&lines).contains(&("gdt:\"my gdt\"".to_owned(), true)));
+    let items: Vec<&str> = o.gdts.iter().map(|g| g.item.as_str()).collect();
+    assert!(items.contains(&"source_data/zm/weapons.gdt"), "{items:?}");
+    assert!(items.contains(&"source_data/mp/weapons.gdt"));
+    assert!(items.contains(&"my gdt"));
+    // Ticked, a name with a space goes into the box quoted, reads back as one GDT, and ticks its line.
+    let text = filters::toggle_item("", "my gdt");
+    assert_eq!(text, "\"my gdt\"");
+    assert_eq!(filters::compose(&filters::Fields { gdts: text.clone(), ..Default::default() }, [true; 4]), "gdt:\"my gdt\"");
+    assert!(option_lines(&filters::gdt_lines(&o, "", &text)).contains(&("my gdt".to_owned(), true)));
 }
 
 fn tree_of(s: &Setup) -> Tree<'_> {
@@ -413,4 +401,39 @@ fn ap_brw_08_the_loading_line_shows_only_once_the_delay_has_passed() {
     assert_eq!(loading_line(true, true), Some("Loading GDTs…"));
     assert_eq!(loading_line(false, true), None, "loaded: the rows");
     assert_eq!(super::super::LOADING_DELAY, std::time::Duration::from_millis(150));
+}
+
+#[test]
+fn ap_pal_05_every_type_family_the_glyphs_tell_apart_gets_an_icon_or_keeps_its_glyph_on_purpose() {
+    use crate::explorer::{code_of, glyph_of, icon_of};
+    use titanium::prelude::Icon;
+    // One type of every family `glyph_of` gives its own glyph, with the unique icon T-027 assigns it.
+    let families: [(&str, Option<Icon>); 13] = [
+        ("BulletWeapon", Some(Icon::Weapon)),
+        ("attachmentunique", Some(Icon::AttachmentUnique)),
+        ("weaponcamo", Some(Icon::Camo)),
+        ("XModel", Some(Icon::Model)),
+        ("material", Some(Icon::Layers)),
+        ("image", Some(Icon::Image)),
+        ("xanim", Some(Icon::Anim)),
+        ("fx", Some(Icon::Fx)),
+        ("sound", Some(Icon::Sound)),
+        ("character", Some(Icon::Character)),
+        ("vehicle", Some(Icon::Vehicle)),
+        ("zbarrier", Some(Icon::Barrier)),
+        ("aitype", Some(Icon::AiType)),
+    ];
+    let glyphs: HashSet<&str> = families.iter().map(|(t, _)| glyph_of(t)).collect();
+    assert_eq!(glyphs.len(), families.len(), "each family above has a glyph of its own");
+    for (type_name, icon) in families {
+        assert_eq!(icon_of(type_name), icon, "{type_name}");
+    }
+    // Every weapon class and model alias gets its own mark (geometric icon or 2-char outlier code).
+    assert_eq!(icon_of("weapon"), Some(Icon::Weapon));
+    assert_eq!(icon_of("projectileweapon"), Some(Icon::Projectile));
+    assert_eq!(icon_of("grenadeweapon"), Some(Icon::Grenade));
+    assert_eq!(icon_of("gasweapon"), Some(Icon::Gas));
+    assert_eq!(icon_of("meleeweapon"), Some(Icon::Melee));
+    assert_eq!(code_of("riotshieldweapon"), Some("RS"));
+    assert_eq!(icon_of("xmodelalias"), Some(Icon::ModelAlias));
 }

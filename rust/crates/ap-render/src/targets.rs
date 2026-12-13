@@ -73,6 +73,9 @@ pub mod id {
     pub const COUNT: usize = 85;
 }
 
+/// The skybox blur's pyramid (`passes::sky_blur`): level 0 at the window's size, each next one half the one before.
+pub const SKY_BLUR_LEVELS: usize = 9;
+
 const R11G11B10: DXGI_FORMAT = DXGI_FORMAT_R11G11B10_FLOAT;
 const NONE: DXGI_FORMAT = DXGI_FORMAT_UNKNOWN;
 
@@ -189,6 +192,7 @@ pub struct TargetSet {
     scene_depth_copy: OnceCell<GpuTexture>,
     scene_resolve: OnceCell<GpuTexture>,
     scene_depth_read_only: OnceCell<ID3D11DepthStencilView>,
+    sky_blur: Vec<OnceCell<GpuTexture>>,
 }
 
 impl TargetSet {
@@ -202,6 +206,7 @@ impl TargetSet {
             scene_depth_copy: OnceCell::new(),
             scene_resolve: OnceCell::new(),
             scene_depth_read_only: OnceCell::new(),
+            sky_blur: (0..SKY_BLUR_LEVELS).map(|_| OnceCell::new()).collect(),
         }
     }
 
@@ -250,6 +255,28 @@ impl TargetSet {
             },
             "scene resolve (iResolveScene)",
         )
+    }
+
+    /// Level `level` of the skybox blur's pyramid (not APE's): 16-bit float colour premultiplied by its alpha, which
+    /// is how much of the pixel is sky. Made on first use, so a viewport that never blurs its sky has none; they go
+    /// with the set when the viewport is resized.
+    pub fn sky_blur(&self, level: usize) -> Result<&GpuTexture> {
+        let cell = self.sky_blur.get(level).with_context(|| format!("no sky blur level {level}"))?;
+        let (w, h) = (self.width.div_ceil(1 << level).max(1), self.height.div_ceil(1 << level).max(1));
+        self.make(
+            cell,
+            || {
+                let mut d = TargetDesc::new(DXGI_FORMAT_R16G16B16A16_FLOAT, w, h);
+                d.rtv = DXGI_FORMAT_R16G16B16A16_FLOAT;
+                d.srv = DXGI_FORMAT_R16G16B16A16_FLOAT;
+                d
+            },
+            &format!("sky blur /{}", 1u32 << level),
+        )
+    }
+
+    pub fn sky_blur_allocated(&self, level: usize) -> bool {
+        self.sky_blur.get(level).is_some_and(|c| c.get().is_some())
     }
 
     /// DS0 with read-only depth and stencil (tested while DS0 is also sampled).

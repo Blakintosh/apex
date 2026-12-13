@@ -15,6 +15,7 @@
 mod edit;
 mod inherit;
 mod load;
+mod names;
 mod ops;
 mod refactor;
 mod reload;
@@ -188,9 +189,9 @@ pub struct AssetStore {
     pub(crate) gdts: Vec<GdtFile>,
     pub(crate) records: Vec<Record>,
     /// Live records by folded name, in load order (the first is the one a lookup by name reaches).
-    pub(crate) by_name: HashMap<String, Vec<RecordId>>,
+    pub(crate) by_name: names::NameIndex,
     /// Live derived records by folded parent name.
-    pub(crate) by_parent: HashMap<String, Vec<RecordId>>,
+    pub(crate) by_parent: names::NameIndex,
     pub(crate) schemas: HashMap<String, Arc<AssetSchema>>,
     /// Each record's share of the session's change count (keys differing from its baseline, its blocks' included).
     pub(crate) changed: HashMap<RecordId, usize>,
@@ -218,8 +219,8 @@ impl AssetStore {
             source,
             gdts: Vec::new(),
             records: Vec::new(),
-            by_name: HashMap::new(),
-            by_parent: HashMap::new(),
+            by_name: names::NameIndex::default(),
+            by_parent: names::NameIndex::default(),
             schemas: HashMap::new(),
             changed: HashMap::new(),
             ops: Vec::new(),
@@ -257,6 +258,16 @@ impl AssetStore {
     /// means, so every count is redone.
     pub fn set_schema(&mut self, schema: Arc<AssetSchema>) {
         self.schemas.insert(fold_key(&schema.type_name).into_owned(), schema);
+        self.recount_all();
+        self.touch();
+    }
+
+    /// [`AssetStore::set_schema`] for every type at once (the deffiles of an install): the counts are redone once, not
+    /// once per type (116 passes over 170,000 records at every launch).
+    pub fn set_schemas(&mut self, schemas: impl IntoIterator<Item = Arc<AssetSchema>>) {
+        for schema in schemas {
+            self.schemas.insert(fold_key(&schema.type_name).into_owned(), schema);
+        }
         self.recount_all();
         self.touch();
     }
@@ -334,7 +345,7 @@ impl AssetStore {
         if name.trim().is_empty() {
             return None;
         }
-        self.by_name.get(fold_key(name).as_ref()).and_then(|l| l.first().copied())
+        self.by_name.get(name).first().copied()
     }
 
     /// An asset by name preferring `type_name` (C# `FindAsset`): a match of that type anywhere among the assets so
@@ -343,7 +354,7 @@ impl AssetStore {
         if name.trim().is_empty() {
             return None;
         }
-        let list = self.by_name.get(fold_key(name).as_ref())?;
+        let list = self.by_name.get(name);
         if !type_name.is_empty() {
             let eq = |id: &&RecordId| ap_gdt::edits::eq_ignore_case(&self.records[id.index()].type_name, type_name);
             if let Some(id) = list.iter().find(eq) {
@@ -361,12 +372,12 @@ impl AssetStore {
 
     /// Every live record named `name` (ignoring case), in load order.
     pub fn all_named(&self, name: &str) -> &[RecordId] {
-        self.by_name.get(fold_key(name).as_ref()).map_or(&[], Vec::as_slice)
+        self.by_name.get(name)
     }
 
     /// The live records deriving directly from `name`.
     pub fn derivers_of(&self, name: &str) -> &[RecordId] {
-        self.by_parent.get(fold_key(name).as_ref()).map_or(&[], Vec::as_slice)
+        self.by_parent.get(name)
     }
 
     /// The record `id` named in GDT `gdt` (C# `FindInGdt`).
@@ -439,45 +450,33 @@ impl AssetStore {
 
     pub(crate) fn index_add(&mut self, id: RecordId) {
         let rec = &self.records[id.index()];
-        let list = self.by_name.entry(fold_key(&rec.name).into_owned()).or_default();
-        if !list.contains(&id) {
-            list.push(id);
-        }
+        self.by_name.add(&rec.name, id);
         if let Some(p) = &rec.parent {
-            let kids = self.by_parent.entry(fold_key(p).into_owned()).or_default();
-            if !kids.contains(&id) {
-                kids.push(id);
-            }
+            self.by_parent.add(p, id);
         }
     }
 
     pub(crate) fn index_remove(&mut self, id: RecordId) {
         let rec = &self.records[id.index()];
-        remove_from(&mut self.by_name, &rec.name, id);
+        self.by_name.remove(&rec.name, id);
         if let Some(p) = &rec.parent {
-            remove_from(&mut self.by_parent, p, id);
+            self.by_parent.remove(p, id);
         }
     }
 
     /// Re-keys `id` after its name changed from `old`.
     pub(crate) fn index_rename(&mut self, id: RecordId, old: &str) {
-        remove_from(&mut self.by_name, old, id);
-        let list = self.by_name.entry(fold_key(&self.records[id.index()].name).into_owned()).or_default();
-        if !list.contains(&id) {
-            list.push(id);
-        }
+        self.by_name.remove(old, id);
+        self.by_name.add(&self.records[id.index()].name, id);
     }
 
     /// Moves `id` between parent buckets after its parent changed from `old`.
     pub(crate) fn index_reparent(&mut self, id: RecordId, old: Option<&str>) {
         if let Some(old) = old {
-            remove_from(&mut self.by_parent, old, id);
+            self.by_parent.remove(old, id);
         }
         if let Some(p) = &self.records[id.index()].parent {
-            let kids = self.by_parent.entry(fold_key(p).into_owned()).or_default();
-            if !kids.contains(&id) {
-                kids.push(id);
-            }
+            self.by_parent.add(p, id);
         }
     }
 
@@ -522,16 +521,6 @@ impl AssetStore {
 pub fn is_weapon_type(type_name: &str) -> bool {
     let t = type_name.as_bytes();
     t.len() >= 6 && t[t.len() - 6..].eq_ignore_ascii_case(b"weapon")
-}
-
-fn remove_from(map: &mut HashMap<String, Vec<RecordId>>, key: &str, id: RecordId) {
-    let folded = fold_key(key);
-    if let Some(list) = map.get_mut(folded.as_ref()) {
-        list.retain(|&r| r != id);
-        if list.is_empty() {
-            map.remove(folded.as_ref());
-        }
-    }
 }
 
 /// C# `string.CompareOrdinal`: UTF-16 code units.

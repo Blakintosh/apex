@@ -350,3 +350,22 @@ fn shots_button_runaways_stop() {
     assert!(r.error.as_deref().is_some_and(|e| e.contains("time limit")), "{:?}", r.error);
     assert!(r.written.is_empty());
 }
+
+/// The types are built side by side; the result and the warnings are as if one after another.
+#[test]
+fn the_fixture_types_load_the_same_on_one_thread_and_on_many() {
+    let source = common::fixtures();
+    let run = |threads: usize| {
+        let mut warnings = Vec::new();
+        let loaded = ap_gdf::loader::load_all_on(threads, &source, None, &mut |w| warnings.push(w.to_owned()));
+        (common::stable_dump(&loaded), warnings)
+    };
+    let (one, one_warned) = run(1);
+    assert!(one == run(1).0, "the dump itself is stable");
+    assert!(!one.is_empty());
+    for _ in 0..8 {
+        let (many, many_warned) = run(8);
+        assert!(one == many, "the schemas and programs differ");
+        assert_eq!(one_warned, many_warned);
+    }
+}

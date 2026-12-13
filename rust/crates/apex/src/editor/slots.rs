@@ -119,8 +119,6 @@ impl AssetEditor {
             if had {
                 // The model can't be read any more: back to the lines as the value holds them.
                 self.surfaces.remove(&i);
-                self.links = None;
-                self.inspector_gen += 1;
                 self.widgets.remove(&i);
                 self.ensure_widget(i, window, cx);
                 cx.notify();
@@ -128,9 +126,6 @@ impl AssetEditor {
             return;
         }
         self.surfaces.insert(i, names);
-        // The Inspector's Uses follow the slots now: drop the list made from the bare value.
-        self.links = None;
-        self.inspector_gen += 1;
         if !matches!(self.widgets.get(&i), Some(Widget::Slots(_))) {
             self.make_slots(i, window, cx);
         } else {

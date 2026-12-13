@@ -1,4 +1,4 @@
-//! Value editors outside the asset form: table mode's cells and its bulk editor, and a record table's cells. Each is
+//! Value editors outside the asset form: a record table's cells and the parts of a value in parts. Each is
 //! the form's own editor for the kind (scrub number, switch, dropdown, reference, text), made the first time its cell
 //! is drawn. They never write a value: what the user did comes back as a [`CellOutcome`] for the view to write
 //! through the store, so undo, validation and the journal are the form's.
@@ -64,72 +64,10 @@ pub enum Cell {
     Lines(Entity<LineSummary>, Rc<RefCell<String>>),
 }
 
-/// What a cell offers beyond its own text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Offer {
-    /// The files of a folder.
-    Files,
-    /// The bones of the row's model.
-    Bones,
-    /// The surfaces of the row's model file.
-    Surfaces,
-}
-
-/// What `def`'s cell suggests, if anything (AP-PROP-19, -59).
-pub fn offer_of(def: &PropertyDef) -> Option<Offer> {
-    if widgets::kind_of(def) == widgets::FieldKind::Lines {
-        return match lines::shape_of(def) {
-            LineShape::Bone => Some(Offer::Bones),
-            LineShape::SkinOverride => Some(Offer::Surfaces),
-            _ => None,
-        };
-    }
-    match widgets::kind_of(def) {
-        widgets::FieldKind::FileList => Some(Offer::Files),
-        widgets::FieldKind::Bone => Some(Offer::Bones),
-        _ => None,
-    }
-}
-
-/// What a cell on asset `id` is offered, and what the list is made from (to ask again when that moves): as the C#
-/// table does, a bone or surface is read from the model the row's own keys name (a table cell has no inherited
-/// values); a file list needs no row.
-pub fn model_source(def: &PropertyDef, document: &Document, id: ap_model::record::RecordId) -> Option<(Option<SuggestSource>, bool, String)> {
-    use crate::editor::slots;
-    let offer = offer_of(def)?;
-    let Some(root) = document.root.clone() else { return Some((None, false, String::new())) };
-    let store = &document.store;
-    let own = |key: &str| store.value(id, key).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-    let from = |path: &Option<std::path::PathBuf>| path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-    Some(match offer {
-        Offer::Files => (Some(slots::files_suggest(root, def)), true, String::new()),
-        Offer::Bones => {
-            let path = slots::bone_model_file(store, &own, def, &root);
-            (Some(slots::bones_suggest(path.clone())), true, from(&path))
-        }
-        Offer::Surfaces => {
-            let path = own("filename").and_then(|f| ap_files::field_files::model_file(&f, &root));
-            (Some(slots::surfaces_suggest(path.clone())), true, from(&path))
-        }
-    })
-}
-
 /// A number cell takes a typed comma list as typed (a part of a value in parts fills its siblings from it).
 pub fn allow_list_paste(cell: &Cell, cx: &mut App) {
     if let Cell::Number(f) = cell {
         f.update(cx, |f, _| f.set_list_paste(true));
-    }
-}
-
-/// Gives a cell the list it offers (`model_source`).
-pub fn set_model_source(cell: &Cell, source: Option<SuggestSource>, available: bool, cx: &mut App) {
-    match cell {
-        Cell::Suggest(f) => f.update(cx, |f, cx| f.set_source(source, available, cx)),
-        Cell::Lines(summary, _) => {
-            let editor = summary.read(cx).editor().clone();
-            editor.update(cx, |e, cx| e.set_suggest_source(0, source, available, cx));
-        }
-        _ => {}
     }
 }
 
@@ -311,7 +249,6 @@ pub fn make<T: 'static>(
 }
 
 /// A line list's cell: the summary button and, in its popup, the list (material suggestions, tag and surface pairs).
-/// Tags and surfaces are offered once the host gives the cell the row's model (`set_model_source`).
 fn make_lines<T: 'static>(
     def: &PropertyDef,
     value: &str,
@@ -324,7 +261,7 @@ fn make_lines<T: 'static>(
     let label = SharedString::from(def.label.clone());
     let items = widgets::line_items(value, shape);
     let editor = cx.new(|cx| widgets::new_line_list(label, shape, items, window, cx));
-    // The tag and surface columns suggest once the cell is given a model to read (`set_model_source`).
+    // The tag and surface columns have nothing to suggest from here: a cell has no model of its own to read.
     let suggest = matches!(shape, LineShape::Bone | LineShape::SkinOverride)
         .then_some(ItemEditor::Suggest { source: None, available: false });
     let (bones, surfaces) = if shape == LineShape::Bone { (suggest, None) } else { (None, suggest) };
@@ -508,22 +445,6 @@ pub fn discard_typing(cell: &Cell, window: &mut Window, cx: &mut App) -> bool {
         Cell::Ref(f) => f.update(cx, |f, cx| f.discard_typing(window, cx)),
         _ => false,
     }
-}
-
-/// Esc in a cell (AP-TBL-27): typing not yet committed is thrown away, and a text field goes back to `shown`, what the
-/// cell last showed. True when there was some.
-pub fn revert_typing(cell: &Cell, shown: Option<&str>, window: &mut Window, cx: &mut App) -> bool {
-    if discard_typing(cell, window, cx) {
-        return true;
-    }
-    if let (Cell::Text(input), Some(shown)) = (cell, shown)
-        && input.read(cx).value() != shown
-    {
-        let shown = shown.to_owned();
-        input.update(cx, |input, cx| input.set_value(shown, window, cx));
-        return true;
-    }
-    false
 }
 
 /// Whether the cell's text field has text selected (Ctrl+C then copies the text, not rows).

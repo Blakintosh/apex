@@ -19,6 +19,8 @@ use super::auto_lod::{self, Dragon};
 use super::compose::{self, CancelFlag, Cancelled, PreviewData, ViewmodelChoice, model_options};
 use super::files::{ANIM_EXTENSIONS, MODEL_EXTENSIONS, resolve_file};
 use super::raw_anim;
+use super::setup::{self, AssocSource, Association, Candidate, FpEvidence, SetupReport, WeaponPick};
+use super::weapons::{LiveDefs, WeaponViewmodel};
 use super::reuse::Prepared;
 use crate::assets::pose::find_view_tag;
 use crate::assets::shapes::PreviewShape;
@@ -165,6 +167,17 @@ pub struct AnimReady {
     pub hands: Option<(String, Option<String>)>,
     /// What is wrong with the composition (the one amber chip).
     pub problems: Vec<compose::SceneProblem>,
+    /// How the composition was set up and why (`None` in parity mode).
+    pub setup: Option<SetupReport>,
+}
+
+/// What the preview's setup asks of a composition: the weapon picked, the asset the clip was opened from, and the
+/// editor's view of weapons and anims over the disk index.
+#[derive(Clone, Debug, Default)]
+pub struct SetupRequest {
+    pub pick: WeaponPick,
+    pub opener: Option<String>,
+    pub live: Arc<LiveDefs>,
 }
 
 /// What an anim preview asks for.
@@ -185,13 +198,18 @@ fn field<'a>(fields: &'a HashMap<String, String>, key: &str) -> &'a str {
 
 /// An xanim on what it plays on.
 pub fn load_anim(pd: &PreviewData, req: &AnimRequest<'_>, cancel: &CancelFlag) -> Outcome<AnimReady> {
+    load_anim_setup(pd, req, &SetupRequest::default(), cancel)
+}
+
+/// [`load_anim`] with the preview's setup.
+pub fn load_anim_setup(pd: &PreviewData, req: &AnimRequest<'_>, setup: &SetupRequest, cancel: &CancelFlag) -> Outcome<AnimReady> {
     let root = pd.data.install.root.clone();
     let anim_path = if req.anim_file.trim().is_empty() {
         None
     } else {
         resolve_file(&root, &pd.data.install.xanim_export, req.anim_file, &ANIM_EXTENSIONS)
     };
-    let built = if req.parity { parity(pd, req, anim_path.as_deref()) } else { composed(pd, req, anim_path.as_deref(), cancel) };
+    let built = if req.parity { parity(pd, req, anim_path.as_deref()) } else { composed(pd, req, setup, anim_path.as_deref(), cancel) };
     match built {
         Ok(ready) if no_geometry(&ready.primary.model, &ready.attached) => {
             let file = ["previewModel", "model"]
@@ -278,6 +296,7 @@ fn finish(primary: Prepared, attached: Vec<Arc<PreparedModel>>, rig: Option<Anim
         drawn_gun: None,
         hands: None,
         problems: Vec::new(),
+        setup: None,
         clip: clip.clip,
     }
 }
@@ -336,20 +355,123 @@ fn parity(pd: &PreviewData, req: &AnimRequest<'_>, anim_path: Option<&Path>) -> 
 /// The caption in parity mode.
 pub const PARITY_CAPTION: &str = "Evaluated exactly like APE, on the preview model only (APEX_PREVIEW_ANIM_PARITY)";
 
-fn composed(pd: &PreviewData, req: &AnimRequest<'_>, anim_path: Option<&Path>, cancel: &CancelFlag) -> anyhow::Result<AnimReady> {
-    let scene = compose::prepare_viewmodel(pd, req.name, req.fields, req.choice, anim_path, None, cancel)?;
+/// The weapon plan for an association: the chosen weapon, a tie for the rig fit to break, or none.
+fn plan_of(assoc: &Association) -> compose::WeaponPlan {
+    match assoc {
+        Association::Chosen { candidate, .. } => compose::WeaponPlan::Use(candidate.vm.clone()),
+        Association::Tie { groups, .. } => compose::WeaponPlan::Tie(groups.iter().map(|g| g.lead().vm.clone()).collect()),
+        Association::Nothing { .. } => compose::WeaponPlan::Nothing,
+    }
+}
+
+/// The association for `setup` over the merged index.
+fn associate(pd: &PreviewData, req: &AnimRequest<'_>, setup: &SetupRequest) -> (Association, Vec<Candidate>) {
+    let source = pd.data.install.root.join("source_data");
+    let model_file = field(req.fields, "model");
+    let candidates = pd.weapons.candidates(&source, req.name, Some(model_file), &setup.live);
+    let explicit = match &setup.pick {
+        WeaponPick::Weapon(name) => pd.weapons.weapon(&source, name, &setup.live).map(|w| Candidate {
+            vm: WeaponViewmodel { via: format!("{} (chosen)", w.name), ..w.vm },
+            source: AssocSource::Explicit,
+            fields: Vec::new(),
+            clip: req.name.to_owned(),
+        }),
+        _ => None,
+    };
+    (setup::associate(&setup.pick, explicit, setup.opener.as_deref(), &candidates), candidates)
+}
+
+/// What the setup flyout shows, from the association and the composed scene.
+fn report(pd: &PreviewData, req: &AnimRequest<'_>, setup: &SetupRequest, assoc: &Association, candidates: &[Candidate], scene: &compose::ViewmodelScene, has_view_tag: bool) -> SetupReport {
+    // The weapon used: the association's, or the one whose gun alone broke a tie.
+    let weapon: Option<(String, AssocSource)> = match assoc {
+        Association::Chosen { candidate, .. } => Some((candidate.vm.weapon.clone(), candidate.source)),
+        Association::Tie { groups, .. } => scene.weapon.as_ref().and_then(|w| {
+            groups.iter().find(|g| g.lead().vm.weapon.eq_ignore_ascii_case(w)).map(|g| (w.clone(), g.lead().source))
+        }),
+        Association::Nothing { .. } => None,
+    };
+    let tie = match assoc {
+        Association::Tie { groups, .. } if weapon.is_none() => groups.iter().map(|g| (g.title(), g.lead().because())).collect(),
+        _ => Vec::new(),
+    };
+    let alike = match assoc {
+        Association::Chosen { alike, .. } => alike.clone(),
+        _ => Vec::new(),
+    };
+    let weapon_reason = match (&scene.tie_note, assoc) {
+        (Some(note), Association::Tie { .. }) => note.clone(),
+        _ => assoc.reason().to_owned(),
+    };
+    let mut mismatch = Vec::new();
+    if let (Some((w, _)), Some((gun, via))) = (&weapon, &scene.gun)
+        && let Some(c) = candidates.iter().find(|c| c.vm.weapon.eq_ignore_ascii_case(w))
+        && !c.vm.gun_model.eq_ignore_ascii_case(gun)
+    {
+        mismatch.push(format!("The gun drawn, {gun} ({via}), isn't {w}'s gunModel {}", c.vm.gun_model));
+    }
+    if scene.hands.is_some() && !scene.hands_fit {
+        mismatch.push("The viewhands drawn don't sit on the anim skeleton".to_owned());
+    }
+    let source = pd.data.install.root.join("source_data");
+    let model_file = field(req.fields, "model");
+    let mut compatible: Vec<(String, String)> = Vec::new();
+    let mut add = |name: &str, why: String| {
+        if !name.trim().is_empty() && !compatible.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            compatible.push((name.trim().to_owned(), why));
+        }
+    };
+    for t in &scene.hands_trail {
+        if matches!(t.outcome, setup::HandsOutcome::Used | setup::HandsOutcome::NotReached) {
+            add(&t.name, t.via.clone());
+        }
+    }
+    for h in pd.weapons.hands_on(&source, Some(model_file), &setup.live) {
+        let why = if h.anims == 1 { "previewModel of an anim on this skeleton".to_owned() } else { format!("previewModel of {} anims on this skeleton", h.anims) };
+        add(&h.model, why);
+    }
+    for c in candidates {
+        if let Some(h) = &c.vm.hands {
+            add(h, format!("handModel of {}", c.vm.weapon));
+        }
+    }
+    SetupReport {
+        evidence: FpEvidence { has_view_tag, weapon: weapon.as_ref().map(|(_, s)| *s), hands_fit: scene.hands_fit, vm_name: setup::vm_name(req.name) },
+        weapon,
+        weapon_reason,
+        alike,
+        tie,
+        candidates: candidates.iter().map(|c| (c.vm.weapon.clone(), c.because())).collect(),
+        gun: scene.gun.clone(),
+        hands: scene.hands.clone().map(|h| (h, scene.hands_via.clone().unwrap_or_else(|| "previewModel".into()))),
+        hands_trail: scene.hands_trail.clone(),
+        compatible_hands: compatible,
+        mismatch,
+    }
+}
+
+fn composed(pd: &PreviewData, req: &AnimRequest<'_>, setup: &SetupRequest, anim_path: Option<&Path>, cancel: &CancelFlag) -> anyhow::Result<AnimReady> {
+    let (assoc, candidates) = associate(pd, req, setup);
+    // The sibling vote with the editor's view of the anims on this skeleton.
+    let mut choice = req.choice.clone();
+    let source = pd.data.install.root.join("source_data");
+    choice.sibling_hands = pd.weapons.hands_on(&source, Some(field(req.fields, "model")), &setup.live).into_iter().next().map(|h| (h.model, h.anims));
+    let scene = compose::prepare_viewmodel_planned(pd, req.name, req.fields, &choice, anim_path, plan_of(&assoc), cancel)?;
     let caption = (!scene.description.is_empty()).then(|| scene.description.clone());
     let drawn_hands = scene.hands.as_ref().map(|h| match scene.hands_via.as_deref() {
         Some(via) if via != "chosen" => format!("Drawing {h}, {via}"),
         _ => format!("Drawing {h}"),
     });
-    let drawn_gun = scene.description.split(" · ").find_map(|n| n.strip_prefix("gun ")).map(|g| format!("Drawing {g}"));
+    let drawn_gun = scene.gun.as_ref().map(|(g, _)| format!("Drawing {g}"));
     let attached = scene.attached.iter().map(|p| p.model.clone()).collect();
-    let mut ready = finish(scene.primary, attached, Some(scene.rig), scene.clip, caption);
+    let has_view_tag = find_view_tag(scene.rig.skeleton()).is_some();
+    let setup_report = report(pd, req, setup, &assoc, &candidates, &scene, has_view_tag);
+    let mut ready = finish(scene.primary.clone(), attached, Some(scene.rig), scene.clip.clone(), caption);
     ready.drawn_hands = drawn_hands;
     ready.drawn_gun = drawn_gun;
     ready.hands = scene.hands.clone().map(|h| (h, scene.hands_via.clone()));
     ready.problems = scene.problems.clone();
+    ready.setup = Some(setup_report);
     Ok(ready)
 }
 

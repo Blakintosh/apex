@@ -3,7 +3,7 @@
 
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 expect #explorer/scrollbar | value = fits
 click role:rowheader "hud_misc"
 key right
@@ -20,9 +20,9 @@ key right
 click role:rowheader "material"
 key right
 expect #explorer/scrollbar | not value = fits
-scroll 300 role:tree "Explorer"
+scroll 300 role:tree "Assets"
 expect #explorer/scrollbar | not value ^= 0 of
-scroll -300 role:tree "Explorer"
+scroll -300 role:tree "Assets"
 expect #explorer/scrollbar | value ^= 0 of
 
 drag 60 0 #explorer-split

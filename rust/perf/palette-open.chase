@@ -2,7 +2,7 @@
 # and the other palettes are in extended/palette.chase.
 
 timeout 90000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 timeout 3000
 
 gate g_palette_open peak warmup 5 runs 30 "Ctrl+P opens Quick Open"

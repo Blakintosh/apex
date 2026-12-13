@@ -11,6 +11,22 @@ use titanium::prelude::*;
 /// APE's order for the maps that define the shading.
 pub const SLOT_ORDER: [&str; 5] = ["colorMap", "normalMap", "specColorMap", "glossMap", "occlusionMap"];
 
+/// 240 px of render, the dock header and insets, a one-line summary and one compact map row.
+pub(super) const MATERIAL_HEIGHT: f32 = 360.;
+
+/// Available height includes the dock header. In a short dock the subject menu stays available
+/// and the strip yields to the render or an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Strip {
+    Hidden,
+    Compact,
+    Full,
+}
+
+pub(super) fn strip(height: f32) -> Strip {
+    if height >= 456. { Strip::Full } else if height >= 240. { Strip::Compact } else { Strip::Hidden }
+}
+
 pub struct Slot {
     pub key: String,
     pub label: String,
@@ -82,6 +98,14 @@ mod tests {
 
     fn f(k: &str, v: &str) -> (String, String, String) {
         (k.to_owned(), k.to_owned(), v.to_owned())
+    }
+
+    #[test]
+    fn map_strip_yields_to_the_viewport_in_a_short_dock() {
+        assert_eq!(strip(120.), Strip::Hidden);
+        assert_eq!(strip(239.), Strip::Hidden);
+        assert_eq!(strip(MATERIAL_HEIGHT), Strip::Compact);
+        assert_eq!(strip(456.), Strip::Full);
     }
 
     #[test]

@@ -30,15 +30,91 @@ pub enum SoundState {
     Undecodable,
 }
 
-/// A sound variant ready to play: the file on disk and its linear volume range (0..1).
+/// A sound variant ready to play: the file on disk and everything the preview applies to it (one alias row, with its
+/// template's blanks filled in). The one description behind normal playback, Play around and an audition.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundVariant {
     /// The raw file.
     pub path: PathBuf,
-    /// Quietest volume.
+    /// Quietest volume (linear 0..1; the CSV's 0..100).
     pub volume_min: f32,
     /// Loudest volume.
     pub volume_max: f32,
+    /// Lowest pitch shift in cents (100 a semitone; the CSV's PitchMin), within ±[`PITCH_LIMIT_CENTS`].
+    pub pitch_min: f32,
+    /// Highest pitch shift in cents.
+    pub pitch_max: f32,
+    /// The chance (0..1) that a trigger which picked this variant plays it (the CSV's Probability). Not a selection
+    /// weight: see `weight`.
+    pub chance: f32,
+    /// Relative weight among the alias's variants when one is picked. The CSVs have no such column, so a resolved
+    /// row weighs 1 (uniform, as the C# preview picked).
+    pub weight: f32,
+    /// Milliseconds between the trigger and the sound (the CSV's StartDelay), at most [`MAX_START_DELAY_MS`].
+    pub start_delay_ms: u32,
+    /// The row loops (Looping = looping): it sustains during playback until stopped.
+    pub looping: bool,
+    /// What the preview leaves out or approximates for this row, for the diagnostics (empty when nothing).
+    pub approximations: Vec<&'static str>,
+}
+
+/// The widest pitch shift the preview applies, either way (two octaves); a row beyond it is clamped and flagged.
+pub const PITCH_LIMIT_CENTS: f32 = 2400.0;
+/// The longest start delay the preview applies; a row beyond it is clamped and flagged.
+pub const MAX_START_DELAY_MS: u32 = 10_000;
+
+impl SoundVariant {
+    /// A variant of `path` at a volume between `volume_min` and `volume_max`, nothing else applied: no pitch shift,
+    /// always plays, weight 1, no delay, no loop.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>, volume_min: f32, volume_max: f32) -> Self {
+        Self {
+            path: path.into(),
+            volume_min,
+            volume_max,
+            pitch_min: 0.0,
+            pitch_max: 0.0,
+            chance: 1.0,
+            weight: 1.0,
+            start_delay_ms: 0,
+            looping: false,
+            approximations: Vec::new(),
+        }
+    }
+
+    /// The playback rate for a pitch shift in cents (2^(cents/1200)), the shift clamped to the supported range.
+    #[must_use]
+    pub fn rate_for_cents(cents: f32) -> f32 {
+        2_f32.powf(cents.clamp(-PITCH_LIMIT_CENTS, PITCH_LIMIT_CENTS) / 1200.0)
+    }
+
+    /// One line of the settings applied, for the diagnostics ("vol 40–80% · pitch −200..+200 ct · 90% chance · delay
+    /// 25 ms · loops"), then what is approximated.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        let pct = |v: f32| (v * 100.0).round() as i32;
+        let mut parts = vec![if (self.volume_max - self.volume_min).abs() < 1e-6 {
+            format!("vol {}%", pct(self.volume_min))
+        } else {
+            format!("vol {}\u{2013}{}%", pct(self.volume_min), pct(self.volume_max))
+        }];
+        if self.pitch_min != 0.0 || self.pitch_max != 0.0 {
+            parts.push(format!("pitch {:+}..{:+} ct", self.pitch_min.round() as i32, self.pitch_max.round() as i32));
+        }
+        if self.chance < 1.0 {
+            parts.push(format!("{}% chance", pct(self.chance)));
+        }
+        if self.start_delay_ms > 0 {
+            parts.push(format!("delay {} ms", self.start_delay_ms));
+        }
+        if self.looping {
+            parts.push("loops".to_owned());
+        }
+        if !self.approximations.is_empty() {
+            parts.push(format!("approximate: {}", self.approximations.join(", ")));
+        }
+        parts.join("  \u{b7}  ")
+    }
 }
 
 /// One marker on the notetrack timeline. `label` is how APE names it (the export notetrack's name, or the GDT
@@ -176,6 +252,26 @@ mod tests {
         assert_eq!(n("SNDNT#x"), "Sound \u{b7} x");
         assert_eq!(n("rmbnt#light"), "Rumble \u{b7} light");
         assert_eq!(n("reload_end"), "reload_end");
+    }
+
+    #[test]
+    fn a_variant_describes_what_is_applied_and_rates_follow_cents() {
+        let mut v = SoundVariant::new("a.wav", 0.4, 0.8);
+        assert_eq!(v.describe(), "vol 40\u{2013}80%");
+        v.pitch_min = -200.0;
+        v.pitch_max = 200.0;
+        v.chance = 0.9;
+        v.start_delay_ms = 25;
+        v.looping = true;
+        v.approximations.push("fades not applied");
+        assert_eq!(
+            v.describe(),
+            "vol 40\u{2013}80%  \u{b7}  pitch -200..+200 ct  \u{b7}  90% chance  \u{b7}  delay 25 ms  \u{b7}  loops  \u{b7}  approximate: fades not applied"
+        );
+        assert!((SoundVariant::rate_for_cents(1200.0) - 2.0).abs() < 1e-6);
+        assert!((SoundVariant::rate_for_cents(-1200.0) - 0.5).abs() < 1e-6);
+        assert!((SoundVariant::rate_for_cents(0.0) - 1.0).abs() < 1e-6);
+        assert!((SoundVariant::rate_for_cents(99_999.0) - 4.0).abs() < 1e-5, "clamped to two octaves");
     }
 
     #[test]

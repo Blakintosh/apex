@@ -4,6 +4,19 @@
 
 use titanium::prelude::*;
 
+/// The status bar's count, as APE's: "295 / 136,110", the assets the list shows of all there are. While the GDTs load
+/// it is how many have been read so far, and while a search has run long enough to notice it says so (AP-BRW-16).
+pub fn count_text(shown: usize, total: usize, loading: bool, searching: bool) -> String {
+    use ap_model::query::group_thousands;
+    if loading {
+        group_thousands(total)
+    } else if searching {
+        "Searching…".to_owned()
+    } else {
+        format!("{} / {}", group_thousands(shown), group_thousands(total))
+    }
+}
+
 /// How long routine news stays.
 pub const NEWS_SECONDS: u64 = 6;
 
@@ -81,6 +94,17 @@ impl StatusLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ap_shell_09_the_count_is_shown_over_total_as_apes_is() {
+        assert_eq!(count_text(295, 136_110, false, false), "295 / 136,110");
+        assert_eq!(count_text(136_110, 136_110, false, false), "136,110 / 136,110");
+        assert_eq!(count_text(0, 0, false, false), "0 / 0");
+        // Loading: the assets read so far, and no slash, so "the install is in" can be told from it.
+        assert_eq!(count_text(0, 98_765, true, false), "98,765");
+        // A search over the values of every asset takes a moment: the count gives way to the word until it lands.
+        assert_eq!(count_text(295, 136_110, false, true), "Searching…");
+    }
 
     fn s(t: &str) -> SharedString {
         t.to_owned().into()

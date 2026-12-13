@@ -123,11 +123,6 @@ pub fn source_labels(local: usize, stock: Option<usize>) -> [String; 3] {
     ]
 }
 
-/// "14 of 18,402 assets": hits shown over the install's assets, the index's included once it answered.
-pub fn count_line(shown: usize, local_total: usize, stock_assets: Option<usize>) -> String {
-    format!("{} of {} assets", group_thousands(shown), group_thousands(local_total + stock_assets.unwrap_or(0)))
-}
-
 #[cfg(test)]
 mod tests {
     use ap_model::query::parse;
@@ -194,8 +189,6 @@ mod tests {
     fn ap_brw_23_the_source_filter_and_the_count_include_stock_once_it_answered() {
         assert_eq!(source_labels(4, Some(8)), ["All 12", "Local 4", "Stock 8"]);
         assert_eq!(source_labels(4, None), ["All 4", "Local 4", "Stock"]);
-        assert_eq!(count_line(12, 18_402, Some(460_000)), "12 of 478,402 assets");
-        assert_eq!(count_line(4, 18_402, None), "4 of 18,402 assets");
         assert_eq!(Source::from_index(Source::Stock.index()), Source::Stock);
     }
 }

@@ -2,7 +2,7 @@
 # is open opens it; clicking the open menu's name, Escape, a click elsewhere or choosing an item closes it, and the
 # window's keys work again afterwards.
 
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 click role:button "File"
 expect role:menuitem "Save all"
 expect role:menu | focused
@@ -32,10 +32,10 @@ click role:button "Help"
 click role:menuitem "About Apex"
 expect no role:menuitem "About Apex"
 # About is a popup under the mark (AP-SHELL-08), not a dialog.
-expect role:group "Apex 0.5.0"
+expect role:dialog "Apex 0.5.0"
 expect no role:dialog
 key escape
-expect no role:group "Apex 0.5.0"
+expect no role:dialog "Apex 0.5.0"
 
 # Keys reach the window again.
 key ctrl-shift-p

@@ -3,10 +3,10 @@
 # work in it (see titanium-kit docs/chase.md, "Perf gates"). The fixture's GDTs are the ones xtask/src/perf.rs asks for.
 
 timeout 90000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 timeout 3000
 click role:rowheader "ar_an94"
-expect role:tree "Explorer" | focused
+expect role:tree "Assets" | focused
 key ctrl-left
 expect no role:treeitem
 key home
@@ -24,16 +24,17 @@ gate frame peak warmup 1 runs 10 "Explorer: expand a GDT"
   after key left
 end
 
-# The search box: a keystroke (the rebuild waits out its 150 ms debounce, which the next gates time).
+# The Name filter: a keystroke. The search runs off the UI thread with no wait, so this is the keystroke's own frame;
+# the next gates time the rows being built from the answer.
 key home
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 gate frame peak warmup 5 runs 30 "Explorer filter: keystroke"
   before every 7 key ctrl-a backspace
   before wait 300
   time type ar_an94
 end
 
-# The rebuild once typing settles (what the debounce runs), a broad one-letter search, and Esc clearing it.
+# The rows built once the search's answer lands, a broad one-letter search, and Esc clearing it.
 key ctrl-a backspace
 wait 400
 gate ui_chunk warmup 5 runs 30 "Explorer filter: settled rebuild"

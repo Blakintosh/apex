@@ -27,6 +27,8 @@ pub struct SessionState {
     scheduled: FlushTimer,
     timer: Option<Task<()>>,
     opening: Option<Task<()>>,
+    /// The journal being opened ahead of the load's end ([`Persist::open_session_ahead`]), and whose it is.
+    ahead: Option<(String, Task<Option<Opened>>)>,
     said: Option<Task<()>>,
     failures: Option<Task<()>>,
 }
@@ -65,11 +67,9 @@ impl Persist {
         JournalEntry::head(self.session.key.clone())
     }
 
-    /// Opens this install's journal off the UI thread, then puts last session back (AP-SESS-01, 03, 09).
-    pub(super) fn open_session(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
-        let key = key_for(root.as_deref());
-        self.session.key = key.clone();
-        let work = cx.guarded_spawn(move || {
+    /// Opens (and reads) a journal off the UI thread.
+    fn open_journal(key: String, cx: &mut Context<Self>) -> Task<Option<Opened>> {
+        cx.guarded_spawn(move || {
             let Some(sessions) = SessionEnv::from_system().root() else { return Opened::None };
             match SessionJournal::open(&journal_dir(&sessions, &key)) {
                 Ok((journal, previous)) => Opened::Journal(journal, previous),
@@ -78,7 +78,33 @@ impl Persist {
                     Opened::Failed(text, detail)
                 }
             }
-        });
+        })
+    }
+
+    /// The install is found but still loading: its journal is opened and read now, so that last session's tabs don't
+    /// wait for it once the assets are in ([`Persist::open_session`] takes it from here).
+    pub(crate) fn open_session_ahead(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let key = key_for(root.as_deref());
+        if self.session.journal.is_some() || self.session.ahead.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        self.session.ahead = Some((key.clone(), Self::open_journal(key, cx)));
+    }
+
+    /// Opens this install's journal off the UI thread, then puts last session back (AP-SESS-01, 03, 09).
+    pub(super) fn open_session(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let key = key_for(root.as_deref());
+        self.session.key = key.clone();
+        // One opened ahead for another install (the load found a different one) is let go: dropping it closes it.
+        let mut work = match self.session.ahead.take() {
+            Some((ahead, work)) if ahead == key => work,
+            _ => Self::open_journal(key, cx),
+        };
+        // Already read (it was opened ahead): last session goes back now, in this turn, not after the frame that
+        // draws the loaded install.
+        if let Some(opened) = futures::FutureExt::now_or_never(&mut work) {
+            return self.session_opened(opened, cx);
+        }
         self.session.opening = Some(cx.spawn(async move |this, cx| {
             let opened = work.await;
             this.update(cx, |p, cx| p.guard(cx, |p, cx| p.session_opened(opened, cx))).ok();
@@ -86,6 +112,7 @@ impl Persist {
     }
 
     fn session_opened(&mut self, opened: Option<Opened>, cx: &mut Context<Self>) {
+        crate::clock::mark("session: journal read");
         let (journal, previous) = match opened {
             Some(Opened::Journal(journal, previous)) => (Arc::new(journal), previous),
             Some(Opened::Failed(text, detail)) => return self.alert(text, detail, false, None, cx),

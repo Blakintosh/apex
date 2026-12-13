@@ -1,25 +1,42 @@
-//! The title bar's session chip (AP-SHELL-18): a dot (amber with changes, faint without) and "No changes" / "<n>
-//! unsaved"; it lists the changed assets when clicked, and is dead with none. The Save button shows only with changes.
+//! The top row's session chip (AP-SHELL-18): quiet until something needs attention. With no unsaved changes it isn't
+//! there at all. With changes it is an amber dot and "<n> unsaved", which lists the changed assets when clicked, with
+//! the Save button beside it as one split control. A save that just completed shows a calm "Saved" with a check for
+//! [`SAVED_MILLIS`], then nothing; a change made meanwhile brings the unsaved chip back at once.
 
-/// What the chip shows for `count` unsaved changes.
+/// How long "Saved" stays after a save completes.
+pub const SAVED_MILLIS: u64 = 1300;
+
+/// The words of the confirmation, and its tooltip.
+pub const SAVED_LABEL: &str = "Saved";
+pub const SAVED_TIP: &str = "Every change is saved to the GDTs";
+
+/// What the chip shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ChipView {
-    pub label: String,
-    /// The dot is amber (changes) rather than faint.
-    pub amber: bool,
-    /// Clicking lists the changed assets (`is:changed`).
-    pub clickable: bool,
-    /// The Save button beside it.
-    pub save: bool,
+pub enum ChipView {
+    /// Nothing: no changes, no save just done.
+    Hidden,
+    /// The amber "<n> unsaved" chip (clicking lists the changed assets) and the Save button.
+    Unsaved { label: String },
+    /// "Saved", with a check, for [`SAVED_MILLIS`] after a save that completed.
+    Saved,
 }
 
-pub fn chip(count: usize) -> ChipView {
-    ChipView {
-        label: if count == 0 { "No changes".to_owned() } else { format!("{} unsaved", ap_model::query::group_thousands(count)) },
-        amber: count > 0,
-        clickable: count > 0,
-        save: count > 0,
+/// The chip for `count` unsaved changes, `saved_recently` while a completed save's confirmation is showing. Changes
+/// win over the confirmation: a change made during it is what needs attention.
+pub fn chip(count: usize, saved_recently: bool) -> ChipView {
+    if count > 0 {
+        ChipView::Unsaved { label: format!("{} unsaved", ap_model::query::group_thousands(count)) }
+    } else if saved_recently {
+        ChipView::Saved
+    } else {
+        ChipView::Hidden
     }
+}
+
+/// Whether a save's result earns the "Saved" confirmation: it wrote what it planned with nothing refused. A save that
+/// failed, half-saved (a banner says so) or stopped at the conflict dialog shows none.
+pub fn save_confirmed(failed: bool, conflicts: bool) -> bool {
+    !failed && !conflicts
 }
 
 #[cfg(test)]
@@ -27,17 +44,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ap_shell_18_no_changes_is_a_faint_dead_chip_without_save() {
-        let v = chip(0);
-        assert_eq!(v.label, "No changes");
-        assert!(!v.amber && !v.clickable && !v.save);
+    fn ap_shell_18_no_changes_hides_the_chip() {
+        assert_eq!(chip(0, false), ChipView::Hidden);
     }
 
     #[test]
     fn ap_shell_18_changes_make_an_amber_clickable_chip_and_a_save_button() {
-        let v = chip(1234);
-        assert_eq!(v.label, "1,234 unsaved");
-        assert!(v.amber && v.clickable && v.save);
+        assert_eq!(chip(1, false), ChipView::Unsaved { label: "1 unsaved".to_owned() });
+        assert_eq!(chip(1234, false), ChipView::Unsaved { label: "1,234 unsaved".to_owned() });
+    }
+
+    #[test]
+    fn ap_shell_18_a_completed_save_shows_saved_for_a_moment() {
+        assert_eq!(chip(0, true), ChipView::Saved);
+        assert_eq!(SAVED_LABEL, "Saved");
+        assert_eq!(SAVED_MILLIS, 1300);
+        assert!(save_confirmed(false, false));
+        // A save that failed or half-saved, or one waiting on the conflict dialog, shows no "Saved".
+        assert!(!save_confirmed(true, false));
+        assert!(!save_confirmed(false, true));
+    }
+
+    #[test]
+    fn ap_shell_18_changes_beat_saved() {
+        assert_eq!(chip(2, true), ChipView::Unsaved { label: "2 unsaved".to_owned() });
     }
 
     #[test]

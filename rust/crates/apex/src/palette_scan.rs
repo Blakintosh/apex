@@ -4,11 +4,16 @@
 //! runs on the keystroke, as before.
 //!
 //! The scheduling ([`Gate`]) and the scan ([`scan`]) are pure and tested here; `palette.rs` joins them to the window.
+//!
+//! The Explorer's Filters box runs every search over a big install the same way ([`scan_all`]) with no wait, so the
+//! list follows the typing and the UI thread never reads an asset's values for it (AP-BRW-16).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ap_model::query::{AssetView, Matcher, QueryToken, TopAssets, first_name_word, touches_properties};
+use ap_model::record::RecordId;
+use ap_model::store::ScanAsset;
 
 /// How long the palette waits after the last keystroke before it scans.
 pub const DEBOUNCE_MS: u64 = 150;
@@ -77,8 +82,39 @@ pub fn scan<'a, A: AssetView + Sync>(
     limit: usize,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<&'a A>> {
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get).clamp(1, CHUNK);
     let mut top: TopAssets<'a, A> = TopAssets::new(first_name_word(tokens), limit);
+    each_hit(groups, tokens, cancelled, &mut |asset| top.offer(asset))?;
+    Some(top.into_result())
+}
+
+/// Over this many assets the Explorer's Filters box searches off the UI thread, whatever the search reads.
+pub fn filter_wants_async(assets: usize) -> bool {
+    assets > ASYNC_ABOVE
+}
+
+/// Every asset of `groups` that passes `tokens`, in record order (the order a pass over the store finds them in).
+/// `None` when `cancelled` said so between chunks.
+pub fn scan_all(groups: &[Vec<ScanAsset>], tokens: &[QueryToken], cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Vec<RecordId>> {
+    let mut ids = Vec::new();
+    each_hit(groups, tokens, cancelled, &mut |asset: &ScanAsset| ids.push(asset.id))?;
+    ids.sort_unstable();
+    Some(ids)
+}
+
+/// Hands `each` every asset of `groups` that passes `tokens`, in GDT order. A search that reads property values is
+/// fanned out across cores; one that reads only names, types and GDTs is quicker than starting the threads, and runs
+/// as one pass. `None` when `cancelled` said so between chunks.
+fn each_hit<'a, A: AssetView + Sync>(
+    groups: &'a [Vec<A>],
+    tokens: &[QueryToken],
+    cancelled: &(dyn Fn() -> bool + Sync),
+    each: &mut dyn FnMut(&'a A),
+) -> Option<()> {
+    let threads = if touches_properties(tokens) {
+        std::thread::available_parallelism().map_or(4, std::num::NonZero::get).clamp(1, CHUNK)
+    } else {
+        1
+    };
     let mut start = 0;
     while start < groups.len() {
         if cancelled() {
@@ -86,6 +122,12 @@ pub fn scan<'a, A: AssetView + Sync>(
         }
         let chunk = &groups[start..(start + CHUNK).min(groups.len())];
         let workers = threads.min(chunk.len());
+        if workers <= 1 {
+            let mut matcher = Matcher::new(tokens);
+            chunk.iter().flatten().filter(|a| matcher.matches(*a)).for_each(&mut *each);
+            start += CHUNK;
+            continue;
+        }
         let mut hits: Vec<(usize, Vec<&'a A>)> = std::thread::scope(|scope| {
             #[allow(clippy::needless_collect, reason = "every thread starts before any is joined; joining lazily would scan one chunk at a time")]
             let handles: Vec<_> = (0..workers)
@@ -106,49 +148,11 @@ pub fn scan<'a, A: AssetView + Sync>(
         // In GDT order, so where a tie lands does not depend on which core got there first.
         hits.sort_by_key(|h| h.0);
         for (_, group) in hits {
-            for asset in group {
-                top.offer(asset);
-            }
+            group.into_iter().for_each(&mut *each);
         }
         start += CHUNK;
     }
-    Some(top.into_result())
-}
-
-/// Every asset of `groups` that passes `tokens`, in load order (table mode's rows, AP-TBL-03). `None` when `cancelled`
-/// said so between chunks.
-pub fn scan_all<'a, A: AssetView + Sync>(
-    groups: &'a [Vec<A>],
-    tokens: &[QueryToken],
-    cancelled: &(dyn Fn() -> bool + Sync),
-) -> Option<Vec<&'a A>> {
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get).clamp(1, CHUNK);
-    let mut out = Vec::new();
-    for chunk in groups.chunks(CHUNK) {
-        if cancelled() {
-            return None;
-        }
-        let workers = threads.min(chunk.len());
-        let mut hits: Vec<(usize, Vec<&'a A>)> = std::thread::scope(|scope| {
-            #[allow(clippy::needless_collect, reason = "every thread starts before any is joined")]
-            let handles: Vec<_> = (0..workers)
-                .map(|w| {
-                    scope.spawn(move || {
-                        let mut matcher = Matcher::new(tokens);
-                        let mut found = Vec::new();
-                        for i in (w..chunk.len()).step_by(workers) {
-                            found.push((i, chunk[i].iter().filter(|a| matcher.matches(*a)).collect::<Vec<&A>>()));
-                        }
-                        found
-                    })
-                })
-                .collect::<Vec<_>>();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-        });
-        hits.sort_by_key(|h| h.0);
-        out.extend(hits.into_iter().flat_map(|(_, g)| g));
-    }
-    Some(out)
+    Some(())
 }
 
 #[cfg(test)]
@@ -248,6 +252,23 @@ mod tests {
     }
 
     #[test]
+    fn ap_brw_16_a_search_of_names_alone_runs_as_one_pass_and_finds_the_same() {
+        let groups = corpus(200);
+        for (query, count) in [("wpn_1", Some(333)), ("prop:damage>=50", None)] {
+            let tokens = parse(query);
+            let mut found = Vec::new();
+            each_hit(&groups, &tokens, &|| false, &mut |a: &Fake| found.push(a.name())).unwrap();
+            let mut one = Matcher::new(&tokens);
+            let expected: Vec<&str> = groups.iter().flatten().filter(|a| one.matches(*a)).map(|a| a.name()).collect();
+            assert_eq!(found, expected, "{query}: in GDT order, whether or not cores share the work");
+            if let Some(count) = count {
+                assert_eq!(found.len(), count, "wpn_1_*, wpn_10_* to wpn_19_* and wpn_100_* to wpn_199_*");
+            }
+        }
+        assert!(filter_wants_async(5001) && !filter_wants_async(5000));
+    }
+
+    #[test]
     fn ap_pal_10_a_cancel_is_noticed_between_chunks_and_nothing_is_returned() {
         let groups = corpus(200); // 4 chunks of up to 64 GDTs
         let asked = AtomicUsize::new(0);
@@ -263,17 +284,5 @@ mod tests {
         };
         assert!(scan(&groups, &parse("prop:damage>1"), 12, &count).is_some());
         assert_eq!(asked.load(Ordering::SeqCst), 200_usize.div_ceil(CHUNK));
-    }
-
-    #[test]
-    fn ap_tbl_03_the_tables_scan_keeps_every_hit_in_load_order_and_can_be_dropped() {
-        let groups = corpus(200);
-        let tokens = parse("prop:damage>=90");
-        let found: Vec<&str> = scan_all(&groups, &tokens, &|| false).unwrap().iter().map(|a| a.name()).collect();
-        let mut one = Matcher::new(&tokens);
-        let expected: Vec<&str> = groups.iter().flatten().filter(|a| one.matches(*a)).map(|a| a.name()).collect();
-        assert!(found.len() > 12, "unlike the palette's, nothing is cut to a limit");
-        assert_eq!(found, expected);
-        assert!(scan_all(&groups, &tokens, &|| true).is_none());
     }
 }

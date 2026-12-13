@@ -192,7 +192,7 @@ impl AssetEditor {
         cx: &mut Context<Self>,
     ) -> Widget {
         let field = cx.new(|cx| {
-            let mut f = ScrubNumber::new(def.label.clone(), st.value.clone(), window, cx);
+            let mut f = ScrubNumber::new(super::parts::part_name(def), st.value.clone(), window, cx);
             f.set_integer(def.is_integer);
             f
         });
@@ -202,17 +202,41 @@ impl AssetEditor {
         if def.has_range() {
             field.update(cx, |f, cx| f.set_bounds(Some(def.min), Some(def.max), cx));
         }
-        let (step, integer) = (number::step_of(def), def.is_integer);
+        // A range's end (bounds.rs) steps in decimals and never passes the other end.
+        let pair = super::bounds::pair_of(&self.form, i);
+        let step = if pair.is_some() { super::bounds::step(def) } else { number::step_of(def) };
+        let integer = def.is_integer;
         let sub = cx.subscribe_in(&field, window, move |this: &mut Self, _, event: &ScrubEvent, window, cx| {
             let value = this.states[i].value.clone();
+            let other = pair.map(|(bound, o)| (bound, this.states.get(o).map(|s| s.value.clone()).unwrap_or_default()));
             match event {
                 ScrubEvent::Step { steps, continuous } => {
-                    if let Some(next) = number::stepped(&value, step, integer, *steps) {
-                        this.write(i, Some(next), *continuous, window, cx);
-                    }
+                    let Some(next) = number::stepped(&value, step, integer, *steps) else { return };
+                    let next = match &other {
+                        Some((bound, other)) => {
+                            let target = super::bounds::step_target(*bound, &value, next.clone(), other);
+                            if target.as_deref() != Some(next.as_str()) {
+                                cx.emit(EditorEvent::Status(super::bounds::stopped(*bound, other).into()));
+                            }
+                            match target {
+                                Some(t) => t,
+                                None => return this.sync_widget(i, window, cx),
+                            }
+                        }
+                        None => next,
+                    };
+                    this.write(i, Some(next), *continuous, window, cx);
                 }
                 ScrubEvent::Commit(text) => match number::committed(&value, text) {
-                    Ok(Some(next)) => this.write(i, Some(next), false, window, cx),
+                    Ok(Some(next)) => match other.filter(|(bound, o)| super::bounds::would_invert(*bound, &next, o)) {
+                        // An inverted range isn't written: the field shows the stored value again and the status says
+                        // why and what to do instead.
+                        Some((bound, o)) => {
+                            this.sync_widget(i, window, cx);
+                            cx.emit(EditorEvent::Status(super::bounds::refusal(bound, &next, &o).into()));
+                        }
+                        None => this.write(i, Some(next), false, window, cx),
+                    },
                     Ok(None) => this.sync_widget(i, window, cx),
                     Err(()) => cx.emit(EditorEvent::Status(format!("‘{text}’ is not a number").into())),
                 },
@@ -388,6 +412,11 @@ impl AssetEditor {
     ) -> Widget {
         let swatch =
             cx.new(|cx| ColorSwatch::new(def.label.clone(), values::color_rgba(&st.value), def.show_alpha, window, cx));
+        swatch.update(cx, |field, cx| {
+            field.set_recent_colors(self.recent_colors.clone(), cx);
+            // The row has room to say the colour in words beside its well.
+            field.set_hex_shown(true, cx);
+        });
         let alpha = def.show_alpha;
         let sub = cx.subscribe_in(
             &swatch,
@@ -563,12 +592,7 @@ impl AssetEditor {
 
     /// ↓ from the filter: the keyboard goes to the first row shown.
     pub(super) fn focus_first_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let first = self.lines.iter().find_map(|l| match l {
-            super::form::Line::Prop(p) => Some(*p),
-            super::form::Line::Vector(parts) => parts.first().copied(),
-            _ => None,
-        });
-        if let Some(p) = first {
+        if let Some(p) = super::deck::first_field(&self.deck) {
             self.list.reveal(0);
             self.ensure_widget(p, window, cx);
             self.focus_widget(p, window, cx);

@@ -1,13 +1,13 @@
 //! Pane focus order (AP-WIN-17, AP-CMD-38, AP-EDT-46). The widths and heights are `layout.rs`'s.
 
-/// A pane F6 moves between, in 0.4.4's order: Explorer, the tabs and editor, Preview, Inspector, and an xanim's
-/// properties panel.
+/// A pane F6 moves between, in the order the window lays them out: down the left column (Preview, the asset list, the
+/// Filters), then the editor, then an xanim's properties panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
-    Explorer,
-    Editor,
     Preview,
-    Inspector,
+    Assets,
+    Filters,
+    Editor,
     Properties,
 }
 
@@ -27,26 +27,24 @@ pub fn next_pane(current: Option<Pane>, forward: bool, showing: &[Pane]) -> Opti
     showing.get(to).copied()
 }
 
-/// The panes that are showing, in the order F6 walks them (AP-WIN-17): the Explorer when it is open, the editor when
-/// an asset is, then what the right column holds.
-pub fn showing(explorer: bool, editor: bool, right: super::layout::Right) -> Vec<Pane> {
+/// The panes that are showing, in the order F6 walks them (AP-WIN-17): the preview when it has something to hold the
+/// keyboard, the asset list and the Filters unless the Preview layout tucks them away, the editor when an asset is
+/// open, then what its right holds.
+pub fn showing(preview: bool, list: bool, editor: bool, right: super::layout::Right) -> Vec<Pane> {
     use super::layout::Right;
     let mut panes = Vec::new();
-    if explorer {
-        panes.push(Pane::Explorer);
+    if preview {
+        panes.push(Pane::Preview);
+    }
+    if list {
+        panes.push(Pane::Assets);
+        panes.push(Pane::Filters);
     }
     if editor {
         panes.push(Pane::Editor);
     }
-    match right {
-        Right::Hidden => {}
-        Right::Properties => panes.push(Pane::Properties),
-        Right::PreviewOnly => panes.push(Pane::Preview),
-        Right::InspectorOnly => panes.push(Pane::Inspector),
-        Right::Both { .. } => {
-            panes.push(Pane::Preview);
-            panes.push(Pane::Inspector);
-        }
+    if right == Right::Properties {
+        panes.push(Pane::Properties);
     }
     panes
 }
@@ -58,31 +56,30 @@ mod tests {
 
     #[test]
     fn ap_win_17_f6_walks_the_showing_panes_and_wraps() {
-        let both = [Pane::Explorer, Pane::Editor];
-        assert_eq!(next_pane(None, true, &both), Some(Pane::Explorer));
+        let both = [Pane::Assets, Pane::Editor];
+        assert_eq!(next_pane(None, true, &both), Some(Pane::Assets));
         assert_eq!(next_pane(None, false, &both), Some(Pane::Editor));
-        assert_eq!(next_pane(Some(Pane::Explorer), true, &both), Some(Pane::Editor));
-        assert_eq!(next_pane(Some(Pane::Editor), true, &both), Some(Pane::Explorer));
-        assert_eq!(next_pane(Some(Pane::Explorer), false, &both), Some(Pane::Editor));
+        assert_eq!(next_pane(Some(Pane::Assets), true, &both), Some(Pane::Editor));
+        assert_eq!(next_pane(Some(Pane::Editor), true, &both), Some(Pane::Assets));
+        assert_eq!(next_pane(Some(Pane::Assets), false, &both), Some(Pane::Editor));
         // A hidden pane is skipped: only the editor shows.
-        assert_eq!(next_pane(Some(Pane::Explorer), true, &[Pane::Editor]), Some(Pane::Editor));
+        assert_eq!(next_pane(Some(Pane::Assets), true, &[Pane::Editor]), Some(Pane::Editor));
         assert_eq!(next_pane(Some(Pane::Editor), true, &[]), None);
     }
 
     #[test]
-    fn ap_cmd_38_f6_goes_through_preview_inspector_and_properties() {
-        // An ordinary asset: Explorer, editor, Preview, Inspector, round again.
-        let all = showing(true, true, Right::Both { folded: false });
-        assert_eq!(all, [Pane::Explorer, Pane::Editor, Pane::Preview, Pane::Inspector]);
+    fn ap_cmd_38_f6_goes_down_the_left_column_then_to_the_editor() {
+        // An ordinary asset with a preview: Preview, the list, the Filters, the editor, round again.
+        let all = showing(true, true, true, Right::Hidden);
+        assert_eq!(all, [Pane::Preview, Pane::Assets, Pane::Filters, Pane::Editor]);
+        assert_eq!(next_pane(Some(Pane::Filters), true, &all), Some(Pane::Editor));
         assert_eq!(next_pane(Some(Pane::Editor), true, &all), Some(Pane::Preview));
-        assert_eq!(next_pane(Some(Pane::Preview), true, &all), Some(Pane::Inspector));
-        assert_eq!(next_pane(Some(Pane::Inspector), true, &all), Some(Pane::Explorer));
-        assert_eq!(next_pane(Some(Pane::Explorer), false, &all), Some(Pane::Inspector));
-        // An xanim shows its properties panel instead of both.
-        assert_eq!(showing(true, true, Right::Properties), [Pane::Explorer, Pane::Editor, Pane::Properties]);
-        // The Explorer folded, a recoil preview alone, nothing open.
-        assert_eq!(showing(false, true, Right::PreviewOnly), [Pane::Editor, Pane::Preview]);
-        assert_eq!(showing(true, false, Right::Hidden), [Pane::Explorer]);
-        assert_eq!(showing(true, true, Right::InspectorOnly), [Pane::Explorer, Pane::Editor, Pane::Inspector]);
+        assert_eq!(next_pane(Some(Pane::Preview), false, &all), Some(Pane::Editor));
+        // An xanim: its preview is in its editor, and its properties panel follows the editor.
+        assert_eq!(showing(false, true, true, Right::Properties), [Pane::Assets, Pane::Filters, Pane::Editor, Pane::Properties]);
+        // The Preview layout: the list and the Filters are tucked away.
+        assert_eq!(showing(true, false, true, Right::Hidden), [Pane::Preview, Pane::Editor]);
+        // Nothing open, nothing to preview.
+        assert_eq!(showing(false, true, false, Right::Hidden), [Pane::Assets, Pane::Filters]);
     }
 }

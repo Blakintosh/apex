@@ -8,7 +8,7 @@
 //! as nothing it was built from changed (AP-PREV-50).
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use ap_gdt::parse::fold_key;
@@ -63,7 +63,22 @@ impl Drop for Recorder {
     }
 }
 
+/// A lookup a host started scanning before it had anywhere to keep it ([`OverlayLookup::keep_ahead`]).
+static AHEAD: Mutex<Option<(PathBuf, OverlayLookup)>> = Mutex::new(None);
+
 impl OverlayLookup {
+    /// Keeps `lookup` (one a host is scanning ahead of its first preview, on a thread of its own) for the install at
+    /// `root` until [`OverlayLookup::take_ahead`] asks for it. A later one replaces it.
+    pub fn keep_ahead(root: &Path, lookup: &OverlayLookup) {
+        *AHEAD.lock().unwrap_or_else(PoisonError::into_inner) = Some((root.to_path_buf(), lookup.clone()));
+    }
+
+    /// The lookup kept for the install at `root`, once.
+    pub fn take_ahead(root: &Path) -> Option<OverlayLookup> {
+        let (ahead, lookup) = AHEAD.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+        (ahead == root).then_some(lookup)
+    }
+
     /// The install's `source_data` and `model_export` GDTs under an empty overlay.
     pub fn for_install(root: &Path) -> OverlayLookup {
         Self::over(GdtIndex::for_install(root))
@@ -100,6 +115,11 @@ impl OverlayLookup {
     /// Reads the install's GDTs now, on the calling thread (see [`GdtIndex::warm`]).
     pub fn warm(&self) {
         self.inner.disk.warm();
+    }
+
+    /// [`OverlayLookup::warm`] on at most `threads` threads (see [`GdtIndex::warm_on`]).
+    pub fn warm_on(&self, threads: usize) {
+        self.inner.disk.warm_on(threads);
     }
 
     /// The version a name has now (0: not in the overlay).

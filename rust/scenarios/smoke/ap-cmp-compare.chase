@@ -1,7 +1,7 @@
 # Compare the fixture's ar_an94_zm with the other assets of its type (AP-CMP-01, AP-DOCK-01: the first column is the
 # first other of the type by name, and the parent when loaded).
-expect role:textinput "Search assets"
-click role:textinput "Search assets"
+expect role:textinput "Name filter"
+click role:textinput "Name filter"
 key ctrl-a
 type ar_an94_zm
 expect role:treeitem "ar_an94_zm"
@@ -42,7 +42,7 @@ key ctrl-d
 expect #compare-grid
 click #compare-take-1
 key ctrl-z
-expect role:status | value ~ Undid
+expect role:status "Status" | value ~ Undid
 
 # Esc closes compare from the empty add box (focus is on the Copy button after a click, so Esc goes to it).
 click role:textinput "Add an asset to compare"

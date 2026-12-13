@@ -80,6 +80,7 @@ impl PreparedCache {
         }
         let log = data.models.backend().log();
         let before = log.events().len();
+        let provisional_before = data.provisional_images_made();
         let recorder = lookup.record();
         let model = prepare()?;
         let dependencies = recorder.dependencies();
@@ -101,6 +102,13 @@ impl PreparedCache {
             (p, t)
         });
         let prepared = Prepared { model: Arc::new(model), conversion_note };
+        // Built with an image that is still being converted (shown uncompressed meanwhile): not kept, so the next
+        // load of it is prepared again and takes the converted images from the cache.
+        if data.provisional_images_made() != provisional_before {
+            let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            entries.retain(|e| !(e.key.eq_ignore_ascii_case(key) && e.options == *options));
+            return Ok(prepared);
+        }
         let entry = Entry { key: key.to_owned(), options: options.clone(), prepared: prepared.clone(), dependencies, files: files.collect() };
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries.retain(|e| !(e.key.eq_ignore_ascii_case(key) && e.options == *options));

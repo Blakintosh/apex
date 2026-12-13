@@ -47,7 +47,7 @@ pub fn is_recoverable(message: &str) -> bool {
 }
 
 /// The part of the window a panic's backtrace came from, by the first frame in one of the app's areas
-/// (C# `FailedAction`): the preview, the notetracks, the table, Compare, the Explorer, the Inspector, saving, the
+/// (C# `FailedAction`): the preview, the notetracks, the table, Compare, the Explorer, an asset's links, saving, the
 /// editor.
 pub fn area_of_stack(backtrace: &str) -> Option<&'static str> {
     for line in backtrace.lines() {
@@ -72,14 +72,12 @@ fn area_of_path(path: &str) -> Option<&'static str> {
         "The preview"
     } else if starts("notetracks::") {
         "The notetracks"
-    } else if starts("table::") {
-        "The table"
     } else if starts("compare::") {
         "Compare"
     } else if starts("explorer::") {
         "The Explorer"
-    } else if starts("editor::inspector") {
-        "The Inspector"
+    } else if starts("editor::links") {
+        "The asset's links"
     } else if starts("persist::save") {
         "Saving"
     } else if starts("editor::") || starts("cells::") {
@@ -278,13 +276,12 @@ mod tests {
 
     #[test]
     fn ap_boot_13_the_area_is_named_from_the_first_frame_in_one() {
-        let trace = "   0: std::panicking::begin_panic\n   1: apex::chrome::crash::guarded\n   2: apex::editor::inspector::used_by\n   3: apex::editor::form::row\n   4: apex::workbench::render";
-        assert_eq!(area_of_stack(trace), Some("The Inspector"));
+        let trace = "   0: std::panicking::begin_panic\n   1: apex::chrome::crash::guarded\n   2: apex::editor::links::used_by\n   3: apex::editor::form::row\n   4: apex::workbench::render";
+        assert_eq!(area_of_stack(trace), Some("The asset's links"));
         assert_eq!(area_of_stack("   1: apex::preview::pane::Pane::paint::{{closure}}"), Some("The preview"));
         assert_eq!(area_of_stack("   1: apex::persist::save::Persist::apply_result"), Some("Saving"));
         assert_eq!(area_of_stack("   1: apex::editor::Editor::history"), Some("The editor"));
         assert_eq!(area_of_stack("   1: apex::explorer::Explorer::rebuild"), Some("The Explorer"));
-        assert_eq!(area_of_stack("   1: apex::table::Table::new\n  2: apex::compare::x"), Some("The table"));
         assert_eq!(area_of_stack("   1: apex::notetracks::strip::paint"), Some("The notetracks"));
         assert_eq!(area_of_stack("   1: apex::compare::x"), Some("Compare"));
         // Frames outside the app's areas, and crates whose names merely end in "apex", name nothing.

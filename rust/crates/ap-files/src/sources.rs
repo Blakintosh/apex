@@ -169,6 +169,8 @@ pub fn split_waves(sources: Vec<GdtSource>) -> (Vec<GdtSource>, Vec<GdtSource>) 
 /// One drain of a wave: files in catalog order, `done` of `total` read so far.
 pub struct WaveBatch {
     pub loads: Vec<GdtLoad>,
+    /// Each load's file marks as read (the GDT's, its `.gdtx`'s), for the snapshot of the install.
+    pub marks: Vec<(Option<crate::snapshot::Mark>, Option<crate::snapshot::Mark>)>,
     pub unreadable: Vec<Unreadable>,
     pub done: usize,
     pub total: usize,
@@ -187,7 +189,7 @@ impl Default for DrainTiming {
     }
 }
 
-type Ready = std::collections::BTreeMap<usize, (GdtLoad, Option<Unreadable>)>;
+type Ready = std::collections::BTreeMap<usize, (crate::snapshot::Entry, Option<Unreadable>)>;
 
 /// Reads one wave on all cores while the calling thread hands finished files to `emit` every `timing.every`, at most
 /// `timing.max_files` at a time, then the tail all at once (AP-DATA-32). Files reach `emit` in catalog order, so the
@@ -206,7 +208,7 @@ pub fn load_wave(
     }
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().max(2)).min(total);
     let next = AtomicUsize::new(0);
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, GdtLoad, Option<Unreadable>)>();
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, crate::snapshot::Entry, Option<Unreadable>)>();
     std::thread::scope(|scope| {
         for _ in 0..threads {
             let tx = tx.clone();
@@ -215,12 +217,16 @@ pub fn load_wave(
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(source) = sources.get(i) else { break };
-                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_one(source, enc, guard)));
+                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_entry(source, enc, guard)));
                     let (load, bad) = read.unwrap_or_else(|_| {
-                        let empty = GdtLoad {
-                            name: source.relative_name.clone(),
-                            path: Some(source.full_path.clone()),
-                            ..GdtLoad::default()
+                        let empty = crate::snapshot::Entry {
+                            load: GdtLoad {
+                                name: source.relative_name.clone(),
+                                path: Some(source.full_path.clone()),
+                                ..GdtLoad::default()
+                            },
+                            mark: None,
+                            sidecar_mark: None,
                         };
                         let bad = Unreadable {
                             path: source.full_path.clone(),
@@ -239,11 +245,12 @@ pub fn load_wave(
         let mut ready = Ready::new();
         let (mut received, mut handed) = (0usize, 0usize);
         let mut drain = |ready: &mut Ready, handed: &mut usize, done: usize, limit: usize| {
-            let mut batch = WaveBatch { loads: Vec::new(), unreadable: Vec::new(), done, total };
+            let mut batch = WaveBatch { loads: Vec::new(), marks: Vec::new(), unreadable: Vec::new(), done, total };
             while batch.loads.len() < limit
-                && let Some((load, bad)) = ready.remove(handed)
+                && let Some((entry, bad)) = ready.remove(handed)
             {
-                batch.loads.push(load);
+                batch.marks.push((entry.mark, entry.sidecar_mark));
+                batch.loads.push(entry.load);
                 batch.unreadable.extend(bad);
                 *handed += 1;
             }
@@ -303,27 +310,49 @@ pub fn reindex_many(paths: &[PathBuf], enc: GdtEncoding) -> Vec<std::io::Result<
 }
 
 fn load_one(source: &GdtSource, enc: GdtEncoding, guard: &WriteGuard) -> (GdtLoad, Option<Unreadable>) {
+    let (entry, bad) = load_entry(source, enc, guard);
+    (entry.load, bad)
+}
+
+/// Reads and indexes one GDT and its `.gdtx`, with each file's length and last-write time as read (what the
+/// snapshot of the install keeps, `crate::snapshot`).
+pub fn load_entry(source: &GdtSource, enc: GdtEncoding, guard: &WriteGuard) -> (crate::snapshot::Entry, Option<Unreadable>) {
+    use crate::snapshot::{Entry, Mark};
+    let mark = |stamp: &GdtStamp| Mark::new(stamp.content.length, stamp.last_write);
     let sidecar_path = ap_model::sidecar::path_for(&source.full_path);
     let recovered = crate::save::recover_removed_sidecar(&sidecar_path, guard);
-    let sidecar = GdtStamp::read(&sidecar_path).ok().map(|(stamp, bytes)| SidecarLoad {
-        path: sidecar_path.clone(),
-        stamp: Some(stamp.content),
-        assets: index(&bytes, enc),
-        recovered,
+    let mut sidecar_mark = None;
+    let sidecar = GdtStamp::read(&sidecar_path).ok().map(|(stamp, bytes)| {
+        sidecar_mark = Some(mark(&stamp));
+        SidecarLoad { path: sidecar_path.clone(), stamp: Some(stamp.content), assets: index(&bytes, enc), recovered }
     });
     match GdtStamp::read(&source.full_path) {
         Ok((stamp, bytes)) => (
-            GdtLoad {
-                name: source.relative_name.clone(),
-                path: Some(source.full_path.clone()),
-                stamp: Some(stamp.content),
-                assets: index(&bytes, enc),
-                sidecar,
+            Entry {
+                load: GdtLoad {
+                    name: source.relative_name.clone(),
+                    path: Some(source.full_path.clone()),
+                    stamp: Some(stamp.content),
+                    assets: index(&bytes, enc),
+                    sidecar,
+                },
+                mark: Some(mark(&stamp)),
+                sidecar_mark,
             },
             None,
         ),
         Err(e) => (
-            GdtLoad { name: source.relative_name.clone(), path: Some(source.full_path.clone()), stamp: None, assets: Vec::new(), sidecar },
+            Entry {
+                load: GdtLoad {
+                    name: source.relative_name.clone(),
+                    path: Some(source.full_path.clone()),
+                    stamp: None,
+                    assets: Vec::new(),
+                    sidecar,
+                },
+                mark: None,
+                sidecar_mark,
+            },
             Some(Unreadable { path: source.full_path.clone(), name: source.relative_name.clone(), error: e.to_string() }),
         ),
     }

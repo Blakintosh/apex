@@ -8,5 +8,4 @@ g_explorer_key = { median_ms = 4.46, what = "Explorer: an arrow step" }
 g_open_asset = { median_ms = 16.35, what = "open a weapon (arrow onto it, warm)" }
 g_palette_open = { median_ms = 12.74, what = "Ctrl+P opens Quick Open" }
 g_edit_keystroke = { median_ms = 12.37, what = "a keystroke in a property field, weapon open" }
-g_table_open = { median_ms = 52.52, what = "Open results as table (305 rows) to its first cells" }
 g_preview_open = { median_ms = 11.28, what = "arrive at a model that was just previewed" }

@@ -3,14 +3,21 @@
 //! the editor its kind takes (`widgets`), and sends every edit through the store, so undo, change counts and the
 //! problem index stay one truth.
 //!
-//! Splits: `form` (pure: sections, states, views, lines), `number` and `values` (pure: number stepping, colours, file
-//! paths), `widgets` (the value editors and their events), `render` (header, view tabs, rail, form) and `inspector`.
+//! Splits: `form` (pure: sections, states, views, lines), `deck` (pure: the lines as the control deck draws them:
+//! flags, LOD cards, the falloff curve), `number` and `values` (pure: number stepping, colours, file
+//! paths), `widgets` (the value editors and their events), `render` (header, view tabs, rail, form) and `links`.
 
+mod bounds;
 mod buttons;
+mod deck;
 mod enablers;
+#[allow(
+    dead_code,
+    reason = "the deck draws the form now: form's own current_section and walk_target stay with their tests"
+)]
 pub(crate) mod form;
 mod goto;
-mod inspector;
+mod links;
 mod keys;
 pub(crate) mod number;
 mod picker;
@@ -19,6 +26,8 @@ mod records;
 mod extensions;
 pub(crate) mod slots;
 mod render;
+mod surface;
+mod transient;
 pub(crate) mod values;
 pub(crate) mod widgets;
 mod views;
@@ -58,7 +67,7 @@ pub enum EditorEvent {
     Edited,
     /// A line for the status bar.
     Status(SharedString),
-    /// Open another asset as the preview tab (a reference followed, the parent, an Inspector link).
+    /// Open another asset as the preview tab (a reference followed, the parent, a row of Uses, Used by or Family).
     Open(RecordId),
     /// Run a command from the catalogue (the ⋯ menu, Compare).
     Run(Command),
@@ -79,6 +88,16 @@ struct Header {
     parent_missing: bool,
 }
 
+/// What narrows the form besides the view and the query, and how the keyboard gets back to the query.
+#[derive(Clone, Copy, Debug, Default)]
+struct Narrow {
+    /// The Surface filter (surface.rs): off by default, offered for a material; narrows the view to its surface rows.
+    surface: bool,
+    /// The keyboard left the filter for the rows (↓, Search all properties): Esc in a row with nothing to put back
+    /// returns it to the filter, the query kept.
+    back_to_filter: bool,
+}
+
 pub struct AssetEditor {
     pub id: RecordId,
     document: Entity<Document>,
@@ -93,13 +112,18 @@ pub struct AssetEditor {
     /// Each property's own value (the asset holds the key), for the Set view and the filter.
     own: Vec<Option<String>>,
     counts: Counts,
+    /// The form's lines (the xanim panel's cards read them) and the deck drawn from them, one list row per deck line.
+    /// Only `set_lines` writes either, so the two never part.
     lines: Vec<Line>,
+    deck: Vec<deck::DeckLine>,
     list: FlowListState,
     view: View,
     filter: Entity<TextInput>,
     /// The filter as applied (lower case, trimmed); typing applies 150 ms after it stops.
     query: String,
     filter_task: Option<Task<()>>,
+    /// The Surface filter, and where Esc in a row goes back to.
+    narrow: Narrow,
     /// Rows brought into the Set view by hand (Add property, an edit made there).
     revealed: HashSet<usize>,
     /// Rows edited since the view or filter last changed: they stay where they are (AP-EDT-21).
@@ -112,34 +136,27 @@ pub struct AssetEditor {
     label_column: Option<LabelColumn>,
     /// How many rows showed when the label column was fitted: the deffile's rules showing or hiding rows fit it again.
     label_fit_for: usize,
-    /// Extension sections folded to their heading (AP-EDT-23), and what each folding section held when last counted.
+    /// Sections folded to their heading: by hand from the heading, or an extension's while it holds nothing (AP-EDT-23);
+    /// and what each folding-while-empty section held when last counted.
     folded: HashSet<usize>,
     set_counts: HashMap<usize, usize>,
     /// The row whose editor held the keyboard when last drawn: a Tab into another row selects it (AP-EDT-24).
     last_focus: Option<usize>,
     widgets: HashMap<usize, Widget>,
-    inspector: bool,
+    recent_colors: RecentColors,
+    /// An xanim's properties panel is on (Ctrl+Shift+B).
+    panel: bool,
     /// A shipped asset's tab: read-only, with the stock header, banner and Uses list (stock/panel.rs).
     pub(crate) stock: Option<crate::stock::panel::StockPanel>,
     focus: titanium::actions::FocusHandle,
-    /// The Inspector column as a pane F6 can land on (AP-WIN-17).
-    inspector_focus: titanium::actions::FocusHandle,
     /// The store revision the states were computed at.
     synced: u64,
     /// A file picker in flight (a newer pick replaces it).
     browse: Option<Task<()>>,
-    /// The Inspector column's own view (cached), and a count bumped when what it shows moved without the store, the
-    /// selection or the view moving (a stock asset's panel).
-    inspector_view: Entity<inspector::InspectorView>,
-    inspector_gen: u64,
     /// The header and toolbar, the form, and an xanim's panel, as views of their own (views.rs).
     header_view: Entity<views::PieceView>,
     form_view: Entity<views::PieceView>,
     panel_view: Entity<views::PieceView>,
-    /// The Inspector's links and the store revision they were worked out at.
-    links: Option<(u64, std::rc::Rc<inspector::Links>)>,
-    /// The Inspector's links tab: 0 Uses, 1 Used by, 2 Family (AP-EDT-27).
-    links_tab: usize,
     // ── Extensions (extensions.rs, records.rs): the type's extension schemas and each record table's view state ──
     ext_schemas: Arc<Vec<ap_ext::ExtensionSchema>>,
     /// The off lines, notices and exports of the asset's extensions, worked out with its states.
@@ -173,6 +190,11 @@ pub struct AssetEditor {
     epoch: Arc<AtomicU64>,
     /// The xanim editor's dock and panel (anim_panel/), made on its first draw.
     anim: Option<anim_panel::AnimUi>,
+    // ── Transient marks (transient.rs): the row the last jump landed on with its flash's pulse, and the header's copy
+    // confirmation with when it went up and the timer that clears it ──
+    arrival: Option<(usize, u64)>,
+    confirmed: Option<(&'static str, ap_model::record::Timestamp)>,
+    confirm_clear: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -180,12 +202,13 @@ impl AssetEditor {
     pub fn new(
         document: Entity<Document>,
         id: RecordId,
-        inspector: bool,
+        panel: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let opened = clock::now();
         let filter = cx.new(|cx| text_input("Filter properties", window, cx));
+        let mut registry = document.read(cx).extensions.clone();
         let subscriptions = vec![
             cx.subscribe_in(&filter, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
                 match event {
@@ -198,8 +221,15 @@ impl AssetEditor {
                     _ => {}
                 }
             }),
-            cx.observe_in(&document, window, |this: &mut Self, document, window, cx| {
-                if document.read(cx).store.revision() != this.synced {
+            cx.observe_in(&document, window, move |this: &mut Self, document, window, cx| {
+                let doc = document.read(cx);
+                if !Arc::ptr_eq(&registry, &doc.extensions) && doc.store.record(this.id).is_live() {
+                    registry = doc.extensions.clone();
+                    this.rebuild(cx);
+                    cx.emit(EditorEvent::Restructured);
+                    return;
+                }
+                if doc.store.revision() != this.synced {
                     if !document.read(cx).store.record(this.id).is_live() {
                         // The asset was deleted under the tab: the workbench closes it (AP-EDT-36).
                         this.synced = document.read(cx).store.revision();
@@ -213,7 +243,6 @@ impl AssetEditor {
         let header = Self::header_of(&document.read(cx).store, id);
         let stock = document.read(cx).store.is_stock(id).then(crate::stock::panel::StockPanel::default);
         let me = cx.entity();
-        let inspector_view = cx.new(|cx| inspector::InspectorView::new(&me, cx));
         let header_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Header, false, cx));
         let form_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Form, true, cx));
         let panel_view = cx.new(|cx| views::PieceView::new(&me, views::Piece::Panel, true, cx));
@@ -232,11 +261,13 @@ impl AssetEditor {
             own: Vec::new(),
             counts: Counts::default(),
             lines: Vec::new(),
+            deck: Vec::new(),
             list: FlowListState::new(0),
             view: View::All,
             filter,
             query: String::new(),
             filter_task: None,
+            narrow: Narrow::default(),
             revealed: HashSet::new(),
             sticky: HashSet::new(),
             as_list: HashSet::new(),
@@ -248,20 +279,16 @@ impl AssetEditor {
             set_counts: HashMap::new(),
             last_focus: None,
             widgets: HashMap::new(),
-            inspector,
+            recent_colors: RecentColors::new(),
+            panel,
             stock,
             focus: cx.focus_handle(),
-            inspector_focus: cx.focus_handle(),
             synced: u64::MAX,
             browse: None,
-            links: None,
-            links_tab: 0,
             ext_schemas: Arc::default(),
             ext_decor: Default::default(),
             records: HashMap::new(),
             parts: HashMap::new(),
-            inspector_view,
-            inspector_gen: 0,
             header_view,
             form_view,
             panel_view,
@@ -280,10 +307,13 @@ impl AssetEditor {
             enabling: HashSet::new(),
             epoch: Arc::new(AtomicU64::new(0)),
             anim: None,
+            arrival: None,
+            confirmed: None,
+            confirm_clear: None,
             _subscriptions: subscriptions,
         };
         editor.build(cx);
-        editor.list.reset(editor.lines.len());
+        editor.list.reset(editor.deck.len());
         editor.report_open_time(opened, window, cx);
         editor
     }
@@ -319,8 +349,6 @@ impl AssetEditor {
     pub fn set_stock(&mut self, panel: crate::stock::panel::StockPanel, cx: &mut Context<Self>) {
         if self.stock.as_ref() != Some(&panel) {
             self.stock = Some(panel);
-            self.links = None;
-            self.inspector_gen += 1;
             cx.notify();
         }
     }
@@ -334,10 +362,8 @@ impl AssetEditor {
         self.label_column = None;
         self.folded.clear();
         self.set_counts.clear();
-        self.links = None;
-        self.inspector_gen += 1;
         self.build(cx);
-        self.list.reset(self.lines.len());
+        self.list.reset(self.deck.len());
         cx.notify();
     }
 
@@ -359,8 +385,9 @@ impl AssetEditor {
         self.header.name.clone()
     }
 
-    pub fn set_inspector(&mut self, shown: bool, cx: &mut Context<Self>) {
-        self.inspector = shown;
+    /// Shows or hides an xanim's properties panel.
+    pub fn set_panel(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.panel = shown;
         cx.notify();
     }
 
@@ -437,6 +464,7 @@ impl AssetEditor {
         };
         self.states = states;
         self.own = own;
+        self.mark_inverted_ranges();
         self.ext_decor = ext.as_ref().map(|e| e.decor(&self.form, install.as_deref())).unwrap_or_default();
         let own_of = |i: usize| self.own[i].clone();
         // The deffile's rules showed or hid rows: the label column fits the labels shown now (AP-EDT-42).
@@ -471,10 +499,26 @@ impl AssetEditor {
                 cx.notify();
             }
         });
-        self.lines = self.compute_lines();
+        let lines = self.compute_lines();
+        self.set_lines(lines);
         let requests = probes.into_inner();
         if !requests.is_empty() {
             self.probe_files(requests, cx);
+        }
+    }
+
+    /// A stored range whose minimum is above its maximum (bounds.rs) is a problem of its minimum, unless it has one
+    /// already: it counts, the Problems view lists it, and the rail marks its section.
+    fn mark_inverted_ranges(&mut self) {
+        for i in 0..self.form.props.len() {
+            let Some((bounds::Bound::Min, max)) = bounds::pair_of(&self.form, i) else { continue };
+            let (min_st, max_st) = (&self.states[i], &self.states[max]);
+            if min_st.problem.is_some() || min_st.hidden || max_st.hidden {
+                continue;
+            }
+            if let Some(problem) = bounds::problem(&min_st.value, &max_st.value) {
+                self.states[i].problem = Some(problem);
+            }
         }
     }
 
@@ -494,7 +538,7 @@ impl AssetEditor {
         if !self.document.read(cx).store.record(self.id).is_live() {
             return;
         }
-        let before = std::mem::take(&mut self.lines);
+        let before = std::mem::take(&mut self.deck);
         self.compute(cx);
         self.splice_lines(&before);
         cx.notify();
@@ -511,6 +555,7 @@ impl AssetEditor {
             as_list: &self.as_list,
             buttons: &places,
             folded: &self.folded,
+            surface: self.surface_on(),
         };
         let lines = form::lines(&self.form, &self.states, &own_of, &filter);
         extensions::decorate(lines, &self.ext_decor, self.view)
@@ -550,14 +595,16 @@ impl AssetEditor {
                 self.sticky.clear();
                 self.selected = None;
                 self.label_column = None;
-                self.folded.clear();
+                // Sections folded by hand stay folded when the deffile lays the form out again (found by name).
+                let folded: HashSet<String> = self.folded.iter().filter_map(|&s| self.form.sections.get(s)).map(|x| x.name.clone()).collect();
+                self.folded = form.sections.iter().enumerate().filter(|(_, x)| folded.contains(&x.name)).map(|(s, _)| s).collect();
                 self.set_counts.clear();
             }
             self.form = form;
         }
         self.header = Self::header_of(&self.document.read(cx).store, self.id);
         self.forget_enablers();
-        let before = std::mem::take(&mut self.lines);
+        let before = std::mem::take(&mut self.deck);
         self.compute(cx);
         self.splice_lines(&before);
         self.sync_widgets(window, cx);
@@ -567,10 +614,10 @@ impl AssetEditor {
 
     /// Tells the list which lines changed, so the rest keep their realized rows and the scroll position holds: only
     /// the runs that differ are spliced, or the list starts over when there are more than 24 (AP-EDT-32).
-    fn splice_lines(&self, before: &[Line]) {
-        match form::splice_plan(before, &self.lines) {
+    fn splice_lines(&self, before: &[deck::DeckLine]) {
+        match deck::splice_plan(before, &self.deck) {
             form::Splice::Same => {}
-            form::Splice::Reset => self.list.reset(self.lines.len()),
+            form::Splice::Reset => self.list.reset(self.deck.len()),
             form::Splice::Runs(runs) => {
                 for (start, end, count) in runs {
                     self.list.splice(start, end, count);
@@ -587,15 +634,23 @@ impl AssetEditor {
     }
 
     /// Works the lines out again and splices what differs.
-    fn resplice(&mut self) {
-        let before = std::mem::take(&mut self.lines);
-        self.lines = self.compute_lines();
+    pub(super) fn resplice(&mut self) {
+        let before = std::mem::take(&mut self.deck);
+        let lines = self.compute_lines();
+        self.set_lines(lines);
         self.splice_lines(&before);
     }
 
-    /// A folding section's heading toggle: opens or folds it.
+    /// The form's lines are now `lines`, and the deck is drawn from them again. The list is told right after, by
+    /// `splice_lines` or a reset.
+    fn set_lines(&mut self, lines: Vec<Line>) {
+        self.lines = lines;
+        self.deck = deck::build(&self.form, &self.states, &self.lines);
+    }
+
+    /// A section heading's fold toggle: opens or folds it.
     pub(super) fn toggle_section(&mut self, s: usize, cx: &mut Context<Self>) {
-        if !self.folded.remove(&s) && self.form.sections.get(s).is_some_and(|x| x.collapsible) {
+        if !self.folded.remove(&s) && s < self.form.sections.len() {
             self.folded.insert(s);
         }
         self.resplice();
@@ -651,9 +706,68 @@ impl AssetEditor {
 
     fn apply_filter(&mut self, query: String, cx: &mut Context<Self>) {
         if self.query != query {
+            if query.is_empty() {
+                self.narrow.back_to_filter = false;
+            }
             self.query = query;
             self.relist(cx);
         }
+    }
+
+    // ── The Surface filter (surface.rs) ──
+
+    /// How many surface rows the Surface chip offers: 0 when it isn't offered (not a material, or none shown).
+    pub(super) fn surface_count(&self) -> usize {
+        if !surface::offered_for(&self.header.kind) {
+            return 0;
+        }
+        surface::count(&self.form, &|i| self.states.get(i).is_none_or(|s| s.hidden))
+    }
+
+    /// The Surface filter applies now: switched on, and offered for this asset.
+    fn surface_on(&self) -> bool {
+        self.narrow.surface && surface::offered_for(&self.header.kind)
+    }
+
+    /// The Surface chip: narrows the view to the material's surface rows, or shows them all again.
+    pub(super) fn set_surface(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.narrow.surface != on {
+            self.narrow.surface = on;
+            self.relist(cx);
+        }
+    }
+
+    /// Search all properties, from a filtered view that found nothing: the view widens to All and the Surface filter
+    /// goes off, the query stays, and the keyboard goes to the first row found; Esc from there returns to the filter.
+    pub(super) fn search_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = View::All;
+        self.narrow.surface = false;
+        self.relist(cx);
+        if deck::first_field(&self.deck).is_some() {
+            self.narrow.back_to_filter = true;
+            // The empty state still owns the focus until the virtual list replaces it.
+            self.focus_form(window, cx);
+            cx.on_next_frame(window, |e, window, cx| {
+                if e.narrow.back_to_filter && e.focus.is_focused(window) {
+                    e.focus_first_row(window, cx);
+                }
+            });
+        } else {
+            self.focus_filter(window, cx);
+        }
+    }
+
+    /// Esc in a row with nothing typed to put back, after the keyboard came from the filter: back to the filter with
+    /// the query as it was. False when it didn't come from there.
+    fn escape_to_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.narrow.back_to_filter || self.query.is_empty() {
+            return false;
+        }
+        self.narrow.back_to_filter = false;
+        self.filter_open = true;
+        cx.notify();
+        self.filter.update(cx, |input, cx| input.focus(window, cx));
+        true
     }
 
     /// F6: the keyboard goes to the form (chrome/).
@@ -661,27 +775,24 @@ impl AssetEditor {
         self.focus.focus(window, cx);
     }
 
-    /// What the right column holds beside this asset now (AP-SHELL-26).
-    pub(crate) fn right_contents(&self, cx: &App) -> crate::chrome::layout::Right {
-        let maximized = crate::preview::maximized(cx);
-        crate::chrome::layout::right_contents(
-            true,
-            self.is_anim_tab(),
-            self.inspector && !maximized,
-            crate::preview::is_docked(self.id, cx),
-            crate::preview::has_preview(cx),
-            crate::preview::docked_recoil(self.id, cx),
-        )
+    /// What the card holds on this editor's right now (AP-SHELL-26) in a window `window` wide: an xanim's properties
+    /// panel, while it is on and fits beside the notetracks (else the editor switches between the two).
+    pub(crate) fn right_contents(&self, window: f32, cx: &App) -> crate::chrome::layout::Right {
+        let alongside = self.is_anim_tab() && crate::chrome::anim_alongside(window, cx);
+        crate::chrome::layout::right_contents(true, self.is_anim_tab(), self.anim_panel_on(cx), alongside)
     }
 
-    /// The pane the keyboard is in, for F6: the preview, the Inspector, an xanim's properties, else the editor.
+    /// An xanim's properties are on (Ctrl+Shift+B), and not tucked away by the Preview layout.
+    pub(crate) fn anim_panel_on(&self, cx: &App) -> bool {
+        self.panel && !crate::preview::maximized(cx)
+    }
+
+    /// The pane of this editor the keyboard is in, for F6: an xanim's properties, else the editor.
     pub(crate) fn focused_pane(&self, window: &Window, cx: &App) -> Option<crate::chrome::panes::Pane> {
         use crate::chrome::panes::Pane;
-        if crate::preview::preview_has_focus(window, cx) {
-            Some(Pane::Preview)
-        } else if self.inspector_focus.contains_focused(window, cx) {
-            Some(Pane::Inspector)
-        } else if self.anim_panel_focus().is_some_and(|f| f.contains_focused(window, cx)) {
+        // Beside the notetracks the properties are a pane of their own; behind the switch they are the editor's.
+        let beside = self.right_contents(f32::from(window.bounds().size.width), cx) == crate::chrome::layout::Right::Properties;
+        if beside && self.anim_panel_focus().is_some_and(|f| f.contains_focused(window, cx)) {
             Some(Pane::Properties)
         } else if self.focus.contains_focused(window, cx) {
             Some(Pane::Editor)
@@ -694,16 +805,12 @@ impl AssetEditor {
     pub(crate) fn focus_pane(&self, pane: crate::chrome::panes::Pane, window: &mut Window, cx: &mut Context<Self>) {
         use crate::chrome::panes::Pane;
         match pane {
-            Pane::Editor | Pane::Explorer => self.focus_form(window, cx),
-            Pane::Preview => {
-                crate::preview::focus_preview(window, cx);
-            }
-            Pane::Inspector => self.inspector_focus.focus(window, cx),
             Pane::Properties => {
                 if let Some(f) = self.anim_panel_focus() {
                     f.focus(window, cx);
                 }
             }
+            _ => self.focus_form(window, cx),
         }
     }
 
@@ -814,7 +921,7 @@ impl AssetEditor {
                     .iter()
                     .map(|c| {
                         let (label, default) = match self.form.find(&c.key) {
-                            Some(i) => (self.form.props[i].def.label.clone(), self.form.props[i].def.default.clone()),
+                            Some(i) => (parts::part_name(&self.form.props[i].def), self.form.props[i].def.default.clone()),
                             None => (c.key.clone(), String::new()),
                         };
                         (label, if undo { c.before.clone() } else { c.after.clone() }, default)
@@ -874,9 +981,7 @@ impl AssetEditor {
             if self.view == View::Set {
                 self.revealed.insert(i);
             }
-            let before = std::mem::take(&mut self.lines);
-            self.lines = self.compute_lines();
-            self.splice_lines(&before);
+            self.resplice();
             self.line_of(i)
         });
         if let Some(line) = line {
@@ -886,18 +991,22 @@ impl AssetEditor {
         cx.notify();
     }
 
-    /// The line showing property `i` (its own row, its vector's, or its section's matrix).
+    /// The deck line showing property `i` (its own row, its flags', its LOD card's, its vector's, or its section's
+    /// matrix).
     fn line_of(&self, i: usize) -> Option<usize> {
-        let section = self.form.props.get(i)?.section;
-        self.lines.iter().position(|l| match l {
-            Line::Prop(p) => *p == i,
-            Line::Vector(parts) => parts.contains(&i),
-            Line::Matrix(s) => {
-                *s == section
-                    && self.form.sections[*s].grid.as_ref().is_some_and(|g| grid_holds(g, &self.form.props[i].def.key))
-            }
-            _ => false,
-        })
+        deck::line_of(&self.deck, &self.form, i)
+    }
+
+    /// The selected property's key and the value its field shows, when it shows one (Find assets with this value).
+    pub fn selected_value(&self) -> Option<(String, String)> {
+        let p = self.selected?;
+        let (prop, st) = (self.form.props.get(p)?, self.states.get(p)?);
+        (!st.hidden && !st.value.trim().is_empty()).then(|| (prop.def.key.clone(), st.value.clone()))
+    }
+
+    /// Why Find assets with this value can't run; `None` when it can.
+    pub fn find_by_value_reason(&self) -> Option<&'static str> {
+        find_reason(self.selected.is_some(), self.selected_value().is_some())
     }
 
     fn select(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -930,7 +1039,7 @@ impl AssetEditor {
             Command::UndoAllChanges => self.undo_all(window, cx),
             Command::GoToParent => self.open_parent(cx),
             Command::GoToReference => self.follow_focused(window, cx),
-            Command::CopyName => cx.write_to_clipboard(ClipboardItem::new_string(self.header.name.to_string())),
+            Command::CopyName => self.copy_name(cx),
             _ => {}
         }
     }
@@ -941,6 +1050,27 @@ impl AssetEditor {
         if let Some(parent) = rec.parent().and_then(|p| store.find_typed(rec.type_name(), p)) {
             cx.emit(EditorEvent::Open(parent));
         }
+    }
+}
+
+/// Why Find assets with this value can't run: it needs a property picked, and a value in it to look for.
+pub(crate) fn find_reason(selected: bool, has_value: bool) -> Option<&'static str> {
+    match (selected, has_value) {
+        (false, _) => Some("Click a property first"),
+        (true, false) => Some("The selected property has no value to look for"),
+        (true, true) => None,
+    }
+}
+
+/// What the menu calls Find assets with this value for a picked property: "Find assets with damage = 30", a long
+/// value cut short.
+pub(crate) fn find_label(key: &str, value: &str) -> String {
+    const ROOM: usize = 32;
+    let value = value.trim();
+    if value.chars().count() > ROOM {
+        format!("Find assets with {key} = {}…", value.chars().take(ROOM).collect::<String>().trim_end())
+    } else {
+        format!("Find assets with {key} = {value}")
     }
 }
 

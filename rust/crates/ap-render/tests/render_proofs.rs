@@ -491,3 +491,208 @@ fn ap_prev_42_a_baked_sky_lights_like_the_led_and_a_sky_that_cant_draw_lights_as
     assert!(env.light_error(&nothing).is_some());
     assert_eq!(env.lighting(&nothing).ssi_name, day.ssi_name);
 }
+
+/// Per pixel of a depth-to-alpha frame: how far it is from the nearest pixel that is the model's (`model`) or the
+/// sky's (not), in pixels, capped at `reach`; 0 on such a pixel itself.
+fn distance_from(on: &Image, model: bool, reach: u32) -> Vec<u32> {
+    let (w, h) = (on.width as i32, on.height as i32);
+    let is_model = |x: i32, y: i32| on.pixel(x as u32, y as u32)[3] == 255;
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            if is_model(x, y) == model {
+                return 0;
+            }
+            let r = reach as i32;
+            let mut best = reach;
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx >= 0 && ny >= 0 && nx < w && ny < h && is_model(nx, ny) == model {
+                        best = best.min(dx.unsigned_abs().max(dy.unsigned_abs()));
+                    }
+                }
+            }
+            best
+        })
+        .collect()
+}
+
+#[test]
+fn the_skybox_blur_softens_the_sky_alone_and_off_is_the_byte_identical_frame() {
+    let Some(mut rig) = rig() else { return };
+    rig.r.model = Some(rig.plain());
+    // The alpha says which pixels are the model's.
+    rig.r.depth_to_alpha = true;
+    let plain = rig.shoot();
+    rig.r.skybox_blur = 0.0;
+    assert_eq!(rig.shoot().rgba, plain.rgba, "0%: the pass is not run");
+    rig.r.skybox_blur = 0.5;
+    let soft = rig.shoot();
+    assert_ne!(soft.rgba, plain.rgba, "50%: the frame changes");
+    assert_eq!(rig.shoot().rgba, soft.rgba, "and is drawn the same every time");
+
+    // Not one of the model's own pixels changes (those SMAA can reach from the outline aside: 4 pixels in).
+    let from_sky = distance_from(&plain, false, 6);
+    let from_model = distance_from(&plain, true, 12);
+    let px = |i: &Image, n: usize| [i.rgba[n * 4], i.rgba[n * 4 + 1], i.rgba[n * 4 + 2]];
+    let pixels = (SIZE * SIZE) as usize;
+    let inside: Vec<usize> = (0..pixels).filter(|&n| from_sky[n] >= 4).collect();
+    assert!(inside.len() > 200, "the sphere fills a good part of the frame: {}", inside.len());
+    let changed = inside.iter().filter(|&&n| px(&soft, n) != px(&plain, n)).count();
+    assert_eq!(changed, 0, "of {} pixels inside the model", inside.len());
+    let alpha = |i: &Image| i.rgba.iter().skip(3).step_by(4).copied().collect::<Vec<u8>>();
+    assert_eq!(alpha(&soft), alpha(&plain), "and its coverage is the same");
+
+    // The sky is smoother: less difference between neighbours, away from the model's outline.
+    let roughness = |i: &Image| {
+        let mut sum = 0u64;
+        for y in 0..SIZE {
+            for x in 0..SIZE - 1 {
+                let (a, b) = ((y * SIZE + x) as usize, (y * SIZE + x + 1) as usize);
+                if from_model[a] >= 4 && from_model[b] >= 4 {
+                    sum += (0..3).map(|c| u64::from(px(i, a)[c].abs_diff(px(i, b)[c]))).sum::<u64>();
+                }
+            }
+        }
+        sum
+    };
+    let (rough, smooth) = (roughness(&plain), roughness(&soft));
+    eprintln!("sky roughness: {rough} sharp, {smooth} at 50%");
+    assert!(smooth * 2 < rough || rough == 0, "the sky's detail is blurred away");
+
+    // No halo: beside the model the blurred sky is the sky a model-less frame blurs to, not the frame's clear colour
+    // leaking out from under the model.
+    rig.r.model = None;
+    let sky_soft = rig.shoot();
+    let ring: Vec<usize> = (0..pixels).filter(|&n| (4..=8).contains(&from_model[n])).collect();
+    let far: Vec<usize> = (0..pixels).filter(|&n| from_model[n] >= 12).collect();
+    let mean = |set: &[usize]| set.iter().map(|&n| (0..3).map(|c| f64::from(px(&soft, n)[c].abs_diff(px(&sky_soft, n)[c]))).sum::<f64>() / 3.0).sum::<f64>() / set.len().max(1) as f64;
+    eprintln!("blurred sky with and without the model: {:.2} beside it ({} px), {:.2} far from it ({} px)", mean(&ring), ring.len(), mean(&far), far.len());
+    assert!(mean(&far) < 0.5, "far from the model the sky is blurred as if it were not there");
+    assert!(mean(&ring) < 6.0, "beside it too, near enough: no halo");
+
+    // More blur reaches further; and off again is the plain frame, byte for byte.
+    rig.r.model = Some(rig.plain());
+    rig.r.skybox_blur = 1.0;
+    let studio = roughness(&rig.shoot());
+    eprintln!("sky roughness at 100%: {studio}");
+    assert!(studio <= smooth);
+    rig.r.skybox_blur = 0.0;
+    assert_eq!(rig.shoot().rgba, plain.rgba, "back at 0% the frame is the plain one");
+}
+
+#[test]
+fn a_studio_or_solid_background_hides_the_sky_alone_and_the_skybox_is_the_byte_identical_frame() {
+    use ap_render::passes::background::Background;
+    let Some(mut rig) = rig() else { return };
+    rig.r.model = Some(rig.plain());
+    rig.r.depth_to_alpha = true;
+    let plain = rig.shoot();
+    rig.r.background = Background::Skybox;
+    assert_eq!(rig.shoot().rgba, plain.rgba, "the skybox is APE's frame");
+
+    let from_sky = distance_from(&plain, false, 6);
+    let px = |i: &Image, n: usize| [i.rgba[n * 4], i.rgba[n * 4 + 1], i.rgba[n * 4 + 2]];
+    let pixels = (SIZE * SIZE) as usize;
+    let inside: Vec<usize> = (0..pixels).filter(|&n| from_sky[n] >= 4).collect();
+    let from_model = distance_from(&plain, true, 6);
+    let outside: Vec<usize> = (0..pixels).filter(|&n| from_model[n] >= 4).collect();
+    assert!(!inside.is_empty() && !outside.is_empty());
+    let alpha = |i: &Image| i.rgba.iter().skip(3).step_by(4).copied().collect::<Vec<u8>>();
+    for background in [Background::Studio { grid: false }, Background::Studio { grid: true }, Background::Solid { shade: 0.25 }] {
+        // The blur is for the sky only: set, it changes nothing behind another background.
+        rig.r.skybox_blur = 0.0;
+        rig.r.background = background;
+        let shot = rig.shoot();
+        rig.r.skybox_blur = 0.8;
+        assert_eq!(rig.shoot().rgba, shot.rgba, "{background:?}: the blur isn't run");
+        assert_eq!(rig.shoot().rgba, shot.rgba, "{background:?}: drawn the same every time");
+        assert_ne!(shot.rgba, plain.rgba, "{background:?}: the sky is gone");
+        // The model is lit and shaded as under the sky: not one of its pixels changes, nor its coverage.
+        let changed = inside.iter().filter(|&&n| px(&shot, n) != px(&plain, n)).count();
+        assert_eq!(changed, 0, "{background:?}: of {} pixels inside the model", inside.len());
+        assert_eq!(alpha(&shot), alpha(&plain), "{background:?}: the same coverage");
+        // What is behind it is neutral grey.
+        let grey = outside.iter().all(|&n| {
+            let [r, g, b] = px(&shot, n);
+            r.abs_diff(g) <= 2 && g.abs_diff(b) <= 2
+        });
+        assert!(grey, "{background:?}: a neutral background");
+        if let Background::Solid { .. } = background {
+            let first = px(&shot, outside[0]);
+            assert!(outside.iter().all(|&n| px(&shot, n).iter().zip(first).all(|(a, b)| a.abs_diff(b) <= 1)), "one grey");
+            // 25% grey on screen, near enough through the game's tonemap.
+            assert!((50..=80).contains(&first[0]), "the shade lands near its level: {first:?}");
+        }
+    }
+    rig.r.skybox_blur = 0.0;
+    rig.r.background = Background::Skybox;
+    assert_eq!(rig.shoot().rgba, plain.rgba, "back on the skybox the frame is the plain one");
+}
+
+#[test]
+fn a_loader_is_drawn_only_where_nothing_is_on_screen_on_the_live_clock_and_never_in_a_deterministic_frame() {
+    use ap_render::preview::loader;
+    let Some(mut rig) = rig() else { return };
+    rig.r.model = Some(rig.plain());
+    let plain = rig.shoot();
+    let loader_on = |rig: &Rig| rig.r.stats.lock().unwrap().loader;
+    let ms = Duration::from_millis;
+    // The loader's clock, stepped by hand; a load whose loader came up at 1 s.
+    let at = |rig: &mut Rig, t: u64| rig.r.loader_time = Some(ms(t));
+    at(&mut rig, 2000);
+
+    // Deterministic frames (`time_override`, as the rig and every capture sets it): told a load is showing, nothing.
+    rig.r.loading_since = Some(ms(1000));
+    assert_eq!(rig.shoot().rgba, plain.rgba, "a frame with its time set never has a loader");
+    assert!(!loader_on(&rig));
+
+    // On the live clock, with the model on screen: a reload leaves the render alone, byte for byte, all through.
+    rig.r.time_override = None;
+    let live = rig.shoot();
+    for step in 0..6 {
+        at(&mut rig, 2000 + step * 400);
+        assert_eq!(rig.shoot().rgba, live.rgba, "a reload never draws over the model");
+        assert!(!loader_on(&rig));
+    }
+    rig.r.loading_since = None;
+    assert_eq!(rig.shoot().rgba, live.rgba, "and its end is no event either");
+
+    // With nothing on screen: the loader, which is the whole picture (the theme's dark viewport, its dots and its
+    // network).
+    rig.r.model = None;
+    let sky = rig.shoot();
+    at(&mut rig, 10_000);
+    rig.r.loading_since = Some(ms(9000));
+    let cold = rig.shoot();
+    assert!(loader_on(&rig));
+    let (max, mean) = diff(&cold, &sky);
+    eprintln!("cold loader over the empty frame: max {max} mean {mean:.2}");
+    assert!(mean > 20.0, "the loader replaces the empty frame");
+    let dark = cold.rgba.chunks_exact(4).filter(|p| p[0] < 70 && p[1] < 70 && p[2] < 90).count();
+    assert!(dark * 10 > cold.rgba.len() / 4 * 9, "{dark} pixels are the empty viewport's colour");
+    // The same moment is the same frame: the loader is its clock's and nothing else's; and it moves with the clock.
+    assert_eq!(rig.shoot().rgba, cold.rgba);
+    at(&mut rig, 12_000);
+    assert_ne!(rig.shoot().rgba, cold.rgba);
+    // The user's choice of no animation: the plain frame.
+    rig.r.loader_animated = false;
+    assert_eq!(rig.shoot().rgba, sky.rgba, "Minimal: no loader");
+    rig.r.loader_animated = true;
+
+    // The model lands: the loader fades over a moment, and then the fresh frame is there, byte for byte.
+    at(&mut rig, 14_000);
+    rig.r.loading_since = Some(ms(13_000));
+    rig.shoot();
+    rig.r.loading_since = None;
+    rig.r.model = Some(rig.plain());
+    rig.shoot();
+    assert!(loader_on(&rig), "the fade is the loader's last moment");
+    at(&mut rig, 14_000 + loader::FADE_OUT.as_millis() as u64 / 2);
+    let fading = rig.shoot();
+    assert!(loader_on(&rig) && diff(&fading, &live).0 > 0, "half way through it");
+    at(&mut rig, 14_000 + loader::FADE_OUT.as_millis() as u64);
+    assert_eq!(rig.shoot().rgba, live.rgba, "settled: the fresh frame, byte for byte");
+    assert!(!loader_on(&rig));
+}

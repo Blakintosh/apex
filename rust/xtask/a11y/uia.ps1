@@ -128,8 +128,8 @@ switch ($Mode) {
         $els = All-Elements
         # GPUI cannot say 'disabled' to UI Automation; the harness takes the names Chase's own tree lists as disabled.
         # Until Chase lists them, the controls known to be disabled in the state a11y-open.chase leaves (nothing to undo,
-        # no changes, no weapon to fire, nothing to lock); their reasons are tooltips.
-        $disabled = @([string][char]0x21B6, [string][char]0x21B7, 'No changes', 'Fire', 'Reset', 'Lock the preview to what it shows now, even when you change assets')
+        # no weapon to fire, nothing to lock); their reasons are tooltips.
+        $disabled = @([string][char]0x21B6, [string][char]0x21B7, 'Fire', 'Reset', 'Lock the preview to what it shows now, even when you change assets')
         if ($DisabledFile -and (Test-Path $DisabledFile)) { $disabled += @(Get-Content -Encoding UTF8 $DisabledFile) }
         $actionable = 'Invoke', 'Toggle', 'ExpandCollapse', 'SelectionItem', 'Value', 'RangeValue', 'Selection', 'Scroll'
         foreach ($e in $els) {

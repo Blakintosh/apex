@@ -197,6 +197,10 @@ impl Workbench {
 
     fn opened_from_link(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
         self.open_asset(id, false, window, cx);
+        // The tree shows it too when the search lets it; a hidden one stays hidden (Show in tree asks).
+        if let Some(row) = self.explorer.update(cx, |e, cx| e.reveal_if_listed(id, cx)) {
+            self.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
+        }
         let name = self.document.as_ref().map(|d| d.read(cx).store.record(id).name().to_owned()).unwrap_or_default();
         self.set_note(format!("Opened {name} from a link").into(), cx);
     }

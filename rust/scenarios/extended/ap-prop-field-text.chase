@@ -1,9 +1,9 @@
 # AP-PROP-37/-41/-44/-73: an extension row's tooltip names its extension; the key-matrix switch says what the grid is.
-expect role:status | value ~ Loaded
-click role:textinput "Search assets"
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
 type h1_ak47_mp
 key enter
-expect role:status | value ~ Opened h1_ak47_mp
+expect role:status "Status" | value ~ Opened h1_ak47_mp
 click role:textinput "Filter properties"
 type wtEnabled
 # AP-PROP-11: a toggle reads On or Off and a click flips it between 1 and 0 (the stored value).

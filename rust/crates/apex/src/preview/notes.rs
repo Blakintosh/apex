@@ -5,6 +5,7 @@ use ap_audio::NotetrackMarker;
 use ap_model::record::RecordId;
 use titanium::prelude::*;
 
+use super::anim::ReviewRange;
 use super::pane::Pane;
 use super::subjects::Kind;
 
@@ -18,14 +19,154 @@ pub struct AnimView {
     pub label: SharedString,
 }
 
-/// The preview of `record`'s own xanim (made when its tab opened), wherever it shows: compact, docked or popped out.
+/// The xanim tab retains its clip and export cues even while Preview is pinned to a different subject.
 pub fn anim_pane(record: RecordId, cx: &App) -> Option<Entity<Pane>> {
     let hub = super::hub(cx)?;
     let pane = hub.read(cx).own.get(&record).cloned()?;
     (pane.read(cx).kind == Kind::Anim).then_some(pane)
 }
 
+/// Secondary actions for the timing controls and a row's context menu. The callbacks use
+/// the row that opened the menu, even if the playhead has since moved.
+pub fn review_menu(pane: &Entity<Pane>, sound: Option<(&str, i32)>, cx: &App) -> Vec<MenuEntry> {
+    let (repeat, same) = pane.read(cx).review_options();
+    let mut entries = Vec::new();
+    if let Some((key, frame)) = sound {
+        let (solo, dry) = (pane.downgrade(), pane.downgrade());
+        let (one, sample) = (key.to_owned(), key.to_owned());
+        entries.push(MenuEntry::item("Play around · Solo this sound", move |_, cx| {
+            solo.update(cx, |p, cx| p.review_note(frame, Some(one.clone()), cx)).ok();
+        }));
+        entries.push(MenuEntry::item("Hear original WAV", move |_, cx| {
+            dry.update(cx, |p, cx| p.audition_sample(&sample, true, cx)).ok();
+        }));
+        entries.push(MenuEntry::Separator);
+    }
+    let (range, take, fresh) = (pane.downgrade(), pane.downgrade(), pane.downgrade());
+    entries.push(MenuEntry::item("Repeat range", move |_, cx| {
+        range.update(cx, |p, cx| p.set_review_options(!repeat, same, cx)).ok();
+    }).checked(repeat));
+    entries.push(MenuEntry::item("Keep the same take", move |_, cx| {
+        take.update(cx, |p, cx| p.set_review_options(repeat, !same, cx)).ok();
+    }).checked(same));
+    if same {
+        entries.push(MenuEntry::item("Pick a fresh take next time", move |_, cx| {
+            fresh.update(cx, |p, cx| p.fresh_take(cx)).ok();
+        }));
+    }
+    entries
+}
+
 impl Pane {
+    pub fn highlight_note(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        if self.highlighted_note != key {
+            self.highlighted_note = key;
+            cx.notify();
+        }
+    }
+
+    /// A retained, hidden clip has no render clock ticks. It mustn't start playback or sound.
+    pub(super) fn transport_visible(&self, cx: &Context<Self>) -> bool {
+        self.hub.upgrade().is_some_and(|hub| {
+            let h = hub.read(cx);
+            !h.off && h.current.as_ref().is_some_and(|p| p.entity_id() == cx.entity().entity_id())
+        })
+    }
+
+    /// Run the same transport as Play, with a temporary range and a silent return to the event.
+    pub fn play_around(&mut self, frame: i32, cx: &mut Context<Self>) {
+        self.review_note(frame, None, cx);
+    }
+
+    fn review_note(&mut self, frame: i32, solo: Option<String>, cx: &mut Context<Self>) {
+        if !self.transport_visible(cx) {
+            return;
+        }
+        let Some(range) = self.anim.as_ref().and_then(|a| ReviewRange::around(frame, a.last_frame, a.duration)) else { return };
+        self.set_playing(false, cx);
+        if let Some(a) = &mut self.anim {
+            a.timeline.set_repeat_take(a.repeat_take);
+            a.timeline.set_solo(solo);
+            a.review = Some(range);
+        }
+        self.set_playing(true, cx);
+    }
+
+    fn review_options(&self) -> (bool, bool) {
+        self.anim.as_ref().map_or((false, false), |a| (a.repeat_range, a.repeat_take))
+    }
+
+    fn set_review_options(&mut self, repeat_range: bool, repeat_take: bool, cx: &mut Context<Self>) {
+        if let Some(a) = &mut self.anim {
+            a.repeat_range = repeat_range;
+            a.repeat_take = repeat_take;
+            a.timeline.set_repeat_take(repeat_take && (!a.playing || a.review.is_some()));
+            cx.notify();
+        }
+    }
+
+    /// Audition just this action, independently of other actions at the same frame.
+    pub fn audition_note(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.audition_sample(key, false, cx);
+    }
+
+    fn audition_sample(&mut self, key: &str, dry: bool, cx: &mut Context<Self>) {
+        if !self.transport_visible(cx) {
+            return;
+        }
+        self.set_playing(false, cx);
+        if let Some(a) = &mut self.anim {
+            a.timeline.silence();
+            a.timeline.set_repeat_take(a.repeat_take);
+            if dry {
+                a.timeline.audition_dry(key);
+            } else {
+                a.timeline.audition(key);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Keep the result out of the marker collection: audio feedback mustn't invalidate
+    /// the event list or interrupt an in-progress field edit.
+    pub fn sound_details(&self, key: &str) -> Option<String> {
+        use ap_audio::timeline::SoundOutcome;
+        let timeline = &self.anim.as_ref()?.timeline;
+        let marker = timeline.markers().iter().find(|m| m.id.as_deref() == Some(key))?;
+        use ap_audio::SoundState;
+        match marker.sound_state {
+            SoundState::UnknownAlias => return Some("Unknown alias · no matching name in share/raw/sound/aliases".into()),
+            SoundState::NoRawFile => return Some("Missing WAV · no raw file in sound_assets".into()),
+            SoundState::Undecodable => return Some("Cannot decode file · preview supports PCM and float WAV".into()),
+            SoundState::Pending => return Some("Looking up alias…".into()),
+            SoundState::None => return None,
+            SoundState::Playable => {}
+        }
+        match timeline.last_outcome(key) {
+            Some(SoundOutcome::Started(take)) => Some(take.describe()),
+            Some(SoundOutcome::SkippedByChance { chance, .. }) => Some(format!("Skipped this time · {:.0}% chance to play", chance * 100.)),
+            _ => marker.variants.first().map(|v| v.describe()),
+        }
+    }
+
+    fn fresh_take(&mut self, cx: &mut Context<Self>) {
+        if let Some(a) = &mut self.anim {
+            a.timeline.fresh_take();
+            cx.notify();
+        }
+    }
+
+    /// Move only the pose during a retime. The editor commits the note once on release.
+    pub fn retime_preview(&mut self, frame: i32, cx: &mut Context<Self>) {
+        self.set_playing(false, cx);
+        let Some(a) = &mut self.anim else { return };
+        a.park(frame);
+        if let Some(v) = &self.view {
+            v.handle.request_redraw();
+        }
+        cx.notify();
+    }
+
     /// The transport, once a clip is loaded.
     pub fn anim_view(&self) -> Option<AnimView> {
         let a = self.anim.as_ref()?;
@@ -59,11 +200,9 @@ impl Pane {
     /// A press on the lanes that scrubs began: playback pauses for it (resumed by [`Pane::end_scrub`]).
     pub fn begin_scrub(&mut self, cx: &mut Context<Self>) {
         let Some(a) = &mut self.anim else { return };
-        if a.scrubbing {
+        if !a.scrub_begin() {
             return;
         }
-        a.scrubbing = true;
-        a.resume_after_scrub |= a.playing;
         a.timeline.scrub_pressed();
         a.timeline.set_scrubbing(true);
         self.set_playing(false, cx);
@@ -79,9 +218,8 @@ impl Pane {
         if !a.scrubbing {
             return;
         }
-        a.scrubbing = false;
         a.timeline.set_scrubbing(false);
-        if std::mem::take(&mut a.resume_after_scrub) {
+        if a.scrub_end() {
             self.set_playing(true, cx);
         }
     }

@@ -68,9 +68,7 @@ impl AssetEditor {
             self.view = View::Set;
             self.relist(cx);
         } else {
-            let before = std::mem::take(&mut self.lines);
-            self.lines = self.compute_lines();
-            self.splice_lines(&before);
+            self.resplice();
         }
         self.reveal(i, window, cx);
         self.ensure_widget(i, window, cx);

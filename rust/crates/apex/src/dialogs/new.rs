@@ -79,7 +79,11 @@ impl NewDialog {
             dialog.fill_types(bench, cx);
             let options: Vec<ChoiceOption> = dialog.types.iter().map(|t| ChoiceOption::new(t.clone())).collect();
             let at = dialog.type_at;
-            let field = cx.new(|cx| ChoiceField::new("Type", options, at, window, cx));
+            let field = cx.new(|cx| {
+                let mut f = ChoiceField::new("Type", options, at, window, cx);
+                f.set_boxed(true, cx);
+                f
+            });
             subs.push(cx.subscribe_in(&field, window, |this: &mut Self, _, ChoiceEvent::Pick(i), window, cx| {
                 this.type_at = Some(*i);
                 this.error = None;

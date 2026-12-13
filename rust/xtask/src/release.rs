@@ -29,7 +29,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     let tag = format!("v{version}");
     println!("version {version}, tag {tag}");
 
-    let dirty = git(&repo, &["status", "--porcelain", "--untracked-files=no"])?;
+    let dirty = git(&repo, &["status", "--porcelain"])?;
     if dirty.trim().is_empty() {
         println!("tree clean");
     } else {
@@ -188,6 +188,9 @@ pub fn release_rustflags(repo: &Path, existing: &str) -> String {
     }
     if let Some(h) = cargo_home() {
         flags.push(format!("--remap-path-prefix={h}=/cargo"));
+    }
+    if let Some(parent) = repo.parent().filter(|p| p.components().any(|c| matches!(c, std::path::Component::Normal(_)))) {
+        flags.push(format!("--remap-path-prefix={}=/src", parent.display()));
     }
     flags.push(format!("--remap-path-prefix={}=/_", repo.display()));
     flags.push("-Clink-arg=/PDBALTPATH:Apex.pdb".to_owned());
@@ -369,14 +372,38 @@ mod tests {
             r#"{"release":"apex","components":[{"id":"apex","files":[{"path":"bin/asseteditor_modtools.exe","source":"bin/Apex.exe"}]}]}"#,
         )
         .unwrap_or_default();
-        let written = pack_manifest(&components, &stage, "0.5.0").unwrap_or_default();
+        let written = pack_manifest(&components, &stage, "1.0.0").unwrap_or_default();
         let text = std::fs::read_to_string(&written).unwrap_or_default();
-        assert!(text.contains("\"version\": \"0.5.0\""), "{text}");
+        assert!(text.contains("\"version\": \"1.0.0\""), "{text}");
         assert!(text.contains("\"size\": 3"), "{text}");
         assert!(text.contains(&hex(&Sha256::digest(b"exe"))), "{text}");
         // A second run sees apex.json as a stray file no component names.
         std::fs::write(stage.join("stray.txt"), b"x").unwrap_or_default();
-        assert!(pack_manifest(&components, &stage, "0.5.0").is_err());
+        assert!(pack_manifest(&components, &stage, "1.0.0").is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ap_shots_76_the_real_components_json_packs_as_bo3mt_components_1_with_its_capability() {
+        let dir = std::env::temp_dir().join(format!("apex-xtask-real-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin")).unwrap_or_default();
+        std::fs::write(dir.join("bin/Apex.exe"), b"exe").unwrap_or_default();
+        let written = pack_manifest(&repo_root().join("components.json"), &dir, "1.0.0");
+        let packed: Value = written
+            .ok()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(packed["schema"], "bo3mt.components/1");
+        assert_eq!(packed["release"], "apex");
+        assert_eq!(packed["version"], "1.0.0");
+        let apex = &packed["components"][0];
+        assert_eq!(apex["provides"], json!(["editor.apex-ext@1"]));
+        // Both modes' entries hash the one staged exe.
+        for file in apex["files"].as_array().into_iter().flatten() {
+            assert_eq!(file["size"], 3, "{file}");
+            assert_eq!(file["sha256"], hex(&Sha256::digest(b"exe")), "{file}");
+        }
     }
 }

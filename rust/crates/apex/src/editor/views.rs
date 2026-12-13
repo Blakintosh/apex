@@ -1,11 +1,11 @@
 //! The editor's pieces drawn as views of their own, so a frame that changes one piece redraws that piece and reuses the
-//! others from the last frame: a keystroke or the caret's blink in a field redraws the form, not the Inspector; typing in
+//! others from the last frame: a keystroke or the caret's blink in a field redraws the form, not the header; typing in
 //! the Explorer, the status bar or the preview redraws none of them.
 //!
 //! How GPUI caches decides the shape. A cached view's last frame is reused until the view is notified (a view notified
 //! marks its ancestors too). A cached view that redraws redraws every cached view inside it, so caching pays only under a
 //! view that is not cached itself. So the editor is not cached: it lays its pieces out every frame, which is cheap, and
-//! the heavy pieces under it are (`cached_grow`, the Inspector's `cached_view_px`).
+//! the heavy pieces under it are (`cached_grow`).
 //!
 //! What keeps a cached piece from going stale: each one follows the editor, so every `cx.notify()` on the editor redraws
 //! it, exactly as when everything redrew; a piece's own events (a scroll, a hover, a keystroke in one of its fields)

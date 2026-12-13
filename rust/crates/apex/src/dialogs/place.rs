@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use ap_model::query;
 use ap_model::record::{GdtId, RecordId};
-use titanium::message::Choice;
+use titanium::message::{Choice, Message};
 use titanium::prelude::*;
 
 use super::what;
@@ -312,7 +312,7 @@ impl Workbench {
             format!("Can't delete {name}: {first_name} still references it.")
         } else {
             format!(
-                "Can't delete {name}: {} assets still reference it. The Inspector's “Used by” list has all of them.",
+                "Can't delete {name}: {} assets still reference it. Used by…, in its More actions menu, lists them.",
                 query::group_thousands(referrers.len())
             )
         };
@@ -363,21 +363,60 @@ impl Workbench {
         let Some(doc) = &self.document else { return };
         let store = &doc.read(cx).store;
         let names: Vec<&str> = ids.iter().map(|&i| store.record(i).name()).collect();
-        if !names.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(names.join("\n")));
+        if names.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(names.join("\n")));
+        // The open asset's own name: its header says "Copied", where the eye is (the editor's own Copy name does too).
+        if ids.as_slice() == self.tabs.active_id().as_slice()
+            && let Some(editor) = self.active_editor()
+        {
+            editor.update(cx, |e, cx| e.confirm_copied(cx));
         }
     }
 
     /// Reveal in Explorer (Alt+F1): the groups holding the asset open, its row is selected and scrolled to.
+    /// A search that hides the asset is cleared only once the user agrees; the list takes the keyboard either way.
     pub(crate) fn reveal_asset(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(row) = self.explorer.update(cx, |e, cx| e.reveal_if_listed(id, cx)) {
+            self.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
+            self.explorer.update(cx, |e, cx| {
+                e.focus_pending = true;
+                cx.notify();
+            });
+            cx.notify();
+            return;
+        }
+        if !self.explorer.read(cx).has_search(cx) {
+            return self.clear_and_reveal(id, window, cx);
+        }
         let name = self.document.as_ref().map(|d| d.read(cx).store.record(id).name().to_owned()).unwrap_or_default();
-        let (row, cleared) = self.explorer.update(cx, |e, cx| e.reveal(id, window, cx));
+        let text = format!("The Explorer's search hides {name}. Clear it to show {name} in the tree?");
+        let me = cx.entity();
+        Message::new("Clear the search?", text).confirm("Clear search").open(window, cx, move |choice, window, cx| {
+            if choice == Choice::Primary {
+                me.update(cx, |b, cx| b.clear_and_reveal(id, window, cx));
+            }
+        });
+    }
+
+    fn clear_and_reveal(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.document.as_ref().map(|d| d.read(cx).store.record(id).name().to_owned()).unwrap_or_default();
+        // Through Show, so the list as it was stays one click away (the Explorer's Back).
+        let top = self.tree_top_row(cx);
+        let had_filter = self.explorer.read(cx).has_filter();
+        let row = self.explorer.update(cx, |e, cx| e.show_hidden(id, top, window, cx));
+        let cleared = had_filter && !self.explorer.read(cx).has_filter();
         if let Some(row) = row {
             self.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
         }
         if cleared {
             self.set_note(cleared_search_line(&name).into(), cx);
         }
+        self.explorer.update(cx, |e, cx| {
+            e.focus_pending = true;
+            cx.notify();
+        });
         cx.notify();
     }
 }
@@ -396,7 +435,7 @@ pub(crate) fn gdt_pin_line(gdt: &str, pinned: bool) -> String {
 
 /// Reveal cleared a search that hid the asset.
 pub(crate) fn cleared_search_line(name: &str) -> String {
-    format!("Cleared the search to show {name}")
+    format!("Cleared the search to show {name}. Back in the Explorer puts it back")
 }
 
 #[cfg(test)]
@@ -409,6 +448,6 @@ mod pin_tests {
         assert_eq!(pin_line("wpn_ar", false), "Unpinned wpn_ar from Explorer");
         assert_eq!(gdt_pin_line("ar.gdt", true), "Pinned ar.gdt to the top of the Explorer");
         assert_eq!(gdt_pin_line("ar.gdt", false), "Unpinned ar.gdt");
-        assert_eq!(cleared_search_line("wpn_ar"), "Cleared the search to show wpn_ar");
+        assert_eq!(cleared_search_line("wpn_ar"), "Cleared the search to show wpn_ar. Back in the Explorer puts it back");
     }
 }

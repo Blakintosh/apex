@@ -2,7 +2,7 @@
 # "Re-open a previewed model", 50 ms). Models are the fixture's xmodels, grouped by type; each arrow opens the next.
 
 timeout 90000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 timeout 3000
 click role:button "Group by"
 click role:menuitem "Group by type"

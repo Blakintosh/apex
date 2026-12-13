@@ -3,7 +3,7 @@
 # 125k-asset corpus of the C# gate is a human row (see results/, "Human rows"), run on the real install.
 
 timeout 90000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 timeout 3000
 
 gate palette_letter peak warmup 5 runs 30 "Ctrl+P opens Quick Open"
@@ -30,12 +30,13 @@ gate palette_letter peak warmup 5 runs 30 "Command palette: letter"
 end
 key escape
 
-gate search_menu_letter peak warmup 5 runs 30 "Ctrl+Shift+F opens the search menu"
+# The search dropdown is gone (the Filters box under the asset list took its place): Ctrl+Shift+F puts the keyboard in
+# the Name filter, and each letter typed there narrows the list. Both keep the dropdown's budget.
+gate search_menu_letter peak warmup 5 runs 30 "Ctrl+Shift+F goes to the Name filter"
   time key ctrl-shift-f
-  after key escape
 end
 key ctrl-shift-f
-gate search_menu_letter peak warmup 5 runs 30 "Search menu: letter"
+gate search_menu_letter peak warmup 5 runs 30 "Name filter: letter"
   before every 7 key ctrl-a
   time type ar_an94
 end

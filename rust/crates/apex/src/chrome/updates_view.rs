@@ -171,17 +171,12 @@ fn status_line(updates: Entity<Updates>) -> MenuEntry {
 fn check_line(updates: Entity<Updates>) -> MenuEntry {
     let confirm = updates.clone();
     MenuEntry::element(true, move |_, cx| {
+        // Plain text like the menu's other lines; the line itself is the button (its confirm, below).
         let app = &updates.read(cx).app;
-        let button = Button::new("update-check-now", app.check_now_text()).kind(ButtonKind::Ghost).size(ControlSize::Compact);
-        let button = if app.check_now_enabled() {
-            let updates = updates.clone();
-            button.on_click(move |_, _, cx| updates.update(cx, |u, cx| u.check_now(false, cx)))
-        } else {
-            button.disabled("Checking…")
-        };
-        hstack().child(button).into_any_element()
+        let fg = if app.check_now_enabled() { Fg::Default } else { Fg::Muted };
+        text(Text::Body, app.check_now_text()).fg(fg).into_any_element()
     })
-    // Enter on the line checks too, and leaves the menu open (AP-UPD-10).
+    // A click or Enter on the line checks, and leaves the menu open (AP-UPD-10).
     .on_confirm(move |_, cx| {
         if confirm.read(cx).app.check_now_enabled() {
             confirm.update(cx, |u, cx| u.check_now(false, cx));

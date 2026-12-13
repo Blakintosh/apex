@@ -75,6 +75,13 @@ pub fn is_sound_action(action: &str) -> bool {
     matches!(action, "Sound" | "2D Sound" | "Vox" | "Start looping sound")
 }
 
+/// The actions that stop a sound by alias (xanim.awi gives each a "Sound Alias" first parameter): the preview
+/// silences that alias's sounds, looping or not.
+#[must_use]
+pub fn is_stop_sound_action(action: &str) -> bool {
+    matches!(action, "Stop Sound" | "Stop looping sound")
+}
+
 /// The used actions of an xanim entry (any whose action is set and not "None"), placed on the clip's frames.
 /// `export_notes` resolves `useexistingnote`; `last_frame` places shutdown notes.
 #[must_use]
@@ -281,6 +288,8 @@ mod tests {
             assert!(is_sound_action(a));
         }
         assert!(!is_sound_action("sound") && !is_sound_action("Play Fx"));
+        assert!(is_stop_sound_action("Stop Sound") && is_stop_sound_action("Stop looping sound"));
+        assert!(!is_stop_sound_action("Sound") && !is_sound_action("Stop Sound"));
         let f =
             fields(&[("customnote0action", "Sound"), ("customnote1action", "Vox"), ("customnote1actionparam1", "v")]);
         let m = read_gdt_notes(&f, &[], 10);

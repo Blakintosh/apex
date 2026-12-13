@@ -15,6 +15,9 @@ pub struct Leak {
 /// The strings a release must not hold: each path in its backslash, doubled-backslash and slash forms.
 pub fn forbidden(repo: &Path, user_profile: Option<&str>, cargo_home: Option<&str>) -> Vec<String> {
     let mut paths: Vec<String> = vec![repo.to_string_lossy().into_owned()];
+    if let Some(parent) = repo.parent().filter(|p| p.components().any(|c| matches!(c, std::path::Component::Normal(_)))) {
+        paths.push(parent.to_string_lossy().into_owned());
+    }
     paths.extend(user_profile.map(str::to_owned));
     paths.extend(cargo_home.map(str::to_owned));
     let mut out = Vec::new();
@@ -84,10 +87,9 @@ mod tests {
     #[test]
     fn ap_shots_76_ascii_hits_ignore_case_and_name_the_needle() {
         let leaks = scan(b"xx j:\\github\\APEX-PUBLIC\\rust\\x.rs xx", &needles());
-        assert_eq!(leaks.len(), 1);
-        assert_eq!(leaks[0].needle, "J:\\Github\\apex-public");
-        assert!(!leaks[0].wide);
-        assert!(leaks[0].context.contains("rust"));
+        assert!(leaks.iter().any(|l| l.needle == "J:\\Github\\apex-public" && !l.wide && l.context.contains("rust")));
+        let sibling = scan(b"xx j:\\github\\titanium-kit\\crates\\titanium\\src\\lib.rs xx", &needles());
+        assert!(sibling.iter().any(|l| l.needle == "J:\\Github" && !l.wide && l.context.contains("titanium-kit")));
     }
 
     #[test]

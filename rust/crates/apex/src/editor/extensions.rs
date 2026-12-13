@@ -42,13 +42,15 @@ pub(super) struct Decor {
 }
 
 /// The form's lines with the off lines first (the plain form only) and each notice under its section's heading. A
-/// section with no rows under its heading (folded, emptied by a filter) shows no notice.
+/// section with no rows under its heading (folded, emptied by a filter) shows no notice. A form a filter has emptied
+/// gets no off line either: the list is then empty, so it says that nothing matches, where a lone off line left the
+/// pane blank.
 pub(super) fn decorate(lines: Vec<Line>, decor: &Decor, view: View) -> Vec<Line> {
     if decor.off.is_empty() && decor.notices.is_empty() {
         return lines;
     }
     let mut out = Vec::with_capacity(lines.len() + decor.off.len());
-    if view == View::All {
+    if view == View::All && !lines.is_empty() {
         out.extend((0..decor.off.len()).map(Line::Off));
     }
     for (k, line) in lines.iter().enumerate() {
@@ -170,6 +172,8 @@ impl AssetEditor {
         let status = ap_ext::export::copied_status(export, manifest.display_title(), &name, &text);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         cx.emit(EditorEvent::Status(status.into()));
+        // The export lands on the clipboard: the header says so where the user is looking.
+        self.confirm(super::transient::COPIED, cx);
     }
 
     /// The extensions with an export that are on for the asset: (id, command name, tooltip) (the palette's `>` list).
@@ -300,6 +304,7 @@ mod tests {
             [Line::Off(0), Line::Section(0), Line::Prop(0), Line::Section(1), Line::Notice(1, 0), Line::Notice(1, 1), Line::Prop(1)]
         );
         assert_eq!(decorate(lines, &decor, View::Set)[0], Line::Section(0), "no off line outside the plain form");
+        assert!(decorate(Vec::new(), &decor, View::All).is_empty(), "a form a filter emptied stays empty, so it says so");
         let folded = decorate(vec![Line::Section(0), Line::Section(1)], &decor, View::All);
         assert!(!folded.iter().any(|l| matches!(l, Line::Notice(..))), "a heading with nothing under it shows no notice");
         let last = decorate(vec![Line::Section(1)], &decor, View::All);

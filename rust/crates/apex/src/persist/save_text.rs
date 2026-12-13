@@ -87,6 +87,22 @@ fn is_failure(s: SaveStatus) -> bool {
     matches!(s, SaveStatus::Locked | SaveStatus::ReadOnly | SaveStatus::Invalid | SaveStatus::Failed)
 }
 
+/// The line when nothing was written: the files named, so the GDTs still holding unsaved changes are plain.
+pub fn not_saved_line(files: &[String]) -> String {
+    if files.is_empty() { NOT_SAVED.to_owned() } else { format!("Not saved: {}. Your changes are still here.", names(files)) }
+}
+
+/// A file's message with the file named, unless it already names it ("b.gdt is in use by another program.").
+pub fn naming_file(message: &str, file: &str) -> String {
+    if file.is_empty() || message.to_lowercase().contains(&file.to_lowercase()) {
+        message.to_owned()
+    } else if message.is_empty() {
+        format!("Apex couldn't save {file}.")
+    } else {
+        format!("{file}: {message}")
+    }
+}
+
 /// Reads a save's results (in plan order). `assets_saved` is the commit's count of assets in written files.
 pub fn report(plan: &SavePlan, result: &SaveResult, assets_saved: usize) -> SaveReport {
     let files = &result.files;
@@ -129,19 +145,36 @@ pub fn report(plan: &SavePlan, result: &SaveResult, assets_saved: usize) -> Save
         return SaveReport { line: saved_line, not_saved: false, alert: None, conflicts };
     };
     let f = &files[failed];
+    // Every file left unwritten, not only the first failure: one held back by another's failure still has changes.
+    let unsaved: Vec<String> = (0..files.len())
+        .filter(|&i| i == failed || is_failure(files[i].status) || files[i].status == SaveStatus::NotWritten)
+        .map(|i| file_name(&files[i]))
+        .collect();
     let (line, not_saved) = match saved_line {
-        None => (Some(NOT_SAVED.to_owned()), true),
-        Some(s) => (Some(format!("{s}. Not saved: {}", file_name(f))), false),
+        None => (Some(not_saved_line(&unsaved)), true),
+        Some(s) => (Some(format!("{s}. Not saved: {}", names(&unsaved))), false),
     };
     let retry = matches!(f.status, SaveStatus::Locked | SaveStatus::ReadOnly | SaveStatus::Failed);
     // Named by file: a .gdtx saved without its GDT is the one case where "GDTs" would say less than happened.
+    let message = naming_file(&f.message, &file_name(f));
     let text = match saved_files.len() {
-        0 => f.message.clone(),
-        1 => format!("Saved {}, but not all: {}", saved_files[0].0, f.message),
-        n => format!("Saved {} files, but not all: {}", group_thousands(n), f.message),
+        0 => message,
+        1 => format!("Saved {}, but not all: {message}", saved_files[0].0),
+        n => format!("Saved {} files, but not all: {message}", group_thousands(n)),
     };
-    let detail =
-        f.detail.iter().chain(&f.problems).filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n");
+    // The other files left unwritten say why in the tooltip, after the first failure's own detail.
+    let others = (0..files.len())
+        .filter(|&i| i != failed && (is_failure(files[i].status) || files[i].status == SaveStatus::NotWritten))
+        .map(|i| naming_file(&files[i].message, &file_name(&files[i])));
+    let detail = f
+        .detail
+        .iter()
+        .chain(&f.problems)
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .chain(others)
+        .collect::<Vec<_>>()
+        .join("\n");
     SaveReport { line, not_saved, alert: Some(SaveAlert { text, detail, retry }), conflicts }
 }
 

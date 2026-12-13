@@ -1,5 +1,6 @@
 //! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
 
+mod brand;
 mod cells;
 #[cfg(test)]
 mod boot_tests;
@@ -22,7 +23,6 @@ mod persist;
 mod preview;
 mod start;
 mod stock;
-mod table;
 mod tabs;
 #[cfg(test)]
 mod test_assets;
@@ -51,7 +51,15 @@ fn main() {
     if links::forward(&links) {
         return;
     }
+    // ── Load (workbench/loading.rs): the install starts loading now, on its own thread, while GPUI starts and the
+    // window is made; the workbench takes the load over when it exists. Sample data loads nothing. ──
+    let early = (!chrome::sample::requested()).then(|| workbench::start_early_load(&persist::settings::open_early()));
     titanium::app::application().run(move |cx: &mut App| {
+        clock::mark("main: app running");
+        ap_render::renderer::set_timeline(clock::mark);
+        if let Some(early) = early {
+            cx.set_global(early);
+        }
         // ui.json first: the theme and where the window was come from it (AP-SET-08, AP-WIN-12).
         persist::settings::load(cx);
         // Text size (issue #1): the zoom is set before any window opens, so the first frame is at the saved size.
@@ -59,6 +67,7 @@ fn main() {
         let saved = persist::settings::snapshot(cx);
         let theme = chrome::theme::choose(&saved.theme, titanium::theme::system_is_dark(cx), chrome::theme::high_contrast());
         titanium::init(theme, cx);
+        chrome::theme::share(cx);
         // Text smoothing (Settings): grayscale unless it was turned off for ClearType.
         dialogs::settings::apply_text_smoothing(saved.grayscale_text, cx);
         chrome::theme::sync_contrast(cx);
@@ -67,11 +76,8 @@ fn main() {
         dialogs::apply_dialog_defaults();
         // Table and compare: Esc closes them (overlays.rs).
         overlays::bind(cx);
-        titanium::app::set_app_mark(
-            include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),
-            include_bytes!("../../../../Apex.Editor/Assets/apex-logo.png"),
-            cx,
-        );
+        // The panther mark in the colouring for the theme's surface, swapped on every theme change (brand.rs).
+        brand::install(cx);
         // ── Preview: the render thread every 3D preview draws through, and a main window that shows it through
         // holes in the UI (preview/) ──
         // `APEX_PREVIEW_RENDERER=warp` draws with WARP, as a machine without a D3D11 adapter does (AP-PREV-45).
@@ -85,6 +91,7 @@ fn main() {
             cx,
         );
         let opened = titanium::holes::open_hole_window(options, cx, |window, cx| cx.new(|cx| workbench::Workbench::new(window, cx)));
+        clock::mark("main: window open");
         let main_window = opened.as_ref().ok().map(|(w, _)| w.window_id());
         // ── Links (links.rs): this start's own links, and the pipe later starts send theirs down ──
         if let Ok((_, bench)) = &opened {

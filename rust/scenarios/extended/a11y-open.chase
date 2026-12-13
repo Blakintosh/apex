@@ -1,8 +1,8 @@
 # The state `cargo xtask a11y` inspects (it launches on a fresh fixture): a weapon open, so the property list (check
 # boxes, combo boxes, number fields) is on screen for the UI Automation client.
 timeout 30000
-expect role:status | value ~ Loaded
-click role:textinput "Search assets"
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
 type h1_ak47_mp
 key enter
 expect role:tab "h1_ak47_mp" | selected

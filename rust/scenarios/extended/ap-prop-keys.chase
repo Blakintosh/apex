@@ -1,10 +1,10 @@
 # AP-PROP-05/-08/-64/-65/-67: a reference's list closes on Alt+↓ (a typed list included) and opens whole when none is
 # open; one that matches nothing says so; Ctrl+arrows step a number and plain arrows walk the rows.
-expect role:status | value ~ Loaded
-click role:textinput "Search assets"
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
 type ar_an94_zm
 key enter
-expect role:status | value ~ Opened ar_an94_zm
+expect role:status "Status" | value ~ Opened ar_an94_zm
 click role:textinput "Filter properties"
 type Frontend Gun
 expect role:row "Frontend Gun"

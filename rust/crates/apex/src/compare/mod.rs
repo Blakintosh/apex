@@ -1,7 +1,7 @@
 //! Compare (AP-CMP, AP-DOCK-01..09): a base asset against any number of assets of its type, a row per property and a
 //! column per asset, each value what the game sees (own, else inherited, else the default; inherited dimmed). ◀ beside
 //! a differing value copies it into the base as one undo step on the base's history; with compare open, Ctrl+Z and
-//! Ctrl+Y act on the base. Shown over the editor area, as table mode is.
+//! Ctrl+Y act on the base. Shown over the editor area.
 //!
 //! The diff is rebuilt from the store whenever the store moves (an edit, an undo anywhere), so it is never stale.
 

@@ -157,6 +157,7 @@ catalog! {
     ShowChangedProperties = "Show changed properties", "Editor", "●", Window, [], "view session edits", true, None;
     ShowProblemProperties = "Show properties with problems", "Editor", "⚠", Window, [], "view validation errors", true, None;
     ShowOverrides = "Show overrides", "Editor", "◐", Window, [], "view specified parent differs", true, None;
+    FindByValue = "Find assets with this value", "Editor", "⌕", Window, [], "search filter same property values explorer which assets set where", false, None;
     // ── Tabs ──
     NewTab = "New tab…", "Tab", "+", Window, ["ctrl-t"], "open", false, None;
     CloseTab = "Close tab", "Tab", "✕", Window, ["ctrl-w"], "", false, None;
@@ -165,8 +166,7 @@ catalog! {
     PreviousTab = "Previous tab", "Tab", "←", Window, ["ctrl-shift-tab"], "switch cycle recent", false, None;
     ShowAllTabs = "Show all tabs", "Tab", "▾", Window, ["ctrl-shift-a"], "list overflow", false, None;
     // ── View ──
-    ToggleExplorer = "Show Explorer", "View", "◧", Window, ["ctrl-b"], "hide toggle sidebar", true, None;
-    ToggleInspector = "Show Inspector", "View", "◨", Window, ["ctrl-shift-b"], "hide toggle", true, None;
+    ToggleInspector = "Show xanim properties", "View", "◨", Window, ["ctrl-shift-b"], "hide toggle panel inspector", true, None;
     MaximizePreview = "Maximize preview", "View", "⤢", Window, ["ctrl-shift-m"], "layout restore editing", true, Some("Restore preview");
     ShowPreview = "Show preview", "View", "▣", Window, ["ctrl-alt-p"], "hide off turn 3d model render skim slow", true, None;
     PreviewWindow = "Preview in its own window", "View", "⧉", Window, ["ctrl-shift-o"], "float pop out dock", true, Some("Dock preview");
@@ -179,6 +179,8 @@ catalog! {
     ThemeGraphite = "Graphite theme", "View", "●", Window, [], "appearance dark mode grey gray colour color", true, None;
     ThemeSlate = "Slate theme", "View", "●", Window, [], "appearance dark mode blue colour color", true, None;
     ThemeMidnight = "High contrast theme", "View", "◐", Window, [], "midnight appearance dark black high contrast low vision accessibility colour color", true, None;
+    ThemeTreyarch = "Treyarch theme", "View", "●", Window, [], "appearance dark mode orange grey gray classic mod tools radiant colour color", true, None;
+    ThemeTreyarchLight = "Treyarch Light theme", "View", "○", Window, [], "appearance light mode orange classic mod tools daylight colour color", true, None;
     ThemeLight = "Light theme", "View", "○", Window, [], "appearance light mode white day colour color", true, None;
     CheckForUpdates = "Check for updates", "View", "↓", Window, [], "update updates new version release latest github download install", false, None;
     SyncWithRadiant = "Sync changes with Radiant", "View", "⇄", Window, [], "radiant ape live notify gdtdb database changes log other applications", true, None;
@@ -196,7 +198,6 @@ catalog! {
     ShowProblemAssets = "Show assets with problems", "Explorer", "⚠", Window, [], "validation errors", true, None;
     ClearFilters = "Clear all filters", "Explorer", "✕", Window, [], "reset search", false, None;
     CollapseAll = "Collapse all", "Explorer", "⊟", Explorer, ["ctrl-left"], "fold close groups tree", false, None;
-    OpenAsTable = "Open results as table", "Explorer", "⊞", Window, [], "spreadsheet bulk edit", false, None;
     // ── Preview ──
     PlayPause = "Play/pause", "Preview", "▶", AnimPreview, ["space"], "", false, None;
     PreviousFrame = "Previous frame", "Preview", "◀", AnimPreview, ["left", ","], "", false, None;
@@ -204,6 +205,7 @@ catalog! {
     FirstFrame = "First frame", "Preview", "⏮", AnimPreview, ["home"], "", false, None;
     LastFrame = "Last frame", "Preview", "⏭", AnimPreview, ["end"], "", false, None;
     FramePreview = "Frame", "Preview", "⛶", Viewport, ["home", "f"], "fit zoom reset camera", false, None;
+    CompareSaved = "Show saved version", "Preview", "⇄", Viewport, ["s"], "compare draft unsaved changes baseline before after material", true, Some("Show draft");
     Fire = "Fire", "Preview", "•", RecoilPreview, ["space"], "shoot recoil kick trigger", false, None;
     AimDownSights = "Aim down sights", "Preview", "◎", RecoilPreview, ["a"], "ads hip recoil", true, None;
     ResetRecoil = "Reset recoil", "Preview", "↺", RecoilPreview, ["r"], "kick burst rest", false, None;
@@ -225,8 +227,6 @@ impl Command {
 
 /// What the palette shows when nothing is typed: Quick Open's sentence (AP-PAL).
 pub const PALETTE_SENTENCE: &str = "Go to asset, or type > for commands, @ for a property";
-/// The title bar's box is too narrow for the sentence; the sentence is its tooltip.
-pub const PALETTE_BOX_TEXT: &str = "Go to asset or command";
 
 /// Binds every command's keys in its scope. A command listed with several keys shows its last in menus.
 pub fn bind(cx: &mut App) {

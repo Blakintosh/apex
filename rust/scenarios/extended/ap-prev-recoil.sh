@@ -9,10 +9,10 @@ set -u
 fail() { echo "    $*"; $C quit >/dev/null 2>&1; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 shots="${TMPDIR:-/tmp}/ap-prev-recoil-$$"; mkdir -p "$shots"
-status() { $C query 'role:status' | python -c "import json,sys;print(json.load(sys.stdin)[0]['value'])" | tr -d '\r'; }
+status() { $C query 'role:status' | python -c "import json,sys;print(' '.join((n.get('value') or '') for n in json.load(sys.stdin)))" | tr -d '\r'; }
 await() { for _ in $(seq 1 150); do $C query "$1" 2>/dev/null | grep -q '"visible":true' && return 0; sleep 0.2; done; return 1; }
 gone() { for _ in $(seq 1 150); do $C query "$1" 2>/dev/null | grep -q '"visible":true' || return 0; sleep 0.2; done; return 1; }
-loaded() { for _ in $(seq 1 200); do status | grep -q "Loaded\|Restored\|Opened" && return 0; sleep 0.2; done; return 1; }
+loaded() { for _ in $(seq 1 200); do status | grep -q ' / '|Restored\|Opened" && return 0; sleep 0.2; done; return 1; }
 selected() { $C query "$1" | grep -q '"selected"'; }
 bounds() { $C query "$1" | python -c "import json,sys;print(' '.join(str(round(v)) for v in json.load(sys.stdin)[0]['bounds']))" | tr -d '\r'; }
 # A hash of the readout row's pixels: under the Fire / Hip-ADS / Reset row, from Fire's left edge across the column.

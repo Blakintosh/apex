@@ -58,22 +58,21 @@ pub fn cmp_ignore_case(a: &str, b: &str) -> Ordering {
 /// the shorter run first. Names equal ignoring case are equal, so a stable sort keeps them in the order it was given
 /// (a search's hit order).
 pub fn cmp_natural_ignore_case(a: &str, b: &str) -> Ordering {
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    // Byte offsets into `a` and `b`; digit runs are slices of them, so a sort's million compares allocate nothing.
+    let (mut i, mut j) = (0, 0);
+    fn run(s: &str, at: usize) -> &str {
+        let len = s.as_bytes()[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+        &s[at..at + len]
+    }
     loop {
-        match (x.peek().copied(), y.peek().copied()) {
+        match (a[i..].chars().next(), b[j..].chars().next()) {
             (None, None) => return Ordering::Equal,
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let take = |it: &mut std::iter::Peekable<std::str::Chars<'_>>| {
-                    let mut run = String::new();
-                    while let Some(ch) = it.peek().copied().filter(char::is_ascii_digit) {
-                        run.push(ch);
-                        it.next();
-                    }
-                    run
-                };
-                let (m, n) = (take(&mut x), take(&mut y));
+                let (m, n) = (run(a, i), run(b, j));
+                i += m.len();
+                j += n.len();
                 let (mt, nt) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
                 let by_value = mt.len().cmp(&nt.len()).then_with(|| mt.cmp(nt)).then_with(|| m.len().cmp(&n.len()));
                 if by_value != Ordering::Equal {
@@ -85,8 +84,8 @@ pub fn cmp_natural_ignore_case(a: &str, b: &str) -> Ordering {
                 if by_char != Ordering::Equal {
                     return by_char;
                 }
-                x.next();
-                y.next();
+                i += c.len_utf8();
+                j += d.len_utf8();
             }
         }
     }

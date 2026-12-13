@@ -7,6 +7,11 @@
 //!
 //! `play` and `stop_all` return at once: decoding and the device live on one serial worker, and a `stop_all` drops
 //! the plays still queued behind it (a per-handle generation, checked under the same lock that adds the sound).
+//!
+//! A [`SoundPlay`] carries the whole description (volume, pitch as a rate, start delay, loop, alias tag). The delay
+//! is counted from the moment `play_sound` is called, so time spent decoding is taken off it; it then runs in the
+//! mixer, in output frames, where `stop_all`, `stop_tag` and `cancel_pending` reach it. Nothing sleeps or waits on a
+//! timer.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,9 +22,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::cache::{DecodedSoundCache, Samples};
-use crate::decode::{DecodeError, decode_file};
+use crate::decode::{DecodeError, MIX_RATE, decode_file};
 use crate::device::{Device, SharedMixer, Stream, SystemDevice};
-use crate::mixer::{Mixer, OwnerId};
+use crate::mixer::{Mixer, OwnerId, VoiceSpec};
 
 /// Cache bounds (AP-SND-09).
 pub const CACHE_BUDGET_BYTES: u64 = 96 * 1024 * 1024;
@@ -28,12 +33,57 @@ pub const CACHE_MAX_ENTRIES: usize = 512;
 /// A device that can't be opened isn't tried again for this long (AP-SND-11).
 pub const DEVICE_RETRY: Duration = Duration::from_secs(5);
 
-/// Where notetrack sounds go. `play` and `stop_all` must return at once; decoding and the device live elsewhere.
+/// One sound to play, as the timeline resolved it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundPlay {
+    /// The raw file.
+    pub path: PathBuf,
+    /// Linear gain (0..1).
+    pub volume: f32,
+    /// Playback rate from the pitch shift (1 as recorded, 2 an octave up).
+    pub rate: f32,
+    /// Wait this long after the call before it starts.
+    pub delay: Duration,
+    /// Sustain until stopped (only during playback; an audition or a step plays it once).
+    pub looping: bool,
+    /// The alias it plays for ([`tag_of`]), so a stop action finds it; 0 for none.
+    pub tag: u64,
+}
+
+impl SoundPlay {
+    /// `path` once at `volume`, nothing else applied.
+    #[must_use]
+    pub fn once(path: &Path, volume: f32) -> Self {
+        Self { path: path.to_path_buf(), volume, rate: 1.0, delay: Duration::ZERO, looping: false, tag: 0 }
+    }
+}
+
+/// The tag of an alias (case-insensitive, never 0): what [`SoundPlay::tag`] and [`NotetrackAudio::stop_tag`] use.
+#[must_use]
+pub fn tag_of(alias: &str) -> u64 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for b in alias.trim().bytes() {
+        h ^= u64::from(b.to_ascii_lowercase());
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    h.max(1)
+}
+
+/// Where notetrack sounds go. Every method must return at once; decoding and the device live elsewhere.
 pub trait NotetrackAudio {
     /// Plays `path` once at `volume` (0..1), mixed over anything already playing.
     fn play(&self, path: &Path, volume: f32);
     /// Silences everything this user started that is playing or about to play.
     fn stop_all(&self);
+    /// Plays a resolved sound. An output that only knows `play` (a test double) hears it at once, unpitched, once.
+    fn play_sound(&self, sound: &SoundPlay) {
+        self.play(&sound.path, sound.volume);
+    }
+    /// Silences this user's sounds of one alias tag, playing, delayed or still queued.
+    fn stop_tag(&self, _tag: u64) {}
+    /// A seek: drops this user's sounds still waiting on their start delay, and its loops. One-shots already
+    /// sounding play out.
+    fn cancel_pending(&self) {}
 }
 
 type Listener = Arc<dyn Fn(&Path) + Send + Sync>;
@@ -47,7 +97,9 @@ struct Shared {
 }
 
 enum Command {
-    Play { owner: OwnerId, generation: u64, path: PathBuf, volume: f32 },
+    Play { owner: OwnerId, generation: u64, sound: SoundPlay, queued: Instant },
+    StopTag { owner: OwnerId, tag: u64 },
+    CancelPending { owner: OwnerId },
     Flush(Sender<()>),
     Shutdown,
 }
@@ -172,12 +224,27 @@ impl SoundHandle {
 
 impl NotetrackAudio for SoundHandle {
     fn play(&self, path: &Path, volume: f32) {
+        self.play_sound(&SoundPlay::once(path, volume));
+    }
+
+    fn play_sound(&self, sound: &SoundPlay) {
         let _ = self.core.tx.send(Command::Play {
             owner: self.owner,
             generation: self.generation(),
-            path: path.to_path_buf(),
-            volume,
+            sound: sound.clone(),
+            queued: Instant::now(),
         });
+    }
+
+    fn stop_tag(&self, tag: u64) {
+        // Now for what is sounding, and again on the worker after the plays queued before this call.
+        self.core.shared.mixer.lock().unwrap_or_else(PoisonError::into_inner).stop_tag(self.owner, tag);
+        let _ = self.core.tx.send(Command::StopTag { owner: self.owner, tag });
+    }
+
+    fn cancel_pending(&self) {
+        self.core.shared.mixer.lock().unwrap_or_else(PoisonError::into_inner).cancel_pending(self.owner);
+        let _ = self.core.tx.send(Command::CancelPending { owner: self.owner });
     }
 
     fn stop_all(&self) {
@@ -247,6 +314,18 @@ impl DeviceSlot {
     }
 }
 
+/// The mixer's view of a play, `elapsed` after it was asked for (taken off its start delay).
+fn voice_spec(sound: &SoundPlay, elapsed: Duration) -> VoiceSpec {
+    let wait = sound.delay.saturating_sub(elapsed);
+    VoiceSpec {
+        volume: sound.volume,
+        rate: f64::from(sound.rate),
+        delay_frames: (wait.as_secs_f64() * f64::from(MIX_RATE)).round() as usize,
+        looping: sound.looping,
+        tag: sound.tag,
+    }
+}
+
 type Stamp = (u64, Option<SystemTime>);
 
 fn stamp_of(path: &Path) -> Stamp {
@@ -266,7 +345,13 @@ impl Worker {
     fn run(mut self) {
         while let Ok(command) = self.rx.recv() {
             match command {
-                Command::Play { owner, generation, path, volume } => self.start(owner, generation, &path, volume),
+                Command::Play { owner, generation, sound, queued } => self.start(owner, generation, &sound, queued),
+                Command::StopTag { owner, tag } => {
+                    self.shared.mixer.lock().unwrap_or_else(PoisonError::into_inner).stop_tag(owner, tag);
+                }
+                Command::CancelPending { owner } => {
+                    self.shared.mixer.lock().unwrap_or_else(PoisonError::into_inner).cancel_pending(owner);
+                }
                 Command::Flush(done) => {
                     let _ = done.send(());
                 }
@@ -281,11 +366,11 @@ impl Worker {
             == generation
     }
 
-    fn start(&mut self, owner: OwnerId, generation: u64, path: &Path, volume: f32) {
+    fn start(&mut self, owner: OwnerId, generation: u64, sound: &SoundPlay, queued: Instant) {
         if !self.current(owner, generation) {
             return; // a stop_all came after this play was queued
         }
-        let Some(samples) = self.decoded(owner, path) else { return };
+        let Some(samples) = self.decoded(owner, &sound.path) else { return };
         if !self.current(owner, generation) {
             return;
         }
@@ -295,7 +380,8 @@ impl Worker {
         // Checked under the lock stop_all takes, so a stop can't slip between the check and the add.
         let generations = self.shared.generations.lock().unwrap_or_else(PoisonError::into_inner);
         if generations.get(&owner).copied().unwrap_or(0) == generation {
-            self.shared.mixer.lock().unwrap_or_else(PoisonError::into_inner).add(owner, samples, volume);
+            let spec = voice_spec(sound, queued.elapsed());
+            self.shared.mixer.lock().unwrap_or_else(PoisonError::into_inner).add_voice(owner, samples, spec);
         }
     }
 
@@ -416,8 +502,8 @@ mod tests {
         let _ = handle.core.tx.send(Command::Play {
             owner: handle.owner,
             generation: before,
-            path: dir.path().join("a.wav"),
-            volume: 1.0,
+            sound: SoundPlay::once(&dir.path().join("a.wav"), 1.0),
+            queued: Instant::now(),
         });
         handle.flush();
         assert_eq!(device.attempts(), 0);
@@ -425,6 +511,53 @@ mod tests {
         handle.play(&dir.path().join("a.wav"), 1.0);
         handle.flush();
         assert_eq!(device.opens(), 1);
+    }
+
+    #[test]
+    fn a_delayed_sound_waits_its_delay_and_a_seek_or_a_stop_cancels_it_before_it_starts() {
+        let (dir, device, output) = setup();
+        let handle = output.handle();
+        let wav = dir.path().join("a.wav");
+        write_wav(&wav, &[16384; 4000]);
+        let delayed = SoundPlay { delay: Duration::from_millis(500), ..SoundPlay::once(&wav, 1.0) };
+        handle.play_sound(&delayed);
+        handle.flush();
+        // 500 ms is 22 050 frames; however long the decode took (under 400 ms), the first 2 000 are silent.
+        assert!(device.render(2000).unwrap().iter().all(|s| *s == 0.0));
+        assert!(device.render(30_000).unwrap().iter().any(|s| s.abs() > 0.1), "then it plays");
+        for cancel in ["seek", "tag", "stop"] {
+            handle.play_sound(&SoundPlay { tag: 5, ..delayed.clone() });
+            handle.flush();
+            match cancel {
+                "seek" => handle.cancel_pending(),
+                "tag" => handle.stop_tag(5),
+                _ => handle.stop_all(),
+            }
+            assert!(device.render(30_000).unwrap().iter().all(|s| *s == 0.0), "{cancel} cancels it");
+        }
+    }
+
+    #[test]
+    fn a_loop_sustains_until_its_alias_is_stopped_and_a_stop_queued_behind_a_play_still_reaches_it() {
+        let (dir, device, output) = setup();
+        let handle = output.handle();
+        let wav = dir.path().join("a.wav");
+        write_wav(&wav, &[16384; 100]);
+        let tag = tag_of("Loop_A");
+        assert_eq!(tag, tag_of(" loop_a "));
+        handle.play_sound(&SoundPlay { looping: true, tag, ..SoundPlay::once(&wav, 1.0) });
+        // Asked for before the worker has added it: the stop is queued behind the play and still silences it.
+        handle.stop_tag(tag);
+        handle.flush();
+        assert!(device.render(500).unwrap().iter().all(|s| *s == 0.0));
+        handle.play_sound(&SoundPlay { looping: true, tag, ..SoundPlay::once(&wav, 1.0) });
+        handle.play_sound(&SoundPlay { rate: 2.0, ..SoundPlay::once(&wav, 1.0) });
+        handle.flush();
+        assert!(device.render(5000).unwrap()[9000..].iter().all(|s| (s - 0.5).abs() < 1e-6), "only the loop is left");
+        handle.stop_tag(tag_of("other"));
+        assert!(device.render(10).unwrap().iter().all(|s| (s - 0.5).abs() < 1e-6), "another alias's stop leaves it");
+        handle.cancel_pending();
+        assert!(device.render(10).unwrap().iter().all(|s| *s == 0.0), "a seek ends loops");
     }
 
     #[test]

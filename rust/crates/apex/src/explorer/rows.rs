@@ -219,9 +219,6 @@ pub(super) fn gdt_block(t: &Tree<'_>, auto: &mut HashSet<String>, gid: GdtId, ro
     let gdt = store.gdt(gid);
     let mut assets: Vec<RecordId> =
         gdt.assets().iter().copied().filter(|id| t.hits.is_none_or(|h| h.contains(id))).collect();
-    if t.view.by_name {
-        assets.sort_by(|a, b| ap_gdf::ci::cmp_natural_ignore_case(store.record(*a).name(), store.record(*b).name()));
-    }
     if t.hits.is_some() && assets.is_empty() {
         return;
     }
@@ -231,6 +228,11 @@ pub(super) fn gdt_block(t: &Tree<'_>, auto: &mut HashSet<String>, gid: GdtId, ro
         auto.insert(key.clone());
     }
     let open = is_open(t.expanded, auto, &key);
+    // The order only shows in an open GDT, or in what a filtered group hands on as its members: a closed GDT of the
+    // whole install is not sorted (3,700 of them were, 170,000 names, at every rebuild).
+    if t.view.by_name && (open || t.hits.is_some()) {
+        assets.sort_by(|a, b| ap_gdf::ci::cmp_natural_ignore_case(store.record(*a).name(), store.record(*b).name()));
+    }
     let mut types: Vec<&str> = assets.iter().map(|&id| store.record(id).type_name()).collect();
     types.sort_unstable();
     types.dedup();
@@ -251,6 +253,10 @@ pub(super) fn gdt_block(t: &Tree<'_>, auto: &mut HashSet<String>, gid: GdtId, ro
     });
     if !open {
         return;
+    }
+    // Sorted only once open: every expand rebuilds every GDT's row, and a folded one needs just its count and types.
+    if t.view.by_name {
+        assets.sort_by(|a, b| ap_gdf::ci::cmp_natural_ignore_case(store.record(*a).name(), store.record(*b).name()));
     }
     // One type, or type folders turned off: the assets sit straight under the GDT, each with its type's glyph.
     if types.len() <= 1 || !t.view.type_folders {

@@ -22,6 +22,6 @@ pub mod stock;
 pub mod timeline;
 
 pub use aliases::{SoundAliasIndex, SoundResolution};
-pub use marker::{NotetrackMarker, NotetrackSource, SoundState, SoundVariant};
-pub use output::{NotetrackAudio, SoundHandle, SoundOutput};
-pub use timeline::{Chooser, NotetrackTimeline, SeededChooser, SoundStarted, TriggerState};
+pub use marker::{MAX_START_DELAY_MS, NotetrackMarker, NotetrackSource, PITCH_LIMIT_CENTS, SoundState, SoundVariant};
+pub use output::{NotetrackAudio, SoundHandle, SoundOutput, SoundPlay, tag_of};
+pub use timeline::{Chooser, NotetrackTimeline, SeededChooser, SoundOutcome, SoundStarted, TriggerState, marker_key};

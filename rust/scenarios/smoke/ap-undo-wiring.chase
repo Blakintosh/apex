@@ -3,19 +3,19 @@
 # not expose a disabled state to Chase yet.)
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
-click role:textinput "Search assets"
-type ar_an94
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
+type ar_an94_zm
 key enter
-expect role:status | value ~ Opened ar_an94
+expect role:status "Status" | value ~ Opened ar_an94
 
 # A toggle is a step: the title bar's ↶ undoes it, ↷ redoes it. Non Stowed Weapon is below the fold: scroll the form.
 scroll 300 role:row "Penetration"
 click role:row "Non Stowed Weapon"
 click #title-undo
-expect role:status | value ~ Undid Non Stowed Weapon
+expect role:status "Status" | value ~ Undid Non Stowed Weapon
 click #title-redo
-expect role:status | value ~ Redid Non Stowed Weapon
+expect role:status "Status" | value ~ Redid Non Stowed Weapon
 
 # Typing in a field is thrown away first; the step stays.
 click role:textinput "Filter properties"
@@ -23,7 +23,7 @@ type typed
 expect role:textinput "Filter properties" | value = typed
 key ctrl-z
 expect role:textinput "Filter properties" | not value = typed
-expect role:status | value ~ Redid Non Stowed Weapon
+expect role:status "Status" | value ~ Redid Non Stowed Weapon
 # The field has no typing left, so the title bar's ↶ steps the history (Ctrl+Z is the field's while it has focus).
 click #title-undo
-expect role:status | value ~ Undid Non Stowed Weapon
+expect role:status "Status" | value ~ Undid Non Stowed Weapon

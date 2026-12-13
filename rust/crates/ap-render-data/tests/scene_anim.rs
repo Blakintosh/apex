@@ -352,6 +352,32 @@ fn ap_prev_22_a_rig_skins_each_member_from_the_shared_pose_by_name() {
 }
 
 #[test]
+fn viewhands_fit_checks_joint_offsets_independently_of_placement_and_sockets() {
+    let rig = |socket, shoulder, wrist| {
+        let x = |v| Vec3::new(v, 0.0, 0.0);
+        simple_skeleton(
+            &["tag_origin", "tag_torso", "TAG_weapon_left", "j_shoulder", "j_wrist"],
+            &[
+                ("tag_torso", -1, Vec3::ZERO),
+                ("TAG_weapon_left", 0, x(socket)),
+                ("j_shoulder", 0, x(shoulder)),
+                ("j_wrist", 2, x(wrist)),
+            ],
+            &[Vec3::ZERO, Vec3::ZERO, x(socket), x(shoulder), x(shoulder + wrist)],
+        )
+    };
+    let anim = rig(0.0, 0.0, 10.0);
+    let hands = rig(47.3, 5.3, 10.0);
+    assert_eq!(AnimRig::bind_mismatch(&anim, &hands), Some((47.3, "TAG_weapon_left".into())));
+    assert_eq!(AnimRig::viewhands_mismatch(&anim, &hands), Some((0.0, "j_wrist".into())));
+    let wrong = rig(47.3, 5.3, 12.0);
+    assert_eq!(AnimRig::viewhands_mismatch(&anim, &wrong), Some((2.0, "j_wrist".into())));
+    let mut unrelated = hands;
+    unrelated.child_bones[3].parent = 0;
+    assert_eq!(AnimRig::viewhands_mismatch(&anim, &unrelated), None);
+}
+
+#[test]
 fn ap_prev_22_bind_mismatch_is_the_worst_joint_distance_in_the_members_root_frame() {
     let primary = arm();
     assert_eq!(AnimRig::bind_mismatch(&primary, &primary).map(|m| m.0), Some(0.0));

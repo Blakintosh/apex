@@ -1,9 +1,9 @@
-# AP-BRW-12, AP-BRW-25, AP-BRW-29, AP-BRW-31..33: the Explorer's derived assets fold with the arrow keys, the search
-# dropdown has its fields beside the results, Shift+arrows select several assets (so does a Ctrl or Shift click), and a
-# row's menu lists what can be done to it.
+# AP-BRW-12, AP-BRW-25, AP-BRW-31..33: the asset list's derived assets fold with the arrow keys, Shift+arrows select
+# several assets (so does a Ctrl or Shift click), a row's menu lists what can be done to it, and the Filters box under
+# the list narrows it as APE's does: Name, Types, GDTs and Values together, each row with its own switch, and Clear.
 
 timeout 40000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 
 # ── Derived assets: Left folds a parent that holds some, Right unfolds it, Left on a child steps up to its parent ──
 click role:rowheader "ar_an94"
@@ -28,7 +28,6 @@ key shift-down
 right role:treeitem "ar_an94_upgraded_zm"
 expect role:menuitem "Copy 2 names"
 expect role:menuitem "Compare 2 assets"
-expect role:menuitem "Open 2 as table"
 expect no role:menuitem "Rename…"
 key escape
 
@@ -70,19 +69,64 @@ key ctrl-left
 expect no role:treeitem "ar_an94_zm"
 expect role:rowheader "ar_an94"
 
-# ── The search dropdown's fields (AP-BRW-25, AP-BRW-29) ──
+# ── The Filters box (AP-BRW-25) ──
+# Ctrl+Shift+F puts the keyboard in Name; the list follows the typing, with no Enter.
 key ctrl-shift-f
-expect role:button "xanim"
-expect role:button "Changed"
-click role:button "xanim"
-click role:textinput "GDT name"
+expect role:textinput "Name filter" | focused
+type an94_zm
+expect role:treeitem "ar_an94_zm"
+expect #status-field-assets | not value ^= 583
+# The Types list ticks a type into its box, and the rows apply together: no attachment has that name, so nothing is left.
+click role:button "Choose types"
+click role:checkbox "attachmentunique"
+expect role:textinput "Types filter" | value = attachmentunique
+key escape
+expect no role:treeitem "ar_an94_zm"
+# A row switched off keeps its text and filters nothing; switched on, it filters again.
+click role:checkbox "Types"
+expect role:checkbox "Types" | not checked
+expect role:textinput "Types filter" | value = attachmentunique
+expect role:treeitem "ar_an94_zm"
+click role:checkbox "Types"
+expect no role:treeitem "ar_an94_zm"
+# Typing in a box is the same as ticking its list.
+click role:textinput "GDTs filter"
 type ar_an94
+expect role:textinput "GDTs filter" | value = ar_an94
+# Clear empties every row and brings the whole list back.
+click role:button "Clear"
+expect role:textinput "Name filter" | value =
+expect role:textinput "Types filter" | value =
+expect role:textinput "GDTs filter" | value =
+expect #status-field-assets | value = 583 / 583
+
+# ── Find assets with this value: the open asset's selected property becomes the Values filter (AP-BRW-25) ──
+key ctrl-shift-f
+type ar_an94_zm
 key enter
-expect role:textinput "GDT name" | value =
-expect role:button "ar_an94"
-expect role:button "Problems"
-# Ctrl+Enter gives the Explorer the query as chips.
-key ctrl-enter
-expect no role:button "Changed"
-expect role:button "Remove type:xanim"
-expect role:button "Remove gdt:ar_an94"
+expect role:tab "ar_an94_zm" | selected
+click role:button "Clear"
+# Nothing selected: the menu says what it needs.
+click role:button "More actions"
+expect role:menuitem "Find assets with this value" | disabled
+key escape
+# With the Type row selected the menu names the key and the value, and running it asks the Filters box for only that.
+click role:label "Type"
+click role:button "More actions"
+click role:menuitem "Find assets with weaponType = bullet"
+expect role:textinput "Values filter" | value = weaponType=bullet
+expect role:textinput "Name filter" | value =
+expect role:treeitem "ar_an94_zm"
+expect #status-field-assets | not value ^= 583
+click role:button "Clear"
+expect #status-field-assets | value = 583 / 583
+# A right-click on a property's row asks the same of that row, and selects it. Over the value itself the text box
+# keeps its own menu.
+right role:textinput "Display Name"
+expect no role:menuitem "Find assets with displayName = AN-94"
+right role:label "Display Name"
+expect role:row "Display Name" | selected
+click role:menuitem "Find assets with displayName = AN-94"
+expect role:textinput "Values filter" | value = displayName=AN-94
+click role:button "Clear"
+expect #status-field-assets | value = 583 / 583

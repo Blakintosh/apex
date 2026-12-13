@@ -4,8 +4,8 @@
 
 # A cold release start can take longer than the default 3 s to load, and the first preview more again.
 timeout 20000
-expect role:status | value ~ Loaded
-expect role:status | value ~ GDTs
+expect #status-field-assets | value ~ /
+expect role:status "Status" | value ~ GDTs
 expect no role:button "Locate…"
 
 key ctrl-p

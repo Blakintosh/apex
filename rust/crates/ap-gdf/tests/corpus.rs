@@ -370,3 +370,23 @@ fn material_follows_the_techsetdefs_like_the_csharp() {
     assert!(d.is_empty(), "material overlays differ from the C#:\n{}", d.join("\n"));
     eprintln!("techsets: the material schema and {count} material-type overlays identical to the C#");
 }
+
+/// The install's types built on one thread and on sixteen are the same thing, warnings and their order included.
+#[test]
+fn every_install_deffile_loads_the_same_on_one_thread_and_on_many() {
+    let Ok(root) = std::env::var("APEX_TEST_BO3") else { return };
+    let source = DirSource { root: std::path::Path::new(&root).join("deffiles") };
+    let run = |threads: usize| {
+        let mut warnings = Vec::new();
+        let loaded = ap_gdf::loader::load_all_on(threads, &source, None, &mut |w| warnings.push(w.to_owned()));
+        (common::stable_dump(&loaded), warnings)
+    };
+    let (one, one_warned) = run(1);
+    assert!(one == run(1).0, "the dump itself is stable");
+    for _ in 0..3 {
+        let (many, many_warned) = run(16);
+        assert!(one == many, "the schemas and programs differ");
+        assert_eq!(one_warned, many_warned);
+    }
+    assert!(one.len() > 100_000, "the install's types loaded");
+}

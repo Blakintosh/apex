@@ -4,10 +4,10 @@
 # confirmation and Ctrl+Z restores it; "Open parent" goes to the parent; Ctrl+F focuses the properties filter; Ctrl+T
 # opens the pick as a kept tab.
 
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 
 # AP-CMD-14: Ctrl+S saves every changed GDT: one edit in each of two GDTs (as ap-save-flows.chase edits one).
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 type ar_an94_zm
 expect role:treeitem "ar_an94_zm"
 click role:treeitem "ar_an94_zm"
@@ -15,7 +15,7 @@ expect role:tab "ar_an94_zm"
 click role:row "In-Game Name"
 key end
 type x
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 expect role:button "1 unsaved"
 key ctrl-a
 type melee_bowie_zm
@@ -26,19 +26,19 @@ click role:row "In-Game Name"
 key end
 type x
 key ctrl-s
-expect role:status | value = Saved 2 assets in 2 GDTs
-expect role:button "No changes"
+expect role:status "Status" | value = Saved 2 assets in 2 GDTs
+expect no #title-save
 
 # AP-CMD-03: Space, comma, full stop and Delete typed into the focused search box stay text.
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 key ctrl-a
 type a, b. c
-expect role:textinput "Search assets" | value = a, b. c
+expect role:textinput "Name filter" | value = a, b. c
 key ctrl-a
 type ar_an94_zm
 key home
 key delete
-expect role:textinput "Search assets" | value = r_an94_zm
+expect role:textinput "Name filter" | value = r_an94_zm
 key ctrl-a
 type ar_an94_zm
 wait 400
@@ -67,14 +67,14 @@ key escape
 expect no role:dialog "Rename asset"
 
 # AP-CMD-22: Delete in the Explorer removes the selected asset at once and says so; Ctrl+Z puts it back.
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 key ctrl-a
 type dualoptic_ar_an94_zm
 wait 400
 click role:treeitem "dualoptic_ar_an94_zm"
 key delete
 expect no role:treeitem "dualoptic_ar_an94_zm"
-expect role:status | value ^= Deleted dualoptic_ar_an94_zm
+expect role:status "Status" | value ^= Deleted dualoptic_ar_an94_zm
 click #title-undo
 wait 800
 expect role:treeitem "dualoptic_ar_an94_zm"

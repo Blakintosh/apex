@@ -1,11 +1,11 @@
-//! The status bar's version control: "0.5.0", which opens a popover with the update state.
+//! The status bar's version control: "1.0.0", which opens a popover with the update state.
 
 use titanium::prelude::*;
 use updates::UpdateState;
 
 use crate::updates::{APP_VERSION, Updates};
 
-/// The status bar's version: "0.5.0", which opens a popover with the update state, when it last checked, and a
+/// The status bar's version: "1.0.0", which opens a popover with the update state, when it last checked, and a
 /// Check for updates button.
 pub fn version_item(updates: &Entity<Updates>) -> FlyoutButton {
     let updates = updates.clone();

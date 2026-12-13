@@ -95,7 +95,11 @@ impl ClassDialog {
         };
         let target_at = default_target(&from, &targets);
         let options: Vec<ChoiceOption> = targets.iter().map(|t| ChoiceOption::new(t.clone())).collect();
-        let target_field = cx.new(|cx| ChoiceField::new("New class", options, Some(target_at), window, cx));
+        let target_field = cx.new(|cx| {
+            let mut f = ChoiceField::new("New class", options, Some(target_at), window, cx);
+            f.set_boxed(true, cx);
+            f
+        });
         let sub = cx.subscribe_in(&target_field, window, |this: &mut Self, _, ChoiceEvent::Pick(i), window, cx| {
             this.target_at = *i;
             this.replan(window, cx);
@@ -137,7 +141,11 @@ impl ClassDialog {
                     choice.def.choices.iter().map(|c| ChoiceOption::new(c.clone())).collect();
                 let at = choice.def.choices.iter().position(|c| *c == suggested);
                 let label = format!("New value for {} (was {})", choice.def.label, choice.old_value);
-                let field = cx.new(|cx| ChoiceField::new(label, options, at, window, cx));
+                let field = cx.new(|cx| {
+                    let mut f = ChoiceField::new(label, options, at, window, cx);
+                    f.set_boxed(true, cx);
+                    f
+                });
                 self._choice_subs.push(cx.subscribe_in(
                     &field,
                     window,
@@ -230,7 +238,7 @@ impl ClassDialog {
             )
             .fg(Fg::Muted),
         );
-        body = body.child(panel(Surface::Sunken).radius(Radius::Md).pad(Space::S3).child(summary));
+        body = body.child(panel(Surface::Sunken).radius(Radius::Sm).pad(Space::S3).child(summary));
         if plan.choices.is_empty() && plan.orphans.is_empty() {
             return body.child(text(Text::Body, "Every value carries over as it is.").fg(Fg::Muted));
         }
@@ -309,7 +317,7 @@ impl ClassDialog {
                     );
                 }
                 section = section
-                    .child(panel(Surface::Card).border(Border::Default).radius(Radius::Md).pad(Space::S2).child(list));
+                    .child(panel(Surface::Card).border(Border::Default).radius(Radius::Sm).pad(Space::S2).child(list));
             }
             if defaults > 0 {
                 let line = if set.is_empty() {

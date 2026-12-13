@@ -130,6 +130,16 @@ const PASTE_HINT: &str = "Ctrl+V here pastes rows: one per line, fields separate
 const CLIPBOARD_EMPTY: &str = "The clipboard holds no text to paste.";
 const CLIPBOARD_HELD: &str = "Apex couldn't read the clipboard: another program has it open. Try again.";
 
+/// The heights the form reserves for the deck's own lines: a row of flags, the falloff card, and a row of LOD cards
+/// (its frame, then each row of its tallest card).
+const FLAGS_ROW_HEIGHT: f32 = 34.;
+const LOD_CURVE_HEIGHT: f32 = 112.;
+const LOD_CARD_FRAME: f32 = 56.;
+const LOD_CARD_ROW: f32 = 46.;
+/// A section's heading row: a boxed heading's bar, or a folding section's compact header with its 2 px of air.
+const HEADING_HEIGHT: f32 = 40.;
+const FOLD_HEADER_HEIGHT: f32 = 42.;
+
 /// Why a clipboard read gave no text (AP-WIN-19): another program holds it open when Windows says text is on it;
 /// otherwise there's none.
 fn unread(has_text: bool) -> &'static str {
@@ -276,7 +286,7 @@ impl AssetEditor {
         if let Some(problem) = &st.problem {
             title = title.child(text(Text::Caption, problem.clone()).intent(Intent::Danger).truncate().tooltip(problem.clone()));
         }
-        Some(vstack().gap(Space::S1).pad_x(Space::S4).pad_y(Space::S1).child(title).child(table_el).into_any_element())
+        Some(vstack().gap(Space::S1).pad_x(Space::S3).pad_y(Space::S1).child(title).child(table_el).into_any_element())
     }
 
     /// A cell's editor reported an edit: the row's record rewritten (only that cell's fields) and the table written.
@@ -333,23 +343,32 @@ impl AssetEditor {
         cx.notify();
     }
 
-    /// The heights the form reserves for its table and matrix lines, so a jump to a row below them lands
-    /// (AP-TBL-57, AP-MTX-05). Said on every frame; the list ignores what it already knows.
+    /// The heights the form reserves for its headings and its table, matrix, flag and LOD lines, each with what its
+    /// part of its section's box adds (`SectionSlice::chrome_height`), so a jump to a row below them lands (AP-TBL-57,
+    /// AP-MTX-05). Said on every frame; the list ignores what it already knows.
     pub(super) fn reserve_heights(&self) {
-        for (i, line) in self.lines.iter().enumerate() {
-            match line {
-                super::form::Line::Prop(p) if self.list_of(*p).is_some() => {
-                    self.list.hint_height(i, table::reserved_height(self.rows_of(*p).len()));
+        use super::deck::DeckLine;
+        for (i, line) in self.deck.iter().enumerate() {
+            let height = match line {
+                DeckLine::Prop(p) if self.list_of(*p).is_some() => Some(table::reserved_height(self.rows_of(*p).len())),
+                DeckLine::Prop(p) if self.parts_count(*p).is_some() => {
+                    Some(super::parts::row_height(self.parts_count(*p).unwrap_or(0)))
                 }
-                super::form::Line::Prop(p) if self.parts_count(*p).is_some() => {
-                    self.list.hint_height(i, super::parts::row_height(self.parts_count(*p).unwrap_or(0)));
+                DeckLine::Matrix(s) => self.form.sections[*s].grid.as_ref().map(|grid| KeyMatrix::row_height(grid.rows.len())),
+                DeckLine::Section(s) => {
+                    Some(if self.form.sections[*s].collapsible { FOLD_HEADER_HEIGHT } else { HEADING_HEIGHT })
                 }
-                super::form::Line::Matrix(s) => {
-                    if let Some(grid) = &self.form.sections[*s].grid {
-                        self.list.hint_height(i, KeyMatrix::row_height(grid.rows.len()));
-                    }
+                DeckLine::Flags(_) => Some(FLAGS_ROW_HEIGHT),
+                DeckLine::LodCurve => Some(LOD_CURVE_HEIGHT),
+                DeckLine::LodRow(cards) => {
+                    let rows = cards.iter().map(|c| c.props.len()).max().unwrap_or(0);
+                    Some(LOD_CARD_FRAME + rows as f32 * LOD_CARD_ROW)
                 }
-                _ => {}
+                _ => None,
+            };
+            if let Some(height) = height {
+                let (edge, first, body_top) = super::deck::slice_edge(&self.deck, i);
+                self.list.hint_height(i, height + SectionSlice::chrome_height(edge, first, body_top));
             }
         }
     }
@@ -456,6 +475,7 @@ impl AssetEditor {
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(table::copy(&rows[first..=last])));
                 cx.emit(EditorEvent::Status(table::copy_status(&list, first + 1, last + 1).into()));
+                self.confirm(super::transient::COPIED, cx);
                 true
             }
             RecordKey::Paste => {

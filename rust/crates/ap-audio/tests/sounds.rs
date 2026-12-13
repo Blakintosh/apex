@@ -30,7 +30,7 @@ fn sound(frame: i32, variants: Vec<SoundVariant>) -> NotetrackMarker {
 }
 
 fn variant(path: &Path, min: f32, max: f32) -> SoundVariant {
-    SoundVariant { path: path.to_path_buf(), volume_min: min, volume_max: max }
+    SoundVariant::new(path, min, max)
 }
 
 fn loud(device: &FakeDevice) -> bool {

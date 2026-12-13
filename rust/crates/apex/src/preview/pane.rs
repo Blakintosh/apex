@@ -2,6 +2,15 @@
 //! made and again 150 ms after an edit it depends on settles (AP-PREV-04, -05), says "Loading…" only once a load has
 //! run 150 ms (AP-PREV-06), and drops a superseded load without a word (AP-PREV-07). The render is a viewport on the
 //! app's render thread; this entity holds its camera and, for an anim, its transport.
+//!
+//! A load that does show "Loading…" with nothing on screen yet shows the loader with it (new in the port,
+//! `ap_render::preview::loader`): the viewport draws it as its background, and where there is no viewport yet (a first
+//! load, an image) the pane draws its 2D twin and hands over to the viewport when one is made. A reload leaves the
+//! picture on screen alone: the status pill alone says it is loading.
+//!
+//! An anim's setup (camera, viewhands, weapon) is this pane's, so each tab keeps its own: see [`setup`].
+
+mod setup;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,7 +22,10 @@ use ap_model::record::RecordId;
 use ap_render::camera::OrbitCamera;
 use ap_render::environment::Environment;
 use ap_render::preview::compose::{CancelFlag, SceneProblem, ViewmodelChoice};
-use ap_render::preview::load::{self, AnimReady, AnimRequest, Failure, ModelReady, Outcome};
+use ap_render::preview::load::{self, AnimReady, AnimRequest, Failure, ModelReady, Outcome, SetupRequest};
+use ap_render::preview::setup::{CameraMode, SetupReport, WeaponPick};
+use ap_render::preview::weapons::LiveDefs;
+use ap_render::preview::loader::{self, LoaderClock, LoaderFrame, Want};
 use ap_render::preview::playback::{AnimPose, PlaybackClock, PlaybackPose};
 use ap_render::renderer::{PreviewRenderer, SharedStats};
 use ap_render::assets::shapes::PreviewShape;
@@ -34,6 +46,23 @@ use crate::guard::GuardedSpawn as _;
 pub const LOADING_DELAY_MS: u64 = 150;
 /// Edits reload once they've settled this long.
 pub const SETTLE_MS: u64 = 150;
+/// The pane's 2D loader stays over a viewport made under it until the viewport has drawn a frame, but no longer
+/// than this (a viewport that can't draw says so itself).
+const HANDOFF_MAX: Duration = Duration::from_secs(2);
+
+/// What the pane's own 2D loader is asked for (`LoaderClock::tick`): the loader while "Loading…" shows, from when it
+/// came up; nothing otherwise.
+fn own_want(loading_shown: bool, since: Option<Duration>) -> Want {
+    match (loading_shown, since) {
+        (true, Some(at)) => Want::Since(at),
+        _ => Want::Idle,
+    }
+}
+
+/// Whether the 2D loader still covers a viewport made under it at `now`: until the viewport has drawn, or `until`.
+fn bridging(handoff: Option<Duration>, drawn: bool, now: Duration) -> bool {
+    handoff.is_some_and(|until| !drawn && now < until)
+}
 
 /// What the camera was framed on: nothing yet, the bind bounds, or the first pose (which reframes once).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +113,8 @@ pub struct Pane {
     pub(super) recoil: Option<super::recoil::Recoil>,
     /// `APEX_PREVIEW_SPIN` ran (once per pane).
     pub(super) spin_started: bool,
-    /// Shown in the xanim editor: no transport rows, a pop-out chip (AP-PREV-58).
+    /// The transport lives in the active xanim editor (AP-PREV-58): the preview, in its usual place, has no transport
+    /// rows; a small overlay names the frame and the events at it.
     pub(super) compact: bool,
     pub(super) load: Option<Task<()>>,
     cancel: Option<CancelFlag>,
@@ -93,7 +123,16 @@ pub struct Pane {
     interrupted: bool,
     pub(super) loading_shown: bool,
     loading_timer: Option<Task<()>>,
+    /// When this load's loader came up, on the loader's clock (`loader::now`), while "Loading…" shows.
+    loader_since: Option<Duration>,
+    /// The pane's own loader: the 2D one, drawn while there is no viewport to draw the 3D one in, and an image's.
+    loader: LoaderClock,
+    /// A viewport was made while the 2D loader was showing: it stays over the viewport until then (see
+    /// [`HANDOFF_MAX`]), so the hand-over never shows an empty frame.
+    handoff: Option<Duration>,
     pub(super) error: Option<String>,
+    /// The error's raw words are shown under its headline ("Show details"); hidden by default.
+    pub(super) error_details: bool,
     /// Why the renderer couldn't draw it (the fallback chip's tooltip).
     pub(super) fallback: Option<String>,
     /// The fallback chip shows with it (AP-PREV-43): not for a stock model, which has no approximation to offer.
@@ -110,6 +149,10 @@ pub struct Pane {
     pub(super) stats: Option<SharedString>,
     /// A material on show reads the ADS state (a scope lens): the "Aim down sights" chip shows.
     pub(super) reads_aim: bool,
+    /// The last frame went to an HDR target (the renderer's stats, AP-PREV-46's poll): what the output chip says.
+    pub(super) hdr_shown: bool,
+    /// What Windows shows SDR white at on the preview's display, in nits, when the last HDR frame's display said.
+    pub(super) windows_white: Option<u32>,
     /// Why the chosen sky isn't lighting the render (its bake failed): part of the problem chip.
     pub(super) light_error: Option<String>,
     /// What the composition shows; only the log says it (a recoil preview also uses it as "a scene is up").
@@ -126,6 +169,8 @@ pub struct Pane {
     pub(super) status_line: Option<String>,
     stats_poll: Option<Task<()>>,
     pub(super) anim: Option<Anim>,
+    /// A material's Saved / Draft comparison (`saved`).
+    pub(super) compare: super::saved::Compare,
     /// Files the output could not decode, relayed to the timeline (AP-SND-10).
     undecodable: Option<Task<()>>,
     /// The asset's values as the last change left them (AP-PREV-04).
@@ -139,10 +184,26 @@ pub struct Pane {
     grace: Option<Task<()>>,
     pub(super) focus_root: FocusHandle,
     pub(super) focus_view: FocusHandle,
-    pub(super) hands: Entity<TextInput>,
-    pub(super) gun: Entity<TextInput>,
-    /// The hands and gun the current composition was built with: a commit that changes neither reloads nothing.
-    applied: (Option<String>, Option<String>),
+    /// The setup's searchable pickers.
+    pub(super) hands_pick: Entity<RefField>,
+    pub(super) weapon_field: Entity<RefField>,
+    /// This tab's camera: Auto, or a choice remembered for it.
+    pub(super) camera_mode: CameraMode,
+    /// Viewhands chosen for this preview (a valid xmodel): they win over everything.
+    pub(super) hands_override: Option<String>,
+    pub(super) hands_problem: Option<SharedString>,
+    /// The weapon chosen for this preview, None, or Auto.
+    pub(super) weapon_pick: WeaponPick,
+    pub(super) weapon_problem: Option<SharedString>,
+    /// The asset this clip was opened from, when the host knows it: a reference from it is verified first.
+    pub(super) opener: Option<String>,
+    pub(super) highlighted_note: Option<String>,
+    /// How the last composition was set up, and why.
+    pub(super) setup: Option<SetupReport>,
+    /// The editor's view of weapons and anims, by store revision.
+    live: Option<(u64, Arc<LiveDefs>)>,
+    /// What the next anim load is set up with (made on the UI thread from the editor's store).
+    setup_request: Option<SetupRequest>,
     _subs: Vec<Subscription>,
 }
 
@@ -189,12 +250,6 @@ fn file_value(store: &ap_model::store::AssetStore, id: RecordId, file_kind: Prop
     value("filename")
 }
 
-/// The hands and gun boxes show unless the anim's `previewModel` names a loaded xmodel: with one the GDT already says what
-/// to draw, and without one (empty, or not an xmodel) the viewhands have to come from somewhere (AP-PREV-24).
-fn shows_choice(preview_model_is_a_loaded_xmodel: bool) -> bool {
-    !preview_model_is_a_loaded_xmodel
-}
-
 /// The image slots a material fills (AP-PREV-14).
 fn filled_slots(store: &ap_model::store::AssetStore, id: RecordId) -> usize {
     let rec = store.record(id);
@@ -207,10 +262,28 @@ fn filled_slots(store: &ap_model::store::AssetStore, id: RecordId) -> usize {
         .count()
 }
 
+/// What a finished load tells the viewport about its loader, in the step that gives it the model.
+struct Handed {
+    /// The pane's 2D loader was showing since then: the viewport's carries on from it.
+    adopted: Option<Duration>,
+}
+
+impl Handed {
+    fn apply(&self, r: &mut PreviewRenderer, look: ap_render::preview::loader::LoaderLook, animated: bool) {
+        r.loader_look = look;
+        r.loader_animated = animated;
+        // The host's load is over; the renderer keeps the loader up by itself while the model's GPU copy is made.
+        r.loading_since = None;
+        if let Some(since) = self.adopted {
+            r.adopt_loader(since);
+        }
+    }
+}
+
 enum Request {
     Model { name: String, file: String, stock: bool },
     Material { name: String, shape: PreviewShape },
-    Anim { name: String, fields: HashMap<String, String>, file: String, choice: ViewmodelChoice, parity: bool },
+    Anim { name: String, fields: HashMap<String, String>, file: String, choice: ViewmodelChoice, parity: bool, setup: Box<SetupRequest> },
 }
 
 /// What a background load hands back.
@@ -237,20 +310,40 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> Pane {
         let name: SharedString = document.read(cx).store.record(record).name().to_owned().into();
-        let hands = cx.new(|cx| text_input("Viewhands xmodel", window, cx));
-        let gun = cx.new(|cx| text_input("Gun xmodel", window, cx));
         let session = shared.borrow().session.clone();
-        hands.update(cx, |i, cx| i.set_value(session.scripted_hands.clone().unwrap_or_default(), window, cx));
-        gun.update(cx, |i, cx| i.set_value(session.scripted_gun.clone().unwrap_or_default(), window, cx));
-        let commit = |this: &mut Pane, _: &Entity<TextInput>, e: &TextInputEvent, _: &mut Window, cx: &mut Context<Pane>| {
-            if matches!(e, TextInputEvent::PressEnter { .. } | TextInputEvent::Blur) {
-                this.apply_viewmodel(cx);
-            }
-        };
+        let me = cx.weak_entity();
+        let (hands_src, weapon_src) = (Pane::hands_source(me.clone(), document.clone()), Pane::weapon_source(me, document.clone()));
+        let scripted_hands = session.scripted_hands.clone().unwrap_or_default();
+        let hands_pick = cx.new(|cx| {
+            RefField::with_placeholder("Viewhands", crate::editor::widgets::kind_dot("xmodel"), "xmodel", scripted_hands, text::HANDS_PLACEHOLDER, hands_src, window, cx)
+        });
+        let weapon_field = cx.new(|cx| {
+            RefField::with_placeholder("Weapon", crate::editor::widgets::kind_dot("weapon"), "weapon", "", text::WEAPON_PLACEHOLDER, weapon_src, window, cx)
+        });
+        let mut registry = document.read(cx).extensions.clone();
+        let mut provider = crate::persist::settings::snapshot(cx).recoil_provider.clone();
         let mut subs = vec![
-            cx.observe(&document, |this: &mut Pane, _, cx| this.document_changed(cx)),
-            cx.subscribe_in(&hands, window, commit),
-            cx.subscribe_in(&gun, window, commit),
+            cx.observe(&document, move |this: &mut Pane, doc, cx| {
+                if this.kind == Kind::Weapon && doc.read(cx).store.record(this.record).is_live() {
+                    let settings = crate::persist::settings::snapshot(cx);
+                    if !Arc::ptr_eq(&registry, &doc.read(cx).extensions) || provider != settings.recoil_provider {
+                        registry = doc.read(cx).extensions.clone();
+                        provider = settings.recoil_provider.clone();
+                        this.reload_recoil(cx);
+                    }
+                }
+                this.document_changed(cx);
+            }),
+            cx.subscribe_in(&hands_pick, window, |this: &mut Pane, _, e: &RefEvent, _, cx| {
+                if let RefEvent::Commit(name) = e {
+                    this.commit_hands(name, cx);
+                }
+            }),
+            cx.subscribe_in(&weapon_field, window, |this: &mut Pane, _, e: &RefEvent, _, cx| {
+                if let RefEvent::Commit(name) = e {
+                    this.commit_weapon(name, cx);
+                }
+            }),
         ];
         // A change to the default viewhands (Settings, Preview) redraws the anims that fall back on them.
         if kind == Kind::Anim
@@ -269,12 +362,13 @@ impl Pane {
             }));
             subs.push(cx.on_focus_out(&focus_root, window, |p: &mut Pane, _, _, _| p.release_trigger()));
             subs.push(cx.on_release(|p: &mut Pane, cx| {
-                // A closed preview stops waiting for its module's question.
+                // A closed preview stops waiting for its module's question; deferred so dropping a pane from inside
+                // Hub::select never re-enters Entity<Hub>.
                 if let (Some(r), Some(hub)) = (&p.recoil, p.hub.upgrade())
                     && let Some(ext) = r.request.as_ref().map(|q| q.extension.clone())
                 {
                     let waiter = r.waiter;
-                    hub.update(cx, |h, cx| h.withdraw(&ext, waiter, cx));
+                    cx.defer(move |cx| hub.update(cx, |h, cx| h.withdraw(&ext, waiter, cx)));
                 }
             }));
         }
@@ -299,7 +393,11 @@ impl Pane {
             interrupted: false,
             loading_shown: false,
             loading_timer: None,
+            loader_since: None,
+            loader: LoaderClock::default(),
+            handoff: None,
             error: None,
+            error_details: false,
             fallback: None,
             chip: false,
             recovering: None,
@@ -310,6 +408,8 @@ impl Pane {
             frame_bounds: None,
             stats: None,
             reads_aim: false,
+            hdr_shown: false,
+            windows_white: None,
             light_error: None,
             caption: None,
             problems: Vec::new(),
@@ -320,6 +420,7 @@ impl Pane {
             status_line: None,
             stats_poll: None,
             anim: None,
+            compare: super::saved::Compare::default(),
             undecodable: None,
             snap: Vec::new(),
             refresh: None,
@@ -329,9 +430,18 @@ impl Pane {
             grace: None,
             focus_root,
             focus_view: cx.focus_handle(),
-            hands,
-            gun,
-            applied: (None, None),
+            hands_pick,
+            weapon_field,
+            camera_mode: session.initial_camera,
+            hands_override: session.scripted_hands.clone(),
+            hands_problem: None,
+            weapon_pick: WeaponPick::Auto,
+            weapon_problem: None,
+            opener: None,
+            highlighted_note: None,
+            setup: None,
+            live: None,
+            setup_request: None,
             _subs: subs,
         };
         pane.snap = pane.snapshot(cx);
@@ -370,11 +480,22 @@ impl Pane {
         if let Some(f) = fingerprint {
             self.fingerprint = f;
         }
+        // A save, an undo or a discard can change the saved version (or end it) without a value the preview reads
+        // changing: the comparison follows, and saved values that moved are prepared again with a reload.
+        if self.kind == Kind::Material && self.refresh_saved_state(cx) {
+            if self.compare.state.differs() {
+                self.schedule_reload(cx);
+            } else {
+                self.show_compare(cx);
+            }
+        }
         match change {
             Change::Reload => self.schedule_reload(cx),
             Change::Notetracks if elsewhere => self.schedule_reload(cx),
-            Change::Notetracks => self.reload_markers(cx),
+            Change::Notetracks => self.reload_markers(false, cx),
             Change::Nothing if elsewhere => self.schedule_reload(cx),
+            // A weapon or sibling anim that bears on the setup changed (an edit, undo, rename or reload elsewhere).
+            Change::Nothing if self.kind == Kind::Anim && self.setup_affected(cx) => self.schedule_reload(cx),
             Change::Nothing => {}
         }
     }
@@ -400,17 +521,14 @@ impl Pane {
         self.shared.borrow().session.clone()
     }
 
-    /// What the hands and gun boxes ask for: a name that isn't an xmodel counts as empty (AP-PREV-24).
+    /// What the setup asks for: this preview's viewhands (a name that isn't an xmodel counts as none), the scripted
+    /// gun, and the defaults and session choice the inferred hands fall back on (AP-PREV-22, -24).
     fn choice(&self, cx: &App) -> ViewmodelChoice {
         let store = &self.document.read(cx).store;
-        let read = |e: &Entity<TextInput>| {
-            let v = e.read(cx).value().trim().to_owned();
-            (!v.is_empty()).then_some(v)
-        };
-        let hands = read(&self.hands).filter(|h| store.find_typed("xmodel", h).is_some());
-        let gun = read(&self.gun).filter(|g| g.eq_ignore_ascii_case("none") || store.find_typed("xmodel", g).is_some());
+        let hands = self.hands_override.clone().filter(|h| store.find_typed("xmodel", h).is_some());
+        let gun = self.hub_session(cx).scripted_gun.filter(|g| g.eq_ignore_ascii_case("none") || store.find_typed("xmodel", g).is_some());
         let (default_hands, prefer_default) = viewhands_setting(cx);
-        ViewmodelChoice { hands, gun, last_hands: self.hub_session(cx).hands, default_hands, prefer_default }
+        ViewmodelChoice { hands, gun, last_hands: self.hub_session(cx).hands, default_hands, prefer_default, ..ViewmodelChoice::default() }
     }
 
     /// The settings moved: an anim reloads when its default viewhands, or which wins, changed.
@@ -422,44 +540,16 @@ impl Pane {
         }
     }
 
-    /// A box committed: remember the hands for the session, and recompose only when what it would draw changed.
-    fn apply_viewmodel(&mut self, cx: &mut Context<Self>) {
-        let choice = self.choice(cx);
-        if let Some(h) = choice.hands.clone() {
-            self.shared.borrow_mut().session.hands = Some(h);
+    /// The host says which asset this clip was opened from (a weapon whose field was followed): its reference is
+    /// verified and preferred. A change recomposes.
+    pub fn set_opener(&mut self, opener: Option<String>, cx: &mut Context<Self>) {
+        let opener = opener.map(|o| o.trim().to_owned()).filter(|o| !o.is_empty());
+        if opener != self.opener {
+            self.opener = opener;
+            if self.kind == Kind::Anim {
+                self.schedule_reload(cx);
+            }
         }
-        cx.notify();
-        if (choice.hands.clone(), choice.gun.clone()) != self.applied {
-            self.reload(cx);
-        }
-    }
-
-    /// The note under a box: the typed name's problem, or what an empty box draws.
-    pub(super) fn box_note(&self, gun: bool, cx: &App) -> (String, bool) {
-        let (input, drawn, empty) = if gun {
-            (&self.gun, self.anim.as_ref().and_then(|a| a.drawn_gun.clone()), "Empty finds the gun: previewAttachModel, or the weapon's gunModel")
-        } else {
-            (&self.hands, self.anim.as_ref().and_then(|a| a.drawn_hands.clone()), "Empty finds the hands: the weapon's handModel, or its sibling anims'")
-        };
-        let value = input.read(cx).value().trim().to_owned();
-        if value.is_empty() {
-            return (drawn.unwrap_or_else(|| empty.to_owned()), false);
-        }
-        let store = &self.document.read(cx).store;
-        if (gun && value.eq_ignore_ascii_case("none")) || store.find_typed("xmodel", &value).is_some() {
-            return (String::new(), false);
-        }
-        (format!("{value} isn't an xmodel in the loaded GDTs"), true)
-    }
-
-    /// The hands and gun boxes show only for an anim without a usable `previewModel` (and not in parity mode).
-    pub(super) fn shows_viewmodel_choice(&self, cx: &App) -> bool {
-        if parity() {
-            return false;
-        }
-        let store = &self.document.read(cx).store;
-        let pm = store.value(self.record, "previewModel").unwrap_or_default().trim().to_owned();
-        shows_choice(!pm.is_empty() && store.find_typed("xmodel", &pm).is_some())
     }
 
     fn request(&self, cx: &App) -> std::result::Result<Request, String> {
@@ -492,7 +582,7 @@ impl Pane {
             Kind::Anim => {
                 let fields = store.effective_values(self.record).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
                 let file = file_value(store, self.record, PropertyFileKind::Anim);
-                Ok(Request::Anim { name, fields, file, choice: self.choice(cx), parity: parity() })
+                Ok(Request::Anim { name, fields, file, choice: self.choice(cx), parity: parity(), setup: Box::new(self.setup_request.clone().unwrap_or_default()) })
             }
             Kind::Image | Kind::Weapon => Err(String::new()),
         }
@@ -500,6 +590,7 @@ impl Pane {
 
     /// Starts a load; the one before it is dropped.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        crate::clock::mark(&format!("preview: {} asked", self.name));
         if let Some(c) = self.cancel.take() {
             c.store(true, Ordering::Relaxed);
         }
@@ -532,6 +623,10 @@ impl Pane {
             let s = text::material_summary(&v("materialType"), &v("surfaceType"));
             self.summary = (!s.is_empty()).then(|| s.into());
         }
+        if self.kind == Kind::Anim {
+            let live = self.live_view(cx);
+            self.setup_request = Some(SetupRequest { pick: self.weapon_pick.clone(), opener: self.opener.clone(), live });
+        }
         let request = match self.request(cx) {
             Ok(r) => r,
             Err(e) => {
@@ -542,9 +637,6 @@ impl Pane {
                 return;
             }
         };
-        if let Request::Anim { choice, .. } = &request {
-            self.applied = (choice.hands.clone(), choice.gun.clone());
-        }
         self.begin_loading(cx);
         let Some(hub) = self.hub.upgrade() else { return };
         hub.update(cx, |h, cx| h.sync_overlay(cx));
@@ -590,8 +682,9 @@ impl Pane {
                 Done::Model(outcome, note)
             }
             Request::Material { name, shape } => Done::Model(load::load_material(&pd, &name, shape), None),
-            Request::Anim { name, fields, file, choice, parity } => {
-                Done::Anim(Box::new(load::load_anim(&pd, &AnimRequest { name: &name, fields: &fields, anim_file: &file, choice: &choice, parity }, &flag)))
+            Request::Anim { name, fields, file, choice, parity, setup } => {
+                let req = AnimRequest { name: &name, fields: &fields, anim_file: &file, choice: &choice, parity };
+                Done::Anim(Box::new(load::load_anim_setup(&pd, &req, &setup, &flag)))
             }
         }));
         self.load = Some(cx.spawn(async move |this, cx| {
@@ -602,7 +695,13 @@ impl Pane {
                 }
                 match result {
                     None => p.fail(Failure { error: text::FAILED.into(), reason: None }, false, cx),
-                    Some(Done::Model(o, note)) => p.apply_model(o, note, &ready.env, cx),
+                    Some(Done::Model(o, note)) => {
+                        p.apply_model(o, note, &ready.env, cx);
+                        // The saved version is prepared after the draft, so the draft is never kept waiting.
+                        if p.kind == Kind::Material && p.error.is_none() {
+                            p.prepare_saved(&ready.pd, cx);
+                        }
+                    }
                     Some(Done::Anim(o)) => p.apply_anim(*o, &ready.env, cx),
                 }
             })
@@ -618,6 +717,11 @@ impl Pane {
                 .update(cx, |p, cx| {
                     if p.loading {
                         p.loading_shown = true;
+                        // The loader comes up with the words (a reload on top of a load keeps the one that is up).
+                        p.loader_since.get_or_insert_with(loader::now);
+                        // Windows' "Animation effects" may have been switched since the last load.
+                        titanium::tokens::motion::sync(cx);
+                        p.push_camera(cx);
                         cx.notify();
                     }
                     p.loading
@@ -639,20 +743,72 @@ impl Pane {
         }));
     }
 
+    /// The load is over: the words go, and the viewport's loader with them (it fades itself away).
     pub(super) fn end_loading(&mut self) {
+        if self.end_loading_quietly()
+            && let Some(v) = &self.view
+        {
+            v.handle.update(|r| r.loading_since = None);
+        }
+    }
+
+    /// [`Pane::end_loading`] without telling the viewport, for an end that tells it more in one step (a new model).
+    /// Returns whether a loader was showing.
+    fn end_loading_quietly(&mut self) -> bool {
         if self.loading_text.as_ref() == ap_render::preview::auto_lod::GENERATING_TEXT {
             self.loading_text = text::LOADING.into();
         }
         self.loading = false;
         self.loading_shown = false;
         self.loading_timer = None;
+        self.loader_since.take().is_some()
+    }
+
+    /// A slow load shows the animated loader: the saved choice, unless Windows' "Animation effects" are off.
+    pub(super) fn loader_on(&self, cx: &App) -> bool {
+        self.shared.borrow().loader_animated && !cx.reduce_motion()
+    }
+
+    /// The pane's own 2D loader at this moment: an image's, and a 3D preview's while it has no viewport frame to show
+    /// (before the viewport is made, and until its first frame). A viewport that is drawing shows its own.
+    pub(super) fn own_loader(&mut self, cx: &App) -> LoaderFrame {
+        let now = loader::now();
+        // A load that ended in an error has nothing to fade to.
+        let failed = !self.loading_shown && self.error.is_some();
+        if !self.loader_on(cx) || failed {
+            self.loader.reset();
+            self.handoff = None;
+            return LoaderFrame::OFF;
+        }
+        if self.kind != Kind::Image && let Some(v) = &self.view {
+            let drawn = v.stats.lock().map_or(true, |s| s.frames > 0);
+            if !bridging(self.handoff, drawn, now) {
+                self.handoff = None;
+                self.loader.reset();
+                return LoaderFrame::OFF;
+            }
+            let carried = self.loader.shown_since().map_or(Want::Idle, Want::Since);
+            return self.loader.tick(now, carried, false);
+        }
+        let want = own_want(self.loading_shown, self.loader_since);
+        if self.kind != Kind::Image && want == Want::Idle {
+            // A 3D load that ended without a viewport (nothing could be drawn): there is no frame to uncover.
+            self.loader.reset();
+            return LoaderFrame::OFF;
+        }
+        // An image already shown is left alone while the next one decodes.
+        let covered = self.image.as_ref().is_some_and(|i| i.shown.is_some());
+        self.loader.tick(now, want, covered)
     }
 
     /// The preview can't be drawn. The C# drew an OpenGL approximation here; the port has none, so the chip says it is
     /// approximate and the reason is its tooltip (and the message's).
     fn fail(&mut self, failure: Failure, chip: bool, cx: &mut Context<Self>) {
         self.end_loading();
+        self.loader.reset();
+        self.handoff = None;
         self.clear_render();
+        self.compare_failed();
         let why = failure.reason.clone().unwrap_or_else(|| failure.error.clone());
         self.log_event(&format!("fallback: {why}"));
         self.chip = chip && failure.reason.is_some();
@@ -708,6 +864,8 @@ impl Pane {
             v.handle.update(|r| {
                 r.model = None;
                 r.pose = None;
+                // Nothing is left to uncover.
+                r.loading_since = None;
             });
         }
         self.stats = None;
@@ -772,6 +930,12 @@ impl Pane {
             self.reads_aim = stats.reads_aim;
             cx.notify();
         }
+        let windows_white = stats.windows_white.map(|n| n.round() as u32);
+        if stats.hdr != self.hdr_shown || windows_white != self.windows_white {
+            self.hdr_shown = stats.hdr;
+            self.windows_white = windows_white;
+            cx.notify();
+        }
         if ap_render::preview::stats_log::path().is_none() {
             return;
         }
@@ -800,18 +964,32 @@ impl Pane {
         }
     }
 
+    /// A load ended with something to draw: the words go, and the loader is handed to the viewport in the same step
+    /// as the model (`Handed::apply`), so it carries on there until the model is on the GPU and fades away then.
+    /// The pane's own 2D loader, when it was the one showing, stays up until the viewport has drawn a frame.
+    fn hand_over(&mut self) -> Handed {
+        let was_2d = self.loader.shown_since().filter(|_| self.loading_shown);
+        self.end_loading_quietly();
+        self.handoff = was_2d.map(|_| loader::now() + HANDOFF_MAX);
+        if was_2d.is_none() {
+            self.loader.reset();
+        }
+        Handed { adopted: was_2d }
+    }
+
     fn apply_model(&mut self, outcome: Outcome<ModelReady>, auto_lod_note: Option<String>, env: &Arc<Environment>, cx: &mut Context<Self>) {
         let ready = match outcome {
             Outcome::Cancelled => return,
             Outcome::Failed(f) => return self.fail(f, true, cx),
             Outcome::Ready(r) => r,
         };
-        self.end_loading();
+        let handed = self.hand_over();
         self.error = None;
         self.fallback = None;
         self.chip = false;
         self.reported = None;
         self.log_event("prepared");
+        crate::clock::mark(&format!("preview: {} prepared", self.name));
         let Some(handle) = self.ensure_view(env, cx) else {
             self.error = Some("3D preview unavailable".into());
             cx.notify();
@@ -833,10 +1011,13 @@ impl Pane {
             self.log_event(&format!("stats | {stats}"));
             self.stats = Some(stats.into());
         }
-        let model = m.clone();
+        // A material draws the version its Saved / Draft choice shows.
+        let model = if self.kind == Kind::Material { self.draft_arrived(m.clone(), cx) } else { m.clone() };
+        let (look, animated) = (super::rendering::loader_look(cx), self.loader_on(cx));
         handle.update(move |r| {
             r.model = Some(model);
             r.pose = None;
+            handed.apply(r, look, animated);
         });
         if model_framing(self.framed) {
             let (min, max) = m.bounds();
@@ -855,11 +1036,12 @@ impl Pane {
             Outcome::Failed(f) => return self.fail(f, true, cx),
             Outcome::Ready(r) => r,
         };
-        self.end_loading();
+        let handed = self.hand_over();
         self.fallback = None;
         self.chip = false;
         self.reported = None;
         self.log_event("prepared");
+        crate::clock::mark(&format!("preview: {} prepared", self.name));
         let Some(handle) = self.ensure_view(env, cx) else {
             self.error = Some("3D preview unavailable".into());
             cx.notify();
@@ -873,7 +1055,9 @@ impl Pane {
             self.warnings.extend(a.warnings.iter().cloned());
         }
         let (pose_model, attached, rig, clip, pose_clock) = (model.clone(), ready.attached.clone(), ready.rig, ready.clip.clone(), clock.clone());
+        let (look, animated) = (super::rendering::loader_look(cx), self.loader_on(cx));
         handle.update(move |r| {
+            handed.apply(r, look, animated);
             let pose = match rig {
                 Some(rig) => AnimPose::Rig(RigPose::new(pose_model.clone(), attached, rig, clip)),
                 None => AnimPose::Clip(ClipPose::new(pose_model.clone(), clip)),
@@ -919,14 +1103,24 @@ impl Pane {
         };
         let mut a = Anim::new(clock.clone(), ready.frames, ready.fps, ready.duration, audio);
         a.has_view_tag = ready.has_view_tag;
+        // A recomposition (new hands, weapon, an edit) keeps the frame the user was on.
+        let kept = self.anim.as_ref().map(|old| old.frame.round()).filter(|_| scripted_start().is_none());
+        if let Some(f) = kept {
+            let f = f.clamp(0.0, f64::from(a.last_frame));
+            a.frame = f;
+            clock.seek(a.seconds_at(f));
+            a.update_label();
+        }
         a.export_notes = ready.notetracks.clone();
         a.drawn_hands = ready.drawn_hands.clone();
         a.drawn_gun = ready.drawn_gun.clone();
         if let Some(old) = self.anim.take() {
+            a.repeat_range = old.repeat_range;
+            a.repeat_take = old.repeat_take;
             old.timeline.silence();
         }
         self.anim = Some(a);
-        self.reload_markers(cx);
+        self.reload_markers(true, cx);
         self.error = (!ready.animated).then(|| text::NO_SKELETON.to_owned());
         // The provenance and counts go to the log; the viewport shows only a problem.
         self.log_event(&format!("stats | {}", ready.stats));
@@ -939,6 +1133,13 @@ impl Pane {
         self.stats = Some(ready.stats.clone().into());
         self.caption = ready.caption.clone().map(Into::into);
         self.problems = ready.problems.clone();
+        self.setup = ready.setup.clone();
+        if let Some(s) = &self.setup {
+            self.log_event(&format!("setup | weapon {} | {}", ap_render::preview::setup::weapon_line(s), s.weapon_reason));
+            if let Some((model, via)) = &s.gun {
+                self.log_event(&format!("setup | view model {model} | {via}"));
+            }
+        }
         self.hands_in_use = ready.hands.clone().and_then(|(h, via)| via.filter(|v| v != "chosen").map(|v| (h, v)));
         // The properties panel's Model field shows the hands in use as its hint.
         if let Some(hub) = self.hub.upgrade() {
@@ -961,7 +1162,7 @@ impl Pane {
 
     /// The timeline's markers from the exported notetracks and the GDT's actions; sound aliases resolve off the UI
     /// thread.
-    fn reload_markers(&mut self, cx: &mut Context<Self>) {
+    fn reload_markers(&mut self, new_clip: bool, cx: &mut Context<Self>) {
         let doc = self.document.read(cx);
         let fields: HashMap<String, String> = doc.store.effective_values(self.record).iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
         let root = doc.root.clone();
@@ -969,7 +1170,12 @@ impl Pane {
         let mut markers = ap_audio::notes::export_markers(&a.export_notes, a.last_frame);
         markers.extend(ap_audio::notes::read_gdt_notes(&fields, &a.export_notes, a.last_frame));
         let has_aliases = root.is_some();
-        let generation = a.timeline.load(markers, a.last_frame, has_aliases, a.frame);
+        a.alias_lookup = None;
+        let generation = if new_clip {
+            a.timeline.load(markers, a.last_frame, has_aliases, a.frame)
+        } else {
+            a.timeline.reload(markers, has_aliases)
+        };
         let pending = a.timeline.pending_aliases();
         // Whoever follows the markers (the notetracks dock) hears of the new ones.
         cx.notify();
@@ -979,7 +1185,7 @@ impl Pane {
         let work = cx.guarded_spawn(move || {
             pending.into_iter().map(|alias| (alias.to_lowercase(), index.resolve(&alias))).collect::<HashMap<_, _>>()
         });
-        cx.spawn(async move |this, cx| {
+        a.alias_lookup = Some(cx.spawn(async move |this, cx| {
             if let Some(found) = work.await {
                 this.update(cx, |p, cx| {
                     if let Some(a) = &mut p.anim
@@ -990,14 +1196,14 @@ impl Pane {
                 })
                 .ok();
             }
-        })
-        .detach(); // detach: a lookup for a clip since replaced is dropped by its generation
+        }));
     }
 
     /// Looking through the rig's camera: first person on and the rig has a tag.
     pub(super) fn looks_through(&self, cx: &App) -> bool {
         // A recoil preview is always first person (AP-PREV-61).
-        self.kind == Kind::Weapon || self.kind == Kind::Anim && self.hub_session(cx).first_person && self.anim.as_ref().is_some_and(|a| a.has_view_tag)
+        let _ = cx;
+        self.kind == Kind::Weapon || self.kind == Kind::Anim && self.anim.is_some() && self.camera_decision().first_person
     }
 
     /// Sends the camera, the lighting and the first-person FOV to the render thread.
@@ -1005,6 +1211,13 @@ impl Pane {
         let Some(v) = &self.view else { return };
         let session = self.hub_session(cx);
         let light = self.shared.borrow().light.clone();
+        let hdr = !self.shared.borrow().sdr_output;
+        let paper_white = self.shared.borrow().hdr_white.map(|n| n as f32);
+        let skybox_blur = self.shared.borrow().skybox_blur;
+        let background = self.shared.borrow().backdrop.renderer();
+        // The loader: on or off, in the theme's colours, showing since "Loading…" came up.
+        let (animated, look) = (self.loader_on(cx), super::rendering::loader_look(cx));
+        let loading_since = self.loader_since.filter(|_| self.loading_shown);
         let fov = self.looks_through(cx).then(|| ap_render::camera::preview_fov(session.fov));
         let (camera, sun_pitch, sun_yaw) = (self.camera.camera(), self.camera.sun_pitch, self.camera.sun_yaw);
         let joints = session.joints;
@@ -1017,22 +1230,44 @@ impl Pane {
             a.clock.set_show_joints(joints);
             a.clock.set_looping(session.looping);
         }
-        v.handle.update(move |r| {
+        let comparing = self.compare.split;
+        let apply = move |r: &mut PreviewRenderer| {
+            r.comparing = comparing;
             r.camera = camera;
             r.sun_pitch = sun_pitch;
             r.sun_yaw = sun_yaw;
             r.light = light;
+            r.hdr = hdr;
+            r.paper_white = paper_white;
             r.first_person_fov = fov;
             r.aim_down_sights = aim;
-        });
+            r.skybox_blur = skybox_blur;
+            r.background = background;
+            r.loader_animated = animated;
+            r.loader_look = look;
+            r.loading_since = loading_since;
+        };
+        // Side by side, the saved half takes the same camera, lighting and output in the same step (it has no load).
+        if let Some(t) = &self.compare.twin {
+            let same = apply.clone();
+            t.handle.update(move |r| {
+                same(r);
+                r.loading_since = None;
+            });
+        }
+        v.handle.update(apply);
     }
 
     /// A new lighting state brings its own sun.
-    /// A material preview loads again on the new shape, framed on it (the shapes differ in size).
+    /// A material preview loads again on the new shape, framed on it (the shapes differ in size). Deferred because
+    /// `Hub::set_shape` calls this while the hub is leased and `reload` reaches back into the hub.
     pub fn shape_changed(&mut self, cx: &mut Context<Self>) {
         if self.kind == Kind::Material {
             self.framed = Framed::Not;
-            self.reload(cx);
+            cx.spawn(async move |this, cx| {
+                this.update(cx, |p, cx| p.reload(cx)).ok();
+            })
+            .detach(); // detach: one step, ends at once
         }
     }
 
@@ -1082,18 +1317,21 @@ impl Pane {
     /// Plays or pauses (AP-PREV-29, -30): playing from the end with loop off starts over; pausing lands on a whole
     /// frame and silences the notetracks.
     pub fn set_playing(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on && !self.transport_visible(cx) {
+            return;
+        }
         let Some(a) = &mut self.anim else { return };
         if on == a.playing {
             return;
         }
-        let looping = self.shared.borrow().session.looping;
+        let looping = self.shared.borrow().session.looping && a.review.is_none();
         if on && a.duration > 0.0 {
-            if !looping && a.last_frame > 0 && a.frame >= f64::from(a.last_frame) - 1e-3 {
+            if !looping && a.review.is_none() && a.last_frame > 0 && a.frame >= f64::from(a.last_frame) - 1e-3 {
                 a.clock.seek(0.0);
                 a.frame = 0.0;
             }
             a.playing = true;
-            a.timeline.playback_started(a.frame);
+            a.start_pass();
             a.clock.set_looping(looping);
             a.clock.set_playing(true);
             a.label_at = crate::clock::now().0;
@@ -1110,16 +1348,14 @@ impl Pane {
                 }
             }));
         } else if !on {
+            a.review = None;
+            a.timeline.set_solo(None);
             a.playing = false;
             a.poll = None;
             a.clock.set_playing(false);
             a.timeline.silence();
             // Pausing lands on a whole frame, so what is drawn is the frame the readout names (no note plays for it).
-            let whole = a.frame.round();
-            a.frame = whole;
-            let seconds = a.seconds_at(whole);
-            a.clock.seek(seconds);
-            a.update_label();
+            a.park(a.frame.round() as i32);
             if let Some(v) = &self.view {
                 v.handle.request_redraw();
             }
@@ -1133,14 +1369,33 @@ impl Pane {
         if !a.playing {
             return false;
         }
-        a.frame = a.frame_of_clock();
+        let frame = a.frame_of_clock();
+        // A seek round-trip through the render clock can read a few ulps below the
+        // start. A review never wraps, so never report a backwards tick to audio.
+        a.frame = a.review.map_or(frame, |range| frame.clamp(a.frame, f64::from(range.end)));
         let _ = a.timeline.frame_changed(a.frame, true);
         let now = crate::clock::now().0;
+        if let Some(range) = &mut a.review
+            && range.finished(a.frame, now)
+        {
+            if a.repeat_range {
+                a.start_pass();
+                a.clock.set_playing(true);
+                if let Some(v) = &self.view {
+                    v.handle.request_redraw();
+                }
+                cx.notify();
+                return true;
+            }
+            let target = range.target;
+            self.retime_preview(target, cx);
+            return false;
+        }
         if now.saturating_sub(a.label_at) >= anim::LABEL_MS {
             a.label_at = now;
             a.update_label();
         }
-        if !a.clock.is_playing() {
+        if !a.clock.is_playing() && a.review.is_none() {
             // Loop off: it stopped on the last frame.
             self.set_playing(false, cx);
             return false;
@@ -1151,6 +1406,12 @@ impl Pane {
 
     /// A user move to `frame` (slider, keys): a whole frame; plays the markers it lands on or passes.
     pub(super) fn move_to(&mut self, frame: f64, cx: &mut Context<Self>) {
+        if !self.transport_visible(cx) {
+            return;
+        }
+        if self.anim.as_ref().is_some_and(|a| a.review.is_some()) {
+            self.set_playing(false, cx);
+        }
         let Some(a) = &mut self.anim else { return };
         let frame = frame.round().clamp(0.0, f64::from(a.last_frame));
         a.frame = frame;
@@ -1207,10 +1468,14 @@ impl Pane {
     }
 
     /// The pane is shown again: a load cut short by `detached` starts over (the prepared-model cache makes a model
-    /// that got far cheap).
+    /// that got far cheap). Deferred because `Hub::set_current` calls this while the hub is leased and `reload`
+    /// reaches back into the hub.
     pub fn resume(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.interrupted) {
-            self.reload(cx);
+            cx.spawn(async move |this, cx| {
+                this.update(cx, |p, cx| p.reload(cx)).ok();
+            })
+            .detach(); // detach: one step, ends at once
         }
     }
 
@@ -1218,7 +1483,7 @@ impl Pane {
     pub fn set_loop(&mut self, on: bool, cx: &mut Context<Self>) {
         self.shared.borrow_mut().session.looping = on;
         if let Some(a) = &self.anim {
-            a.clock.set_looping(on);
+            a.clock.set_looping(on && a.review.is_none());
         }
         cx.notify();
     }
@@ -1317,9 +1582,46 @@ mod tests {
     }
 
     #[test]
-    fn ap_prev_24_the_boxes_show_unless_previewmodel_names_a_loaded_xmodel() {
-        assert!(shows_choice(false));
-        assert!(!shows_choice(true));
+    fn the_panes_own_loader_shows_with_loading_and_from_when_it_came_up() {
+        let at = Duration::from_millis(700);
+        assert_eq!(own_want(true, Some(at)), Want::Since(at));
+        // Not yet 150 ms in (no words, so no loader), or over: nothing.
+        assert_eq!(own_want(false, None), Want::Idle);
+        assert_eq!(own_want(false, Some(at)), Want::Idle);
+        assert_eq!(own_want(true, None), Want::Idle);
+        // AP-PREV-06's wait is the loader's own.
+        assert_eq!(Duration::from_millis(LOADING_DELAY_MS), loader::DEBOUNCE);
+    }
+
+    #[test]
+    fn the_2d_loader_covers_a_new_viewport_until_its_first_frame_and_never_for_long() {
+        let until = Duration::from_secs(10);
+        assert!(bridging(Some(until), false, Duration::from_secs(9)), "made, not drawn yet: still covered");
+        assert!(!bridging(Some(until), true, Duration::from_secs(9)), "its first frame is up");
+        assert!(!bridging(Some(until), false, until), "a viewport that never draws isn't hidden for ever");
+        assert!(!bridging(None, false, Duration::ZERO), "no hand-over under way");
+    }
+
+    #[test]
+    fn a_first_load_runs_the_loader_through_the_pane_then_the_viewport_as_one_animation() {
+        // The pane: quiet for 150 ms, then its 2D loader from the time "Loading…" came up.
+        let mut pane = LoaderClock::default();
+        let shown = Duration::from_millis(1150);
+        assert_eq!(pane.tick(Duration::from_millis(1100), own_want(false, None), false), LoaderFrame::OFF);
+        let mid = pane.tick(Duration::from_millis(1210), own_want(true, Some(shown)), false);
+        assert!(mid.shown && (mid.intensity - 0.5).abs() < 1e-3 && mid.animating);
+        // The model is prepared at 1.9 s: the viewport's loader takes over where the pane's is (full, no second ease),
+        // keeps going while the GPU copy is made, and fades when it lands.
+        let mut viewport = LoaderClock::default();
+        viewport.adopt(pane.shown_since().expect("the pane's loader is up"));
+        let carried = viewport.tick(Duration::from_millis(1900), Want::Quiet, false);
+        assert_eq!((carried.shown, carried.intensity), (true, 1.0));
+        let fade = viewport.tick(Duration::from_millis(1950), Want::Idle, true);
+        assert!(fade.shown && fade.animating);
+        assert_eq!(viewport.tick(Duration::from_millis(1950) + loader::FADE_OUT, Want::Idle, true), LoaderFrame::OFF, "settled a moment later");
+        // A reload with the model on screen leaves it alone: no loader at all, only the words.
+        assert_eq!(viewport.tick(Duration::from_millis(5000), Want::Since(Duration::from_millis(4900)), true), LoaderFrame::OFF);
+        assert_eq!(viewport.tick(Duration::from_millis(6000), Want::Idle, true), LoaderFrame::OFF);
     }
 
     #[test]

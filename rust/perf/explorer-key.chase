@@ -2,10 +2,10 @@
 # baseline.toml by `cargo xtask perf`; the full Explorer set is in extended/explorer.chase.
 
 timeout 90000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 timeout 3000
 click role:rowheader "ar_an94"
-expect role:tree "Explorer" | focused
+expect role:tree "Assets" | focused
 key ctrl-left
 expect no role:treeitem
 key home

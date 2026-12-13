@@ -468,6 +468,8 @@ pub struct Filter<'a> {
     pub buttons: &'a [(usize, Option<usize>)],
     /// Extension sections folded to their heading (`collapsedUnlessSet` with nothing set, AP-EDT-23).
     pub folded: &'a HashSet<usize>,
+    /// The Surface filter is on: only a material's surface rows (surface.rs) on top of the view and the query.
+    pub surface: bool,
 }
 
 /// The form's lines for `filter`: each section with a row to show, its heading, sub-section titles and rows, vectors
@@ -480,9 +482,10 @@ pub fn lines(
 ) -> Vec<Line> {
     let shows = |i: usize| {
         filter.sticky.contains(&i)
-            || passes(form, i, &states[i], own(i).as_deref(), filter.view, filter.query, filter.revealed.contains(&i))
+            || ((!filter.surface || super::surface::is_surface(&form.props[i].def))
+                && passes(form, i, &states[i], own(i).as_deref(), filter.view, filter.query, filter.revealed.contains(&i)))
     };
-    let matrix_view = matches!(filter.view, View::All | View::Set) && filter.query.is_empty();
+    let matrix_view = matches!(filter.view, View::All | View::Set) && filter.query.is_empty() && !filter.surface;
     let mut out = Vec::new();
     for (s, section) in form.sections.iter().enumerate() {
         let grid = section.grid.as_ref().filter(|_| matrix_view && !filter.as_list.contains(&s));
@@ -535,13 +538,14 @@ pub fn lines(
         }
         // Buttons show in the All view only, and under a filter only beside rows that match it.
         let has_rows = body.iter().any(|l| !matches!(l, Line::Buttons(_)));
-        if filter.view != View::All || (!filter.query.is_empty() && !has_rows) {
+        if filter.view != View::All || ((!filter.query.is_empty() || filter.surface) && !has_rows) {
             body.retain(|l| !matches!(l, Line::Buttons(_)));
         }
         if !body.is_empty() {
             out.push(Line::Section(s));
             // Folded only in the plain form: a filter or another view shows every row it finds.
-            let folded = filter.folded.contains(&s) && filter.query.is_empty() && filter.view == View::All;
+            let folded =
+                filter.folded.contains(&s) && filter.query.is_empty() && !filter.surface && filter.view == View::All;
             if !folded {
                 out.extend(body);
             }
@@ -561,9 +565,11 @@ pub fn rail_sections(form: &Form, states: &[PropState], button_sections: &[usize
     ext.into_iter().chain(plain).filter(|&s| applies(s)).collect()
 }
 
-/// The section whose heading is at or above line `top`, the first in view: the rail marks it current.
+/// The section whose heading is at or above line `top`, the first in view: the rail marks it current. With lines
+/// above the first heading (an extension's banner), the first section is current, so the rail always marks one.
 pub fn current_section(lines: &[Line], top: usize) -> Option<usize> {
-    lines.iter().take(top + 1).rev().find_map(|l| if let Line::Section(s) = l { Some(*s) } else { None })
+    let section = |l: &Line| if let Line::Section(s) = l { Some(*s) } else { None };
+    lines.iter().take(top + 1).rev().find_map(section).or_else(|| lines.iter().find_map(section))
 }
 
 /// How many rows of section `s` hold a value, the asset's own or inherited (a folding section's "N set").
@@ -760,6 +766,58 @@ pub fn empty_text(view: View, query: &str, hidden_matches: usize) -> String {
     }
 }
 
+/// When a filtered view finds nothing for a query, what it says above its Search all properties button: the query is
+/// kept, and the button widens the view to All (and turns the Surface filter off). `None` when there's nothing to widen
+/// (no query, the plain All view, or rows found).
+pub fn search_all_offer(view: View, surface: bool, query: &str, shown: usize) -> Option<String> {
+    if query.is_empty() || shown > 0 || (view == View::All && !surface) {
+        return None;
+    }
+    let what = if surface { "surface properties" } else { "properties" };
+    let place = if view == View::All { String::new() } else { format!(" in {}", view.name()) };
+    Some(format!("No {what} match “{query}”{place}."))
+}
+
+/// How many rows of section `s` the query finds (shown ones only), for its heading's "N matches"; 0 with no query.
+pub fn match_count(form: &Form, states: &[PropState], s: usize, query: &str) -> usize {
+    if query.is_empty() {
+        return 0;
+    }
+    form.sections.get(s).map_or(0, |section| {
+        section
+            .props
+            .iter()
+            .filter(|&&i| !states[i].hidden && !query_for(form, i, query).is_empty() && matches_row(form, i, &states[i], query))
+            .count()
+    })
+}
+
+/// A section heading's detail: what the query finds in it, then what changed ("2 matches · 1 changed").
+pub fn heading_detail(matches: usize, changed: usize) -> String {
+    let found = match matches {
+        0 => None,
+        1 => Some("1 match".to_owned()),
+        n => Some(format!("{n} matches")),
+    };
+    let changed = (changed > 0).then(|| format!("{changed} changed"));
+    found.into_iter().chain(changed).collect::<Vec<_>>().join(" · ")
+}
+
+/// A value as a row's marks write it: `(empty)` for nothing, so a change from or to nothing still reads.
+pub fn shown_value(value: &str) -> String {
+    if value.trim().is_empty() { "(empty)".to_owned() } else { value.to_owned() }
+}
+
+/// The row menu's entry that puts one property back as it was when the session began.
+pub fn undo_entry(name: &str, was: &str) -> String {
+    format!("Undo change to {name} (was {})", shown_value(was))
+}
+
+/// The row menu's entry that gives one property back to its parent.
+pub fn parent_entry(name: &str, parent: &str) -> String {
+    format!("Use parent’s {name} ({})", shown_value(parent))
+}
+
 /// The Add property list (AP-PROP-30): rows not held, revealed or hidden, in form order, each with where it sits
 /// ("LODs · LOD 1"), matching `query` (lower case).
 pub fn unset_rows(
@@ -813,32 +871,6 @@ pub fn vector_default<'a>(defs: impl IntoIterator<Item = &'a PropertyDef>) -> St
         .map(|d| if d.default.is_empty() { "(empty)" } else { d.default.as_str() })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// A range bound as the Inspector shows it: `#,0.###` at 1,000 and above, else `0.###` (AP-EDT-26).
-pub fn range_bound(n: f64) -> String {
-    let text = format_range_bound(n);
-    if n.abs() < 1000. {
-        return text;
-    }
-    let (sign, rest) = text.strip_prefix('-').map_or(("", text.as_str()), |r| ("-", r));
-    let (int, frac) = rest.split_once('.').map_or((rest, None), |(i, f)| (i, Some(f)));
-    let mut grouped = String::new();
-    for (k, c) in int.chars().enumerate() {
-        if k > 0 && (int.len() - k).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    match frac {
-        Some(f) => format!("{sign}{grouped}.{f}"),
-        None => format!("{sign}{grouped}"),
-    }
-}
-
-/// "Allowed {min} to {max}." for a ranged number.
-pub fn range_text(def: &PropertyDef) -> Option<String> {
-    def.has_range().then(|| format!("Allowed {} to {}.", range_bound(def.min), range_bound(def.max)))
 }
 
 /// What the status line says after Ctrl+Z or Ctrl+Y (AP-UNDO-06): one value by its label ("Undid Damage: 50"; no

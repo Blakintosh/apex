@@ -1,46 +1,50 @@
-# AP-SHELL-04, -07, -23, -25, -27, AP-CMD-36, AP-SET-10: the card's splitters, the Preview layout and the way back.
+# AP-SHELL-04, -07, -23, -25, -27, AP-CMD-36, AP-SET-10: the window as APE lays its own out (the Preview over the asset
+# list over the Filters in the left column, the open assets on the right), the column's splitter, the Preview layout
+# and the way back. That nothing moves while the install loads or an asset opens is ap-shell-no-shift.chase.
 
-expect role:status | value ~ Loaded
-expect role:splitter "Resize the Explorer"
-click role:textinput "Search assets"
-type ar_an94
+timeout 15000
+expect #status-field-assets | value ~ /
+# The left column, top to bottom, with nothing open yet.
+expect role:button "Maximize preview"
+expect role:splitter "Resize the preview and the asset list"
+expect role:tree "Assets"
+expect role:textinput "Name filter"
+expect role:textinput "Types filter"
+expect role:textinput "GDTs filter"
+expect role:textinput "Values filter"
+# With nothing saved the rows start empty and off; typing in one switches it on.
+expect role:checkbox "Name" | not checked
+expect role:button "Clear"
+expect role:splitter "Resize the left column"
+
+click role:textinput "Name filter"
+type ar_an94_zm
+expect role:checkbox "Name" | checked
 expect role:treeitem "ar_an94_zm"
 click role:treeitem "ar_an94_zm"
 key enter
 expect role:tab "ar_an94_zm"
-expect role:splitter "Resize the right column"
-expect role:button "Maximize preview"
+# An ordinary asset has nothing on the editor's right: the preview is in the left column.
+expect no role:splitter "Resize the properties panel"
 
-# The column's splitter follows the pointer from the press, and saves its own width only.
-drag -40 0 #right-split
-expect #right-split | value = 392 px
-drag 40 0 #right-split
-expect #right-split | value = 352 px
-
-# Each splitter answers only its own drag: the Explorer's leaves the column alone, and the column's the Explorer.
+# The column's splitter follows the pointer from the press, and saves its own width.
 drag 40 0 #explorer-split
-expect #explorer-split | value = 288 px
-expect #right-split | value = 352 px
-drag -40 0 #right-split
-expect #right-split | value = 392 px
-expect #explorer-split | value = 288 px
-drag 40 0 #right-split
-expect #right-split | value = 352 px
+expect #explorer-split | value = 460 px
 drag -40 0 #explorer-split
-expect #explorer-split | value = 248 px
+expect #explorer-split | value = 420 px
 
-# The Preview layout: the Explorer is its strip, the column's splitter is a plain line, the View menu says Restore.
+# The Preview layout: the column is all preview and a plain line, and the View menu says Restore.
 key ctrl-shift-m
-expect role:button "Show Explorer"
-expect no role:splitter "Resize the Explorer"
-expect no role:splitter "Resize the right column"
+expect no role:tree "Assets"
+expect no role:textinput "Name filter"
+expect no role:splitter "Resize the left column"
 click role:button "View"
 expect role:menuitem "Restore preview"
 key escape
 
-# Ctrl+Shift+B returns to the Edit layout with the Inspector on.
+# Ctrl+Shift+M again returns to the Edit layout.
 click role:tab "ar_an94_zm"
-key ctrl-shift-b
-expect role:splitter "Resize the Explorer"
-expect role:splitter "Resize the right column"
-expect no role:button "Show Explorer"
+key ctrl-shift-m
+expect role:tree "Assets"
+expect role:textinput "Name filter"
+expect role:splitter "Resize the left column"

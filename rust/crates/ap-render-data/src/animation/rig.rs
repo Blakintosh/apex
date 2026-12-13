@@ -125,6 +125,28 @@ impl AnimRig {
         worst
     }
 
+    /// Compare viewhands by the offsets along shared joint chains. Different exports can place the
+    /// torso, shoulders and attachment tags in different rest poses while the arms and fingers match.
+    /// A tag or a chain anchored directly to one gives no evidence of hand compatibility.
+    pub fn viewhands_mismatch(reference: &AnimSkeleton, hands: &AnimSkeleton) -> Option<(f32, String)> {
+        fn joints(sk: &AnimSkeleton) -> impl Iterator<Item = ((String, String), &XMeshBone)> {
+            sk.child_bones.iter().filter_map(|bone| {
+                let parent = sk.child_bones.get(usize::try_from(bone.parent).ok()?)?;
+                let name = fold_key(&bone.name);
+                let parent_name = fold_key(&parent.name);
+                if name.starts_with("TAG_") || parent_name.starts_with("TAG_") {
+                    return None;
+                }
+                Some(((parent_name.into_owned(), name.into_owned()), bone))
+            })
+        }
+        let offsets: HashMap<_, _> = joints(reference).collect();
+        joints(hands)
+            .filter_map(|(key, bone)| Some(((bone.translation - offsets.get(&key)?.translation).length(), &bone.name)))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(distance, name)| (distance, name.clone()))
+    }
+
     /// Model-space transform of rig bone `bone` in an evaluated pose of the merged skeleton: the root for a missing bone
     /// or one of the leading root bones.
     pub fn world_of(&self, pose: &dyn AnimPose, bone: Option<usize>) -> AnimMat {

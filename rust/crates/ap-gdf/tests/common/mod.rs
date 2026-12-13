@@ -354,3 +354,19 @@ pub fn diff(want: &str, got: &str) -> Vec<String> {
     }
     d
 }
+
+/// Everything a load produced, in the order it holds it (the maps' own lookup tables, which print in no fixed
+/// order, left out): each schema, then each type's program, placed keys and entry count.
+pub fn stable_dump(loaded: &Loaded) -> String {
+    let mut out = String::new();
+    for (name, schema) in loaded.schemas.iter() {
+        out.push_str(&format!("{name}: {schema:?}\n"));
+    }
+    for (name, t) in loaded.types.iter() {
+        // A program's functions sit in a hash map: by name here.
+        let mut funcs: Vec<_> = t.program.funcs.iter().collect();
+        funcs.sort_by(|a, b| a.0.cmp(b.0));
+        out.push_str(&format!("{name}: {} {:?} {funcs:?} {:?}\n", t.entries, t.schema_placed, t.program.globals));
+    }
+    out
+}

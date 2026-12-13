@@ -16,23 +16,11 @@ echo "$tree" | grep -q "Windows is set to use a comma as the decimal symbol" || 
 await 'role:button "Open Region settings"' || fail "the banner has no Open Region settings button"
 echo "    banner: shown once, with its action"
 
-# The palette is ignored while the install is still indexing, so wait for the load to finish first.
-for _ in $(seq 1 100); do $C query 'role:status' 2>/dev/null | grep -q 'Loaded' && break; sleep 0.2; done
-
-# Esc unwinds one layer at a time, in 0.4.4's order (AP-DOCK-10): table mode comes before the banner.
+# Esc with the keyboard in the window dismisses the banner (AP-DOCK-10).
 visible() { $C query "$1" 2>/dev/null | grep -q '"visible":true'; }
-$C key ctrl-shift-p >/dev/null
-$C type "Open results as table" >/dev/null
-sleep 0.5
-$C key enter >/dev/null
-await '#table-close' || fail "the table didn't open"
+for _ in $(seq 1 100); do $C query 'role:status' 2>/dev/null | grep -q ' / ' && break; sleep 0.2; done
 $C key escape >/dev/null
 sleep 0.5
-visible '#table-close' && fail "the first Esc should close the table"
-visible 'role:button "Dismiss message"' || fail "the banner should still be there after the table closed"
-echo "    Esc 1: table closed, banner kept"
-$C key escape >/dev/null
-sleep 0.5
-visible 'role:button "Dismiss message"' && fail "the second Esc should dismiss the banner"
-echo "    Esc 2: banner gone"
+visible 'role:button "Dismiss message"' && fail "Esc should dismiss the banner"
+echo "    Esc: banner gone"
 $C quit >/dev/null

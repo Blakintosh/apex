@@ -164,11 +164,13 @@ impl Workbench {
 
     fn stock_read_failed(&mut self, id: RecordId, why: String, cx: &mut Context<Self>) {
         if let Some(doc) = self.document.clone() {
-            doc.update(cx, |d, _| {
+            // Notified: the preview re-reads the origin and swaps "Reading…" for why there's none.
+            doc.update(cx, |d, cx| {
                 if let Some(origin) = d.stock_origins.get_mut(&id) {
                     origin.loading = false;
                     origin.problem = why;
                 }
+                cx.notify();
             });
         }
         self.push_panel(id, cx);
@@ -179,7 +181,7 @@ impl Workbench {
     /// closure walk).
     fn apply_description(&mut self, id: RecordId, description: &StockDescription, cx: &mut Context<Self>) {
         let Some(doc) = self.document.clone() else { return };
-        doc.update(cx, |d, _| {
+        doc.update(cx, |d, cx| {
             let engine = d.stock_origins.get(&id).map(|o| o.engine_type.clone()).unwrap_or_default();
             if let Some(origin) = d.stock_origins.get_mut(&id) {
                 origin.description = Some(description.clone());
@@ -187,6 +189,8 @@ impl Workbench {
             }
             let type_name = panel::type_of(description).unwrap_or_else(|| display_type(&engine));
             d.store.fill_stock(id, &type_name, panel::values_of(description));
+            // Notified: the preview re-picks its subjects, so the first open shows the asset (not "no helper").
+            cx.notify();
         });
         if let Some(editor) = self.editors.get(&id).cloned() {
             editor.update(cx, |e, cx| e.rebuild(cx));

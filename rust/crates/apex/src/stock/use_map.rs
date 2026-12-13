@@ -289,7 +289,11 @@ impl Workbench {
         let dialog = cx.new(|cx| {
             let target_at = if found.is_empty() { None } else { Some(0) };
             let options = found.iter().map(|t| ChoiceOption::labelled(t.argument.clone(), t.label())).collect();
-            let target_field = cx.new(|cx| ChoiceField::new("Map or mod to use it in", options, target_at, window, cx));
+            let target_field = cx.new(|cx| {
+                let mut f = ChoiceField::new("Map or mod to use it in", options, target_at, window, cx);
+                f.set_boxed(true, cx);
+                f
+            });
             let sub = cx.subscribe_in(&target_field, window, |this: &mut Self2, _, ChoiceEvent::Pick(i), window, cx| {
                 this.pick_target(*i, window, cx);
             });
@@ -345,7 +349,7 @@ impl Workbench {
                 let mut zone = vstack().gap(Space::S2).child(text(Text::Caption, "Zone line").fg(Fg::Muted)).child(
                     panel(Surface::Sunken)
                         .border(Border::Default)
-                        .radius(Radius::Md)
+                        .radius(Radius::Sm)
                         .pad(Space::S3)
                         .child(text(Text::Mono, s.line())),
                 );
@@ -357,7 +361,7 @@ impl Workbench {
                     zone = zone.child(
                         panel(Surface::Sunken)
                             .border(Border::Strong)
-                            .radius(Radius::Md)
+                            .radius(Radius::Sm)
                             .pad(Space::S3)
                             .gap(Space::S2)
                             .child(text(Text::Body, format!("Add {} to the end of {}?", s.line(), s.zone_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())))

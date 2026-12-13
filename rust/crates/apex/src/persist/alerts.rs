@@ -68,6 +68,19 @@ impl Alerts {
         before != self.items.len()
     }
 
+    /// Every banner offering `action` goes (a save that went through makes an earlier Retry moot). Returns how many.
+    pub fn dismiss_action(&mut self, action: AlertAction) -> usize {
+        let before = self.items.len();
+        self.items.retain(|a| a.action != Some(action));
+        before - self.items.len()
+    }
+
+    /// Whether the banner `id` is up.
+    #[cfg(test)]
+    pub fn has(&self, id: u64) -> bool {
+        self.items.iter().any(|a| a.id == id)
+    }
+
     /// The newest banner's id (Esc dismisses it, AP-DOCK-10).
     pub fn top(&self) -> Option<u64> {
         self.items.first().map(|a| a.id)
@@ -95,10 +108,12 @@ pub fn render(
         .map(|a| {
             let (intent, icon) = if a.error { (Intent::Danger, Icon::Warning) } else { (Intent::Accent, Icon::Info) };
             let id = a.id;
-            let mut row = hstack().gap(Space::S2).justify(Justify::End);
+            // The action and the dismiss button sit at the end of the text's line: a row of their own under it made a
+            // one-line message two lines high, with the × alone in an empty band.
+            let mut banner = Banner::new(("alert", id as usize), intent, icon, a.text.clone());
             if let Some(action) = a.action {
                 let run = on_action.clone();
-                row = row.child(
+                banner = banner.trailing(
                     Button::new(("alert-action", id as usize), action.label())
                         .kind(ButtonKind::Secondary)
                         .size(ControlSize::Compact)
@@ -106,15 +121,13 @@ pub fn render(
                 );
             }
             let dismiss = on_action.clone();
-            row = row.child(
+            banner = banner.trailing(
                 IconButton::new(("alert-dismiss", id as usize), Icon::Close, "Dismiss message")
                     .tooltip(DISMISS_TIP)
                     .kind(ButtonKind::Ghost)
                     .size(ControlSize::Compact)
                     .on_click(move |_, window, cx| dismiss(id, None, window, cx)),
             );
-            let mut banner =
-                Banner::new(("alert", id as usize), intent, icon, a.text.clone()).rows(vec![row.into_any_element()], true);
             if !a.detail.is_empty() {
                 banner = banner.tooltip(a.detail.clone());
             }
@@ -156,6 +169,18 @@ mod tests {
         assert_eq!(a.top(), Some(error));
         assert!(a.dismiss(error));
         assert_eq!(a.top(), None);
+    }
+
+    #[test]
+    fn ap_save_15_a_save_that_went_through_takes_down_every_retry_banner_and_nothing_else() {
+        let mut a = Alerts::default();
+        let first = a.push("Apex couldn't save.".into(), String::new(), true, Some(AlertAction::RetrySave));
+        let other = a.push("a.gdt: Access is denied.".into(), String::new(), true, Some(AlertAction::RetrySave));
+        let log = a.push("Something failed".into(), String::new(), true, Some(AlertAction::ShowLog));
+        assert_eq!(a.dismiss_action(AlertAction::RetrySave), 2);
+        assert!(!a.has(first) && !a.has(other));
+        assert!(a.has(log));
+        assert_eq!(a.dismiss_action(AlertAction::RetrySave), 0);
     }
 
     #[test]

@@ -34,7 +34,6 @@ const GATES: &[(&str, &str)] = &[
     ("g_open_asset", "open a weapon (arrow onto it, warm)"),
     ("g_palette_open", "Ctrl+P opens Quick Open"),
     ("g_edit_keystroke", "a keystroke in a property field, weapon open"),
-    ("g_table_open", "Open results as table (305 rows) to its first cells"),
     ("g_preview_open", "arrive at a model that was just previewed"),
 ];
 
@@ -280,6 +279,6 @@ mod tests {
         assert!(parsed.iter().all(|(_, m)| *m == 4.5));
         let line = "PASS g_open_asset \"Open asset\"  median 12.34 ms · p95 20.00 ms · max 21.0";
         assert_eq!(median_of(line, "g_open_asset"), Some(12.34));
-        assert_eq!(median_of(line, "g_table_open"), None);
+        assert_eq!(median_of(line, "g_preview_open"), None);
     }
 }

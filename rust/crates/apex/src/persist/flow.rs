@@ -41,6 +41,15 @@ pub fn save_may_begin(busy: bool, committing: bool) -> bool {
     !(busy || committing)
 }
 
+/// What Retry says when a save is already running (or typing is being committed, [`save_may_begin`]): the banner
+/// stays, so it can be pressed once that save is done.
+pub const RETRY_WAITS: &str = "A save is already running. Retry when it finishes; your changes are still here.";
+
+/// Whether a save's outcome makes earlier Retry banners moot: everything planned was written (or nothing was left).
+pub fn clears_retry(alert: bool, conflicts: bool) -> bool {
+    !alert && !conflicts
+}
+
 /// What a plan says to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanVerdict {

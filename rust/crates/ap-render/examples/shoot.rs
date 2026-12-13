@@ -1,5 +1,6 @@
 //! Renders a model from the install offscreen to a PNG: `cargo run -p ap-render --example shoot -- <xmodel> <out.png>
-//! [size]`. Reads APEX_BO3_ROOT (default: the Steam path); Apex's cache goes to a temp folder.
+//! [size]`. Reads APEX_BO3_ROOT (default: the Steam path); Apex's cache goes to a temp folder. With
+//! `APEX_SHOOT_PROVISIONAL` set, images that need converting are shown uncompressed (`DataOptions::provisional_images`).
 
 // allow: a command-line tool reports on stderr.
 #![allow(clippy::print_stderr)]
@@ -20,7 +21,7 @@ fn main() -> Result<()> {
     let root = std::env::var("APEX_BO3_ROOT").unwrap_or_else(|_| r"I:\SteamLibrary\steamapps\common\Call of Duty Black Ops III".into());
     let cache = std::env::temp_dir().join("ap-render-shoot-cache");
     let t = std::time::Instant::now();
-    let data = Arc::new(RenderData::open(std::path::Path::new(&root), DataOptions { apex_cache_root: Some(cache), ..DataOptions::default() })?);
+    let data = Arc::new(RenderData::open(std::path::Path::new(&root), DataOptions { apex_cache_root: Some(cache), provisional_images: std::env::var_os("APEX_SHOOT_PROVISIONAL").is_some(), ..DataOptions::default() })?);
     let env = Arc::new(Environment::load(data.clone())?);
     let model = Arc::new(prepare_model(&data, name, &ModelOptions { skip_broken_materials: true, ..ModelOptions::default() })?);
     for w in &model.warnings {

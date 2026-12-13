@@ -12,7 +12,7 @@ lines() { [ -f "$log" ] && tr -d '\r' < "$log" | grep -c . || echo 0; }
 text() { tr -d '\r' < "$log"; }
 
 "$C" launch app >/dev/null || fail "the app didn't start"
-for _ in $(seq 1 100); do "$C" query 'role:status' | grep -q 'Loaded' && break; sleep 0.3; done
+for _ in $(seq 1 100); do "$C" query 'role:status' | grep -q ' / ' && break; sleep 0.3; done
 "$C" key ctrl-p >/dev/null; "$C" type ar_an94_zm >/dev/null; "$C" key enter >/dev/null
 for _ in $(seq 1 50); do "$C" query 'role:tab "ar_an94_zm"' | grep -q '"visible":true' && break; sleep 0.2; done
 "$C" click 'role:row "In-Game Name"' >/dev/null || fail "no In-Game Name row to edit"

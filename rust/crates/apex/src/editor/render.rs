@@ -1,16 +1,21 @@
 //! Drawing the editor: the header (AP-EDT-08, -41), the view tabs and filter (AP-EDT-18, -20), the section rail
-//! (AP-EDT-23), the form's lines (AP-EDT-15..17, AP-PROP-29, -40..42) and the key matrix (AP-MTX).
+//! (AP-EDT-23), the form's lines (AP-EDT-15..17, AP-PROP-29, -40..42) as the control deck lays them out (deck.rs:
+//! flags, LOD cards, the falloff curve) and the key matrix (AP-MTX).
 
 use ap_gdf::{PropertyDef, PropertyKind};
 use titanium::actions::{Focusable as _, InputEscape, InputMoveDown, InputMoveUp, InputRedo, InputUndo};
-use titanium::notes::RowSplitter;
 use titanium::prelude::*;
 
-use super::form::{self, Counts, Line, View};
+use super::deck::{self, DeckLine, LodCard};
+use super::form::{self, Counts, View};
 use super::widgets::Widget;
 use super::{AssetEditor, EditorEvent};
 use crate::chrome::layout::{self, Right};
 use crate::commands::{self, Command};
+
+/// The falloff plot's height, and its dots' radius.
+const LOD_PLOT_HEIGHT: f32 = 68.;
+const LOD_DOT_RADIUS: f32 = 3.;
 
 /// The filter box's widest and narrowest, and the gap beside the tabs.
 const FILTER_MAX: f32 = 220.;
@@ -29,9 +34,19 @@ pub(super) fn overrides_text(n: usize) -> String {
     format!("{n} {}", if n == 1 { "override" } else { "overrides" })
 }
 
-/// The header's mark of a tab opened by following a reference (AP-EDT-09).
-pub(super) fn opened_from_text(from: &str) -> String {
-    format!("· opened from {from}")
+/// The header's mark of a tab opened by following a reference (AP-EDT-09): these words, then the asset's name in the
+/// identifiers' face.
+pub(super) const OPENED_FROM: &str = "· opened from";
+
+/// The mark a view tab carries beside its count (AP-EDT-18): amber on Changed and rose on Problems while they hold
+/// something; an empty view, and All, Set and Overrides, none.
+pub(super) fn view_intent(view: View, count: usize) -> Option<Intent> {
+    match view {
+        _ if count == 0 => None,
+        View::Changed => Some(Intent::Caution),
+        View::Problems => Some(Intent::Danger),
+        View::All | View::Set | View::Overrides => None,
+    }
 }
 
 /// What the header menu's greying depends on (AP-EDT-41).
@@ -90,15 +105,72 @@ impl AssetEditor {
         }
     }
 
-    /// The asset's name in the Title style and the breadcrumb in Caption, both selectable text: a drag or double
-    /// click selects, Ctrl+C copies. No tooltip: the name says it.
+    /// The asset's name in the Title style and the breadcrumb in small mono (the GDT and type are identifiers, as the
+    /// parent's name under it is), both selectable text: a drag or double click selects, Ctrl+C copies. No tooltip:
+    /// the name says it.
     fn header_texts(&self, _: &App) -> (AnyElement, AnyElement) {
         let selectable = |state: &Entity<TextInput>, style: Text, fg: Fg, name: &'static str| {
             TextField::new(state).selectable().style(style).fg(fg).accessible_name(name).into_any_element()
         };
         let name = selectable(&self.name_input, Text::Title, Fg::Default, "Asset name");
-        let crumb = selectable(&self.crumb_input, Text::Caption, Fg::Muted, "Where this asset is");
+        let crumb = selectable(&self.crumb_input, Text::MonoSmall, Fg::Muted, "Where this asset is");
         (crumb, name)
+    }
+
+    /// The asset's type as its family-tinted icon (or 2-character micro-code tile) beside its name, matching the
+    /// Explorer tree and tabs without repeating the type's word from the breadcrumb.
+    fn kind_mark(&self) -> Option<Glyph> {
+        let kind = self.header.kind.trim();
+        if kind.is_empty() {
+            return None;
+        }
+        let family = crate::explorer::kind_of(kind);
+        if let Some(code) = crate::explorer::code_of(kind) {
+            Some(Glyph::code(code, family, kind.to_owned()))
+        } else {
+            crate::explorer::icon_of(kind).map(|icon| Glyph::new(icon, None, kind.to_owned()).kind(family))
+        }
+    }
+
+    /// The header's two lines in one rhythm, the same for every normal asset: the crumb, then the name row (the
+    /// type's icon, the name, optional inline parent/source meta, and `actions`). Because parent info sits inline on
+    /// the name row and hides when there is none, every normal asset keeps the exact same height and switching tabs
+    /// moves nothing (AP-EDT-08). Shipped stock assets may pass a third `extra_meta` line for zone info.
+    fn header_lines(
+        crumb: AnyElement,
+        mark: Option<Glyph>,
+        name: AnyElement,
+        inline_meta: Option<AnyElement>,
+        actions: impl IntoElement,
+        extra_meta: Option<AnyElement>,
+    ) -> Stack {
+        vstack()
+            .pad_x(Space::S5)
+            .pad_y(Space::S1)
+            .child(crumb)
+            .child(
+                hstack()
+                    .gap(Space::S2)
+                    .min_height(ControlSize::Compact)
+                    .align(Align::Center)
+                    .children(mark)
+                    .child(vstack().grow().child(name))
+                    .children(inline_meta)
+                    .child(actions),
+            )
+            .children(extra_meta.map(|m| hstack().min_height(ControlSize::Compact).align(Align::Center).child(m)))
+    }
+
+    /// "Copied" with a check, in the name row's growing room just before its buttons, while a copy is fresh
+    /// (transient.rs): it takes no room the buttons or the name use, so nothing moves when it comes or goes.
+    fn confirmation_mark(&self) -> Option<Stack> {
+        self.confirmation_now().map(|word| {
+            hstack()
+                .gap(Space::S1)
+                .align(Align::Center)
+                .child(Glyph::new(Icon::Check, Some(Intent::Positive), ""))
+                .child(text(Text::Caption, word).fg(Fg::Muted))
+        })
     }
 
     // ── Stock (stock/): a shipped asset's header. Crumbs say where the game ships it, the info line how widely, the
@@ -120,37 +192,36 @@ impl AssetEditor {
             actions = actions.child(button("use-in-map", "Use in map…", ButtonKind::Primary, Command::UseInMap));
         }
         actions = actions.child(button("create-local-copy", "Create local copy…", copy_kind, Command::CreateLocalCopy));
+        // What a shipped asset references, as the helper's walk found it: a list in a dialog (AP-EDT-27).
+        let uses = cx.entity();
+        actions = actions.child(
+            Button::new("stock-uses", format!("Uses {}…", panel.uses.len()))
+                .tooltip("The assets this one references")
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Compact)
+                .on_click(move |_, window, cx| uses.update(cx, |e, cx| e.show_links(super::links::Which::Uses, window, cx))),
+        );
         let (crumb, name) = self.header_texts(cx);
         let banner = (!panel.banner.is_empty()).then(|| {
             hstack()
                 .gap(Space::S3)
                 .align(Align::Center)
                 .pad(Space::S3)
-                .radius(Radius::Md)
+                .radius(Radius::Sm)
                 .border(Border::Default)
                 .child(Glyph::new(Icon::Info, None, ""))
                 .child(vstack().grow().child(text(Text::Body, panel.banner.clone()).fg(Fg::Muted)))
         });
-        vstack()
-            .gap(Space::S1)
-            .pad_x(Space::S5)
-            .pad_y(Space::S3)
-            .child(crumb)
-            .child(
-                hstack()
-                    .gap(Space::S2)
-                    .align(Align::Center)
-                    .child(vstack().grow().child(name))
-                    .child(Badge::new("Read-only"))
-                    .child(spacer())
-                    .child(actions),
-            )
-            .child(text(Text::Body, panel.info.clone()).fg(Fg::Muted).truncate().tooltip(panel.info.clone()))
-            .children(banner)
-            .children((!panel.use_note.is_empty()).then(|| {
-                text(Text::Caption, panel.use_note.clone()).fg(Fg::Subtle).truncate().tooltip(panel.use_note.clone())
-            }))
-            .into_any_element()
+        let use_note = (!panel.use_note.is_empty()).then(|| {
+            text(Text::Caption, panel.use_note.clone()).fg(Fg::Subtle).truncate().tooltip(panel.use_note.clone())
+        });
+        // The normal header's three lines, then the banner and the note under them with their own air.
+        let actions = hstack().gap(Space::S2).align(Align::Center).child(Badge::new("Read-only")).child(actions);
+        let info = (!panel.info.is_empty())
+            .then(|| text(Text::Caption, panel.info.clone()).fg(Fg::Muted).truncate().tooltip(panel.info.clone()).into_any_element());
+        let extra = (banner.is_some() || use_note.is_some())
+            .then(|| vstack().gap(Space::S1).pad_x(Space::S5).pad_y(Space::S1).children(banner).children(use_note));
+        vstack().child(Self::header_lines(crumb, self.kind_mark(), name, None, actions, info)).children(extra).into_any_element()
     }
 
     fn normal_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -161,6 +232,27 @@ impl AssetEditor {
         };
         let facts = self.menu_facts(cx);
         let run = |c: Command| run(c).disabled(header_reason(c, &facts));
+        // What the asset uses, what uses it, and its family: each a list in a dialog (AP-EDT-27).
+        let lists = cx.entity();
+        let links = move |which: super::links::Which| {
+            let lists = lists.clone();
+            MenuEntry::item(format!("{}…", which.title()), move |window, cx| lists.update(cx, |e, cx| e.show_links(which, window, cx)))
+        };
+        // The selected property's value, looked for in every asset: the menu names it.
+        let find = {
+            let this = cx.entity();
+            let label = match self.selected_value() {
+                Some((key, value)) => super::find_label(&key, &value),
+                None => Command::FindByValue.info().name.to_owned(),
+            };
+            MenuEntry::item(label, move |_, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::FindByValue))))
+                .disabled(self.find_by_value_reason())
+        };
+        // Copy name copies here, so the header can say "Copied" where the user is looking.
+        let copy_name = {
+            let this = cx.entity();
+            commands::item(Command::CopyName, move |_, _, cx| this.update(cx, |e, cx| e.copy_name(cx)))
+        };
         let more = vec![
             run(Command::Rename),
             run(Command::Duplicate),
@@ -171,9 +263,14 @@ impl AssetEditor {
             run(Command::ChangeWeaponClass),
             MenuEntry::Separator,
             run(Command::GoToParent),
-            run(Command::CopyName),
+            copy_name,
             run(Command::Pin).checked(facts.pinned),
             run(Command::Reveal),
+            MenuEntry::Separator,
+            links(super::links::Which::Uses),
+            links(super::links::Which::UsedBy),
+            links(super::links::Which::Family),
+            find,
             MenuEntry::Separator,
             run(Command::UndoAllChanges),
             run(Command::RestorePrevious),
@@ -184,42 +281,41 @@ impl AssetEditor {
             .tooltip(Command::Compare.tip())
             .size(ControlSize::Compact)
             .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::Compare))));
+        let this = cx.entity();
+        let show_in_tree = IconButton::new("show-in-tree", Icon::PanelOpen, "Show in tree (Alt F1)")
+            .size(ControlSize::Compact)
+            .on_click(move |_, _, cx| this.update(cx, |_, cx| cx.emit(EditorEvent::Run(Command::Reveal))));
         let (crumb, name) = self.header_texts(cx);
-        vstack()
-            .gap(Space::S1)
-            .pad_x(Space::S5)
-            .pad_y(Space::S3)
-            .child(crumb)
-            .child(
-                hstack()
-                    .gap(Space::S2)
-                    .align(Align::Center)
-                    .child(vstack().grow().child(name))
-                    .child(compare)
-                    .child(MenuButton::new("more", "More actions", more).icon(Icon::More)),
-            )
-            .child(self.based_on(cx))
+        // One height for the three: compact, centred on the name.
+        let actions = hstack()
+            .gap(Space::S2)
+            .align(Align::Center)
+            .children(self.confirmation_mark())
+            .child(show_in_tree)
+            .child(compare)
+            .child(MenuButton::new("more", "More actions", more).icon(Icon::More).size(ControlSize::Compact));
+        Self::header_lines(crumb, self.kind_mark(), name, self.based_on(cx), actions, None)
     }
 
-    /// "Based on {parent} · N overrides", "No parent", or the parent with ", which isn't in any loaded GDT".
-    fn based_on(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// "Based on {parent} · N overrides" (or the missing-parent warning) and optional "opened from {asset}", shown
+    /// inline beside the asset name only when present. Assets with no parent show nothing extra.
+    fn based_on(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let h = &self.header;
         let opened = self.opened_from.clone().map(|from| {
-            text(Text::Body, opened_from_text(&from)).fg(Fg::Subtle).truncate().tooltip(format!("Opened from {from}"))
-        });
-        let Some(parent) = h.parent.clone() else {
-            return hstack()
+            hstack()
                 .gap(Space::S1)
                 .align(Align::Center)
-                .child(text(Text::Body, "No parent").fg(Fg::Subtle))
-                .children(opened)
-                .into_any_element();
+                .child(text(Text::Caption, OPENED_FROM).fg(Fg::Subtle))
+                .child(text(Text::MonoSmall, from.clone()).fg(Fg::Subtle).truncate().tooltip(format!("Opened from {from}")))
+        });
+        let Some(parent) = h.parent.clone() else {
+            return opened.map(|o| o.into_any_element());
         };
-        let mut line = hstack().gap(Space::S1).align(Align::Center).child(text(Text::Body, "Based on").fg(Fg::Muted));
+        let mut line = hstack().gap(Space::S1).align(Align::Center).child(text(Text::Caption, "Based on").fg(Fg::Muted));
         if h.parent_missing {
             line = line
-                .child(text(Text::Mono, parent))
-                .child(text(Text::Body, MISSING_PARENT).intent(Intent::Danger));
+                .child(text(Text::MonoSmall, parent))
+                .child(text(Text::Caption, MISSING_PARENT).intent(Intent::Danger));
         } else {
             let this = cx.entity();
             line = line.child(
@@ -231,10 +327,12 @@ impl AssetEditor {
             );
         }
         let n = self.counts.overrides;
-        line.child(text(Text::Body, "·").fg(Fg::Subtle))
-            .child(text(Text::Body, overrides_text(n)).fg(Fg::Muted))
-            .children(opened)
-            .into_any_element()
+        Some(
+            line.child(text(Text::Caption, "·").fg(Fg::Subtle))
+                .child(text(Text::Caption, overrides_text(n)).fg(Fg::Muted))
+                .children(opened)
+                .into_any_element(),
+        )
     }
 
     /// The view tabs with their counts, the filter, and Add property in the Set view. The filter box gives way first:
@@ -242,16 +340,25 @@ impl AssetEditor {
     fn toolbar(&self, piece: &WeakEntity<super::views::PieceView>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let views: Vec<View> =
             View::ALL.into_iter().filter(|v| *v != View::Overrides || self.header.parent.is_some()).collect();
-        let labels = views
-            .iter()
-            .map(|v| SharedString::from(format!("{}  {}", v.name(), Counts::of(*v, &self.counts))))
-            .collect();
+        // The names as the options and the numbers as the kit's counts, dimmer and in mono after each name.
+        let labels = views.iter().map(|v| SharedString::from(v.name())).collect();
+        let counts: Vec<usize> = views.iter().map(|v| Counts::of(*v, &self.counts)).collect();
+        let intents = views.iter().zip(&counts).map(|(v, n)| view_intent(*v, *n)).collect();
         let selected = views.iter().position(|v| *v == self.view).unwrap_or(0);
         let this = cx.entity();
-        let tabs = Segmented::new("views", "Show", labels, selected).compact().on_pick(move |i, _, cx| {
+        let tabs = Segmented::new("views", "Show", labels, selected).counts(counts).intents(intents).on_pick(move |i, _, cx| {
             if let Some(view) = views.get(i).copied() {
                 this.update(cx, |e, cx| e.set_view(view, cx));
             }
+        });
+        // The Surface filter (surface.rs): a material's chip, off until pressed; it narrows whichever view is picked.
+        let surface_rows = self.surface_count();
+        let surface_chip = (surface_rows > 0).then(|| {
+            let this = cx.entity();
+            let on = self.narrow.surface;
+            FilterChip::new("surface-filter", super::surface::chip_text(surface_rows), Intent::Accent)
+                .active(on)
+                .on_toggle(move |_, cx| this.update(cx, |e, cx| e.set_surface(!on, cx)))
         });
         let add = (self.view == View::Set && self.stock.is_none()).then(|| {
             let this = cx.entity();
@@ -273,9 +380,12 @@ impl AssetEditor {
         let folded = row > 0. && room < FILTER_MIN;
         let inner = if folded && self.filter_open {
             // Open across the row, over the tabs, until it is empty and loses the keyboard.
-            hstack().grow().child(SearchField::new(&self.filter).shortcut("Ctrl F").width_px(row)).into_any_element()
+            hstack().grow().child(SearchField::new(&self.filter).shortcut("Ctrl+F").width_px(row)).into_any_element()
         } else {
-            let tabs = measured(&self.tabs_w, hstack().gap(Space::S2).align(Align::Center).child(tabs).children(add))
+            let tabs = measured(
+                &self.tabs_w,
+                hstack().gap(Space::S2).align(Align::Center).child(tabs).children(surface_chip).children(add),
+            )
                 .on_change(relayout);
             let filter = if folded {
                 let this = cx.entity();
@@ -295,7 +405,7 @@ impl AssetEditor {
                     .into_any_element()
             } else {
                 SearchField::new(&self.filter)
-                    .shortcut("Ctrl F")
+                    .shortcut("Ctrl+F")
                     .width_px(if row > 0. { room.clamp(FILTER_MIN, FILTER_MAX) } else { FILTER_MAX })
                     .into_any_element()
             };
@@ -314,15 +424,17 @@ impl AssetEditor {
             }))
     }
 
-    /// The header and the toolbar, drawn by the header's view (views.rs).
+    /// The header and the toolbar, drawn by the header's view (views.rs), with a hairline under them: the rail and the
+    /// deck sit framed below it.
     pub(super) fn header_piece(&self, piece: WeakEntity<super::views::PieceView>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let header = self.header_element(window, cx);
         let toolbar = self.toolbar(&piece, cx);
-        vstack().child(header).child(toolbar).into_any_element()
+        vstack().child(header).child(toolbar).child(divider()).into_any_element()
     }
 
     /// The section rail and the form, drawn by the form's cached view (views.rs). A scroll of the form notifies that
-    /// view, so the rail's current section follows it.
+    /// view, so the rail's current section follows it. Because each section is framed in its own box, no separate
+    /// vertical hairline is needed between the rail and the boxes.
     pub(super) fn form_piece(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rail = self.rail(cx);
         let form = self.form_element(cx);
@@ -336,9 +448,9 @@ impl AssetEditor {
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::SectionRail).scroll("rail");
         let shown: std::collections::HashSet<usize> =
-            self.lines.iter().filter_map(|l| if let Line::Section(s) = l { Some(*s) } else { None }).collect();
+            self.deck.iter().filter_map(|l| if let DeckLine::Section(s) = l { Some(*s) } else { None }).collect();
         let buttons: Vec<usize> = self.groups.iter().map(|g| g.section).collect();
-        let current = form::current_section(&self.lines, self.list.first_visible());
+        let current = deck::current_section(&self.deck, self.list.first_visible());
         for s in form::rail_sections(&self.form, &self.states, &buttons) {
             let section = &self.form.sections[s];
             let changes = section.props.iter().filter(|&&i| self.states[i].was.is_some()).count();
@@ -365,26 +477,41 @@ impl AssetEditor {
         if self.folded.remove(&s) {
             self.resplice();
         }
-        if let Some(line) = self.lines.iter().position(|l| *l == Line::Section(s)) {
+        if let Some(line) = self.deck.iter().position(|l| *l == DeckLine::Section(s)) {
             self.list.scroll_to_top_of(line);
+        }
+        // The first row under the heading says where the pick landed.
+        if let Some(p) = deck::first_row_of(&self.deck, s) {
+            self.mark_arrival(p, cx);
         }
         cx.notify();
     }
 
-    /// Line `i` of the form.
+    /// Line `i` of the deck, in its part of its section's box: the list draws a section as one framed plate, a line
+    /// at a time (`SectionSlice`), so virtualisation and the keys see the same lines as before.
     pub(super) fn line_element(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        match self.lines.get(i).cloned() {
-            Some(Line::Section(s)) => self.section_heading(s, cx),
-            Some(Line::Subgroup(title)) => FormSubheading::new(title).into_any_element(),
-            Some(Line::Prop(p)) => self.prop_row(p, window, cx),
-            Some(Line::Vector(parts)) => self.vector_row(&parts, window, cx),
-            Some(Line::Matrix(s)) => self.matrix(s, window, cx),
-            Some(Line::Buttons(g)) => self.buttons_row(g, window, cx),
-            Some(Line::Off(k)) => self.off_line(k, cx),
-            Some(Line::Notice(s, k)) => {
+        let (edge, first, body_top) = deck::slice_edge(&self.deck, i);
+        let line = self.line_content(i, window, cx);
+        SectionSlice::new(edge, line).first(first).body_top(body_top).into_any_element()
+    }
+
+    /// What line `i` of the deck draws inside its slice.
+    fn line_content(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match self.deck.get(i).cloned() {
+            Some(DeckLine::Section(s)) => self.section_heading(s, cx),
+            Some(DeckLine::Subgroup(title)) => FormSubheading::new(title).into_any_element(),
+            Some(DeckLine::Prop(p)) => self.prop_row(p, window, cx),
+            Some(DeckLine::Flags(props)) => self.flags_row(&props, window, cx),
+            Some(DeckLine::LodCurve) => self.lod_curve_card(),
+            Some(DeckLine::LodRow(cards)) => self.lod_row(&cards, window, cx),
+            Some(DeckLine::Vector(parts)) => self.vector_row(&parts, window, cx),
+            Some(DeckLine::Matrix(s)) => self.matrix(s, window, cx),
+            Some(DeckLine::Buttons(g)) => self.buttons_row(g, window, cx),
+            Some(DeckLine::Off(k)) => self.off_line(k, cx),
+            Some(DeckLine::Notice(s, k)) => {
                 let notice = self.ext_decor.notices.get(&s).and_then(|n| n.get(k)).cloned().unwrap_or_default();
                 hstack()
-                    .pad_x(Space::S4)
+                    .pad_x(Space::S3)
                     .pad_y(Space::S1)
                     .child(text(Text::Body, notice).fg(Fg::Muted))
                     .into_any_element()
@@ -397,8 +524,9 @@ impl AssetEditor {
     fn off_line(&self, k: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(off) = self.ext_decor.off.get(k) else { return hstack().into_any_element() };
         let this = cx.entity();
+        // A box of its own: its words start on the headings' edge.
         hstack()
-            .pad_x(Space::S3)
+            .pad_x(Space::S4)
             .pad_y(Space::S2)
             .gap(Space::S3)
             .align(Align::Center)
@@ -460,34 +588,40 @@ impl AssetEditor {
             )
         });
         let changed = section.props.iter().filter(|&&i| self.states[i].was.is_some()).count();
-        let actions = || hstack().gap(Space::S2).align(Align::Center).children(tag).children(export).children(toggle);
+        // While a query stands, the heading says how many of its rows it found.
+        let matches = form::match_count(&self.form, &self.states, s, &self.query);
+        let actions = ||hstack().gap(Space::S2).align(Align::Center).children(tag).children(export).children(toggle);
         if section.collapsible {
             let folded = self.folded.contains(&s);
             let own_of = |i: usize| self.own[i].clone();
             let held = form::set_count(&self.form, &self.states, &own_of, s);
             let fields = section.props.iter().filter(|&&i| !self.states[i].hidden).count();
             let count = format!("{fields} {}", if fields == 1 { "field" } else { "fields" });
-            let status = form::fold_status(changed, held);
+            let status = if matches > 0 { form::heading_detail(matches, changed) } else { form::fold_status(changed, held) };
             let this = cx.entity();
             let header = CollapsibleHeader::new(("fold", s), section.name.clone())
                 .count(count)
                 .status(status)
                 .open(!folded)
                 .on_toggle(move |_, cx| this.update(cx, |e, cx| e.toggle_section(s, cx)));
+            // The head of its box: inset 4 px, as a body row is, so its title starts on the labels' edge.
             return hstack()
-                .pad_x(Space::S3)
-                .pad_y(Space::S1)
+                .pad_x(Space::S1)
+                .pad_y(Space::S0_5)
                 .gap(Space::S2)
                 .align(Align::Center)
                 .child(vstack().grow().child(header))
                 .child(actions())
                 .into_any_element();
         }
-        let first = self.lines.first() == Some(&Line::Section(s));
+        // Every section folds from its title, as in APE; the fold lasts while the tab is open. The heading is its box's
+        // header bar.
+        let this = cx.entity();
         let mut heading = SectionHeading::new(section.name.clone())
-            .first(first)
-            .detail(if changed > 0 { format!("{changed} changed") } else { String::new() })
-            .actions(actions());
+            .boxed()
+            .detail(form::heading_detail(matches, changed))
+            .actions(actions())
+            .fold(("fold", s), !self.folded.contains(&s), move |_, cx| this.update(cx, |e, cx| e.toggle_section(s, cx)));
         if let Some(tip) = tip {
             heading = heading.tip(tip);
         }
@@ -537,11 +671,36 @@ impl AssetEditor {
             .tip(def.key.clone(), def.description.clone(), def.default.clone())
             .tip_note(form::extension_note(def).unwrap_or_default())
             .problem(problem)
-            .inherited(st.inherited() && !st.own)
-            .selected(self.selected == Some(p))
-            .on_select(move |_, cx| this.update(cx, |e, cx| e.select(p, cx)));
-        if bare {
+            .inherited(st.inherited() && !st.own);
+        // The row a jump just landed on flashes once (transient.rs); the flash moves nothing.
+        if let Some(pulse) = self.row_flash(p) {
+            row = row.flash(pulse);
+        }
+        // A slot list sits alone under its section's heading, which already names it: no label, and the list takes the
+        // label's room. A click doesn't select it either: its rows are what's picked, and the inspector has nothing to
+        // add about the list as a whole.
+        if slots {
             row = row.bare();
+        } else {
+            // A right-click on the row: Find assets with this value, for this row's own value (AP-BRW-25).
+            let find = {
+                let this = this.clone();
+                let has_value = !st.value.trim().is_empty();
+                let label = if has_value { super::find_label(&def.key, &st.value) } else { Command::FindByValue.info().name.to_owned() };
+                MenuEntry::item(label, move |_, cx| {
+                    this.update(cx, |e, cx| {
+                        e.select(p, cx);
+                        cx.emit(EditorEvent::Run(Command::FindByValue));
+                    });
+                })
+                .disabled(super::find_reason(true, has_value))
+            };
+            let mut menu = vec![find];
+            menu.extend(self.restore_entries(p, cx));
+            row = row.selected(self.selected == Some(p)).on_select(move |_, cx| this.update(cx, |e, cx| e.select(p, cx))).menu(menu);
+            if bare {
+                row = row.bare();
+            }
         }
         if self.stock.is_some() {
             row = row.read_only(self.disabled_text());
@@ -555,14 +714,19 @@ impl AssetEditor {
         if matches!(self.widgets.get(&p), Some(Widget::Lines(_, shape)) if wide_for_lines(*shape)) {
             row = row.wide();
         }
+        // The value before this session's change, struck through ("(empty)" when there was none).
         if let Some(was) = &st.was {
             let this = cx.entity();
-            row =
-                row.changed(was.clone()).on_undo(move |window, cx| this.update(cx, |e, cx| e.undo_row(p, window, cx)));
+            // A colour's old value is a chip and its hex, not the stored "r g b a".
+            row = match self.widgets.get(&p) {
+                Some(Widget::Color(_)) if !was.trim().is_empty() => row.changed_color(super::values::color_rgba(was), def.show_alpha),
+                _ => row.changed(form::shown_value(was)),
+            }
+            .on_undo(move |window, cx| this.update(cx, |e, cx| e.undo_row(p, window, cx)));
         } else if st.overrides() {
             let this = cx.entity();
             row = row
-                .parent_value(st.parent.clone().unwrap_or_default())
+                .parent_value(form::shown_value(st.parent.as_deref().unwrap_or_default()))
                 .on_use_parent(move |window, cx| this.update(cx, |e, cx| e.use_parent(p, window, cx)));
         }
         let on = st.value == "1";
@@ -573,13 +737,15 @@ impl AssetEditor {
             Some(Widget::Ref(f)) => row.editor(f),
             Some(Widget::Color(f)) => row.editor(f),
             Some(Widget::Lines(f, _)) => row.editor(f).no_strike().tall(),
-            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).mono().locked(self.stock.is_some()).accessible_name(def.label.clone())),
+            Some(Widget::Text(input)) => row.editor_element(TextField::new(input).quiet().mono().locked(self.stock.is_some()).accessible_name(def.label.clone())),
             Some(Widget::File(f)) => row.editor(f).no_strike(),
             Some(Widget::Suggest(f)) => row.editor(f),
-            Some(Widget::Slots(f)) => row.editor(f).no_strike().tall().wide(),
+            // Inset so the swatches line up with the heading, as a label would (its 12 px, less the list's own 4).
+            Some(Widget::Slots(f)) => row.editor_element(vstack().pad_x(Space::S2).child(f.clone())).no_strike().tall().wide().own_hover(),
             Some(Widget::Toggle(_)) | None => {
                 let this = cx.entity();
-                let mut toggle = Checkbox::new(("toggle", p), toggle_label(&st.value), on).mono().accessible_name(def.label.clone());
+                let mut toggle =
+                    Checkbox::new(("toggle", p), toggle_label(&st.value), on).switch().mono().accessible_name(def.label.clone());
                 if let Some(Widget::Toggle(handle)) = self.widgets.get(&p) {
                     toggle = toggle.focus_handle(handle.clone());
                 }
@@ -596,6 +762,170 @@ impl AssetEditor {
             }
         }
         .into_any_element()
+    }
+
+    /// The row menu's restore entries for property `p`, after a separator: undo its change, naming what it was, or give
+    /// it back to its parent, naming the parent's value. One per property, so a vector's parts are restored one at a
+    /// time. None on a shipped asset or a row the deffile disables.
+    fn restore_entries(&self, p: usize, cx: &mut Context<Self>) -> Vec<MenuEntry> {
+        let (Some(prop), Some(st)) = (self.form.props.get(p), self.states.get(p)) else { return Vec::new() };
+        if self.stock.is_some() || st.disabled {
+            return Vec::new();
+        }
+        let name = super::parts::part_name(&prop.def);
+        let toggle = prop.def.kind == PropertyKind::Toggle;
+        let shown = |v: &str| if toggle { toggle_label(v).to_owned() } else { v.to_owned() };
+        let mut out = Vec::new();
+        if let Some(was) = &st.was {
+            let this = cx.entity();
+            out.push(MenuEntry::item(form::undo_entry(&name, &shown(was)), move |window, cx| {
+                this.update(cx, |e, cx| e.undo_row(p, window, cx))
+            }));
+        } else if st.overrides() {
+            let this = cx.entity();
+            let parent = shown(st.parent.as_deref().unwrap_or_default());
+            out.push(MenuEntry::item(form::parent_entry(&name, &parent), move |window, cx| {
+                this.update(cx, |e, cx| e.use_parent(p, window, cx))
+            }));
+        }
+        if !out.is_empty() {
+            out.insert(0, MenuEntry::Separator);
+        }
+        out
+    }
+
+    /// A row of the flag grid: up to three plain toggles side by side, each a cell with a row's states.
+    fn flags_row(&mut self, props: &[usize], window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(&first) = props.first() else { return hstack().into_any_element() };
+        let mut grid = FlagGrid::new(("flags", first)).columns(deck::FLAGS_PER_ROW);
+        for &p in props {
+            grid = grid.child(self.flag_cell(p, window, cx));
+        }
+        vstack().pad_x(Space::S1).pad_y(Space::S0_5).child(grid).into_any_element()
+    }
+
+    /// Toggle `p` as a flag cell: what a property row says of it (its tooltip, where the value comes from, a change
+    /// with ↶, a parent override with ↑, a problem, why it can't be edited, the selection and its menu), with a switch
+    /// at its end.
+    fn flag_cell(&mut self, p: usize, window: &mut Window, cx: &mut Context<Self>) -> FlagCell {
+        self.ensure_widget(p, window, cx);
+        let def = &self.form.props[p].def;
+        let st = &self.states[p];
+        let this = cx.entity();
+        let find = {
+            let this = this.clone();
+            let has_value = !st.value.trim().is_empty();
+            let label = if has_value { super::find_label(&def.key, &st.value) } else { Command::FindByValue.info().name.to_owned() };
+            MenuEntry::item(label, move |_, cx| {
+                this.update(cx, |e, cx| {
+                    e.select(p, cx);
+                    cx.emit(EditorEvent::Run(Command::FindByValue));
+                });
+            })
+            .disabled(super::find_reason(true, has_value))
+        };
+        let mut cell = FlagCell::new(("flag", p), def.label.clone(), st.value == "1")
+            .tip(def.key.clone(), def.description.clone(), def.default.clone())
+            .tip_note(form::extension_note(def).unwrap_or_default())
+            .inherited(st.inherited() && !st.own)
+            .problem(st.problem.clone())
+            .selected(self.selected == Some(p))
+            .on_select({
+                let this = this.clone();
+                move |_, cx| this.update(cx, |e, cx| e.select(p, cx))
+            })
+            .menu(std::iter::once(find).chain(self.restore_entries(p, cx)).collect());
+        if let Some(Widget::Toggle(handle)) = self.widgets.get(&p) {
+            cell = cell.focus_handle(handle.clone());
+        }
+        if let Some(was) = &st.was {
+            let this = this.clone();
+            cell = cell
+                .changed(toggle_label(was))
+                .on_undo(move |window, cx| this.update(cx, |e, cx| e.undo_row(p, window, cx)));
+        } else if st.overrides() {
+            let this = this.clone();
+            let parent = st.parent.as_deref().map(toggle_label).unwrap_or_default();
+            cell = cell
+                .parent_value(parent)
+                .on_use_parent(move |window, cx| this.update(cx, |e, cx| e.use_parent(p, window, cx)));
+        }
+        if self.stock.is_some() {
+            cell.read_only(self.disabled_text())
+        } else if st.disabled {
+            let hint = cx.entity();
+            cell.disabled(self.disabled_reason(p))
+                .on_hint(move |window, cx| hint.update(cx, |e, cx| e.find_enabler(p, window, cx)))
+        } else {
+            cell.on_toggle(move |checked, window, cx| {
+                this.update(cx, |e, cx| e.write(p, Some(toggle_stored(checked).to_owned()), false, window, cx));
+            })
+        }
+    }
+
+    /// The LODs section's falloff: the share of triangles each LOD keeps, as steps, read from the values now.
+    fn lod_curve_card(&self) -> AnyElement {
+        let points = deck::lod_curve(&self.form, &self.states);
+        let summary = deck::curve_summary(&points);
+        let shares: Vec<f32> = points.iter().map(|(_, share)| *share).collect();
+        let plot = Plot::new(LOD_PLOT_HEIGHT, move |w, h| {
+            let (points, dots) = deck::curve_steps(&shares, w, h);
+            let dots = dots.into_iter().map(|centre| PlotDot { centre, radius: LOD_DOT_RADIUS, picked: false }).collect();
+            vec![PlotLine { tone: PlotTone::Accent, points, dots }]
+        })
+        .grid_lines(3)
+        .fill_under(true);
+        vstack()
+            .pad_x(Space::S1)
+            .pad_y(Space::S1_5)
+            .child(SectionCard::new("lod-curve", "LOD falloff").inset().detail(summary).child(plot))
+            .into_any_element()
+    }
+
+    /// A row of LOD cards: up to three sibling LODs side by side, each a third of the row whatever the row holds.
+    fn lod_row(&mut self, cards: &[LodCard], window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(first) = cards.first().and_then(|c| c.props.first()).copied() else {
+            return hstack().into_any_element();
+        };
+        let mut row = CardRow::new(("lod-row", first));
+        for card in cards {
+            row = row.child(self.lod_card(card, window, cx));
+        }
+        // A last row that isn't full keeps its empty columns, so its cards line up under those above.
+        for _ in cards.len()..deck::CARDS_PER_ROW {
+            row = row.child(hstack());
+        }
+        vstack().pad_x(Space::S1).pad_y(Space::S1_5).child(row).into_any_element()
+    }
+
+    /// One LOD as an inset card: its title, what it keeps when it is generated, and its rows stacked.
+    fn lod_card(&mut self, card: &LodCard, window: &mut Window, cx: &mut Context<Self>) -> SectionCard {
+        let id = card.props.first().copied().unwrap_or_default();
+        let mut out = SectionCard::new(("lod-card", id), card.title.clone())
+            .inset()
+            .detail(deck::card_detail(&self.form, &self.states, card))
+            .pad(Space::S2)
+            .gap(Space::S1);
+        for &p in &card.props {
+            out = out.child(self.card_row(p, window, cx));
+        }
+        out
+    }
+
+    /// Property `p` in a LOD card, where there is no room for a label column: a toggle is a flag cell; anything else
+    /// is its label as a caption over its row without one (the row keeps its marks, ↶ and menu).
+    fn card_row(&mut self, p: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let def = &self.form.props[p].def;
+        if def.kind == PropertyKind::Toggle {
+            let cell = self.flag_cell(p, window, cx);
+            return hstack().child(cell).into_any_element();
+        }
+        let (label, key) = (def.label.clone(), def.key.clone());
+        let caption = text(Text::Caption, label).fg(Fg::Muted).truncate().tooltip(key);
+        vstack()
+            .child(hstack().pad_x(Space::S1).child(caption))
+            .child(self.prop_row_as(p, true, window, cx))
+            .into_any_element()
     }
 
     /// A deffile button group (AP-EDT-14): its title in the label column and its buttons in the value column.
@@ -619,7 +949,8 @@ impl AssetEditor {
         PropertyRow::new(("buttons", g), group.title.clone(), column).editor_element(buttons).into_any_element()
     }
 
-    /// A vector's components on one row (AP-PROP-73): a box per component, labelled X/Y/Z/W or the deffile's names.
+    /// A vector's components on one row (AP-PROP-73): one capsule of parts, each labelled X/Y/Z/W or the deffile's
+    /// names beside its box.
     fn vector_row(&mut self, parts: &[usize], window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         for &p in parts {
             self.ensure_widget(p, window, cx);
@@ -628,23 +959,29 @@ impl AssetEditor {
         let Some(&first) = parts.first() else { return hstack().into_any_element() };
         let def = &self.form.props[first].def;
         let title = def.vector_title.clone().unwrap_or_else(|| def.label.clone());
-        let mut boxes = hstack().gap(Space::S2).align(Align::Center);
+        let mut boxes = FieldGroup::new(("vector-group", first), title.clone());
         let mut problems = Vec::new();
         let mut was = Vec::new();
+        // A range's two ends (bounds.rs) read Minimum and Maximum; an inverted one is its minimum's problem (compute).
         for &p in parts {
             let d = &self.form.props[p].def;
             let st = &self.states[p];
-            let part = d.vector_part.clone().unwrap_or_else(|| d.label.clone());
+            let part = match super::bounds::part_label(d) {
+                Some(bound) => bound.to_owned(),
+                None => super::parts::clean_part_label(d.vector_part.as_deref().unwrap_or(&d.label)),
+            };
             if let Some(problem) = &st.problem {
                 problems.push(format!("{part}: {problem}"));
             }
             if let Some(w) = &st.was {
-                was.push(format!("{part} {w}"));
+                was.push(format!("{part} {}", form::shown_value(w)));
             }
             if let Some(Widget::Number(f)) = self.widgets.get(&p) {
-                boxes = boxes.child(text(Text::Caption, part).fg(Fg::Subtle)).child(f.clone());
+                boxes = boxes.part(part, f.clone());
             }
         }
+        // Each part puts itself back on its own from the row's menu, naming its old value.
+        let menu: Vec<MenuEntry> = parts.iter().flat_map(|&p| self.restore_entries(p, cx)).filter(|e| !matches!(e, MenuEntry::Separator)).collect();
         let keys: Vec<&str> = parts.iter().map(|&p| self.form.props[p].def.key.as_str()).collect();
         let this = cx.entity();
         let mut row = PropertyRow::new(("vector", first), title, column)
@@ -658,7 +995,12 @@ impl AssetEditor {
             .selected(self.selected.is_some_and(|s| parts.contains(&s)))
             .on_select(move |_, cx| this.update(cx, |e, cx| e.select(first, cx)))
             .wide()
+            .menu(menu)
             .editor_element(boxes);
+        // A jump to any of its parts lands on the vector's row.
+        if let Some(pulse) = parts.iter().find_map(|&p| self.row_flash(p)) {
+            row = row.flash(pulse);
+        }
         if !was.is_empty() {
             let (this, parts) = (cx.entity(), parts.to_vec());
             row = row.changed(was.join(" · ")).on_undo(move |window, cx| {
@@ -757,7 +1099,7 @@ impl AssetEditor {
             _ => (String::new(), text(Text::Body, "The deffile has no property for this square").fg(Fg::Subtle).into_any_element()),
         };
         let matrix = matrix.editor(label, editor);
-        vstack().pad_x(Space::S3).pad_y(Space::S2_5).child(matrix).into_any_element()
+        vstack().pad_x(Space::S1).pad_y(Space::S2_5).child(matrix).into_any_element()
     }
 
     fn form_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -776,6 +1118,22 @@ impl AssetEditor {
                 })
                 .count()
         };
+        // A narrowed view found nothing for the query: offer every property, the query kept (Esc from the row it lands
+        // on comes back to the filter).
+        let offer = self.stock.is_none().then(|| form::search_all_offer(self.view, self.surface_on(), &self.query, self.deck.len())).flatten();
+        if let Some(message) = offer {
+            let this = cx.entity();
+            let button = Button::new("search-all", "Search all properties")
+                .icon(Icon::Search)
+                .size(ControlSize::Compact)
+                .tooltip("Show every property that matches, keeping the filter text")
+                .on_click(move |_, window, cx| this.update(cx, |e, cx| e.search_all(window, cx)));
+            return vstack()
+                .fill()
+                .pad(Space::S6)
+                .child(EmptyState::new("no-matches", "No matches here").message(message).action(button))
+                .into_any_element();
+        }
         FlowList::new("form", "Properties", &self.list, move |i, window, cx| {
             this.update(cx, |e, cx| e.line_element(i, window, cx))
         })
@@ -787,18 +1145,15 @@ impl AssetEditor {
     }
 }
 
-/// The 8 px hairline between the editor and the right column: draggable in the Edit layout (saved by this splitter
-/// alone), a plain line in the Preview layout where the editor is capped (AP-SHELL-27).
-pub(crate) fn right_splitter(fit: layout::Fit, preview_layout: bool, cx: &App) -> AnyElement {
-    if preview_layout {
-        return titanium::workspace::seam(titanium::workspace::static_handle(cx)).into_any_element();
-    }
+/// The hairline between an xanim's editor and its properties panel, laid over their seam (it takes no width) and
+/// saved by this splitter alone (AP-SHELL-27).
+pub(crate) fn right_splitter(fit: layout::Fit) -> AnyElement {
     let body = fit.editor + layout::HANDLE + fit.right;
     let (min, max) = layout::right_limits(body);
     titanium::workspace::seam(
         Splitter::new("right-split", Edge::Trailing, fit.right, min, max)
             .hairline()
-            .label("Resize the right column")
+            .label("Resize the properties panel")
             .on_resize(|w, _, cx| crate::preview::drag_right(w, cx)),
     )
     .into_any_element()
@@ -807,26 +1162,22 @@ pub(crate) fn right_splitter(fit: layout::Fit, preview_layout: bool, cx: &App) -
 impl Render for AssetEditor {
     #[allow(clippy::too_many_lines, reason = "the editor's frame: layout, the key scope and the panes in one place")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // ── Layout (chrome/layout.rs): what the right column holds, how wide everything is, and the splitters ──
-        let contents = self.right_contents(cx);
-        let maximized = crate::preview::maximized(cx);
-        let preview_layout = maximized && !self.is_anim_tab();
+        // ── Layout (chrome/layout.rs): an xanim's properties panel on the right, and how wide everything is ──
         let size = window.bounds().size;
-        let fit = crate::chrome::fit_now(f32::from(size.width), contents != Right::Hidden, self.is_anim_tab(), cx);
-        crate::preview::note_layout(contents, fit.right, (f32::from(size.width), f32::from(size.height)), cx);
-        let measure = crate::preview::measure_cells(cx);
-        let mut split = (contents != Right::Hidden).then(|| right_splitter(fit, preview_layout, cx));
+        let contents = self.right_contents(f32::from(size.width), cx);
+        let fit = crate::chrome::fit_now(f32::from(size.width), contents != Right::Hidden, cx);
+        let body_cell = crate::preview::body_cell(cx);
         // ── end Layout ──
-        // ── The xanim editor (anim_panel/): the preview over the notetracks dock, the panel on the right ──
+        // ── The xanim editor (anim_panel/): the notetracks dock under the header, the properties beside it or behind a
+        // switch; its preview stays in the left column ──
         let anim = if self.is_anim_tab() {
             let anim_header = self.header_element(window, cx);
-            let panel_at = (contents == Right::Properties).then(|| (fit.right, split.take()));
-            self.anim_layout(anim_header, panel_at, window, cx)
+            let panel_at = (contents == Right::Properties).then(|| (fit.right, Some(right_splitter(fit))));
+            self.anim_layout(anim_header, panel_at, body_cell.as_ref().map(|c| titanium::workspace::measure(c).into_any_element()), window, cx)
         } else {
             None
         };
-        // The keyboard moved into another row (Tab, a click in its editor): that row is the selected one, and the
-        // Inspector follows (AP-EDT-24).
+        // The keyboard moved into another row (Tab, a click in its editor): that row is the selected one.
         let focused = self.focused_prop(window, cx);
         if focused != self.last_focus {
             self.last_focus = focused;
@@ -834,52 +1185,6 @@ impl Render for AssetEditor {
                 self.selected = focused;
             }
         }
-        // The Inspector redraws only when what it shows moved (the store, the selection, the view): inspector.rs.
-        // ── Preview (preview/): docked above the Inspector, or compact beside an xanim's form; the Preview layout
-        // tucks the Inspector away and gives the preview the room. ──
-        let docked = crate::preview::docked(self.id, cx);
-        let compact = crate::preview::compact(self.id, cx);
-        // An xanim's editor holds its preview; its form takes the right column instead of the Inspector (AP-PREV-58).
-        // A docked recoil preview takes the column; the Inspector gives way (AP-PREV-03). The column's width is the
-        // preview's corner grip's and the splitter's (AP-PREV-57, AP-SHELL-27).
-        let inspector = matches!(contents, Right::Both { .. } | Right::InspectorOnly)
-            .then(|| titanium::preview_parts::cached_view_px(&self.inspector_view, fit.right));
-        let column = match contents {
-            Right::Hidden | Right::Properties => None,
-            Right::PreviewOnly => docked,
-            Right::InspectorOnly => inspector.map(|i| hstack().grow().child(i).into_any_element()),
-            Right::Both { .. } => {
-                let height = crate::preview::preview_height(cx);
-                let divider = RowSplitter::new("preview-split", height)
-                    .sizes_above()
-                    .hairline()
-                    .label("Resize the preview and the Inspector")
-                    .on_resize(|h, _, cx| crate::preview::drag_height(h, cx));
-                Some(
-                    vstack()
-                        .fill()
-                        .children(docked)
-                        .child(divider)
-                        .children(inspector.map(|i| hstack().grow().child(i)))
-                        .into_any_element(),
-                )
-            }
-        };
-        let right = column.map(|column| {
-            // The Preview layout gives the column what the capped editor leaves; otherwise it is the width fitted.
-            let mut pane = titanium::workspace::Column::new((!preview_layout).then_some(fit.right), column);
-            if let Some((_, cell)) = &measure {
-                pane = pane.measure(cell);
-            }
-            pane
-        });
-        let form_card = match compact {
-            Some(_) if !maximized => Card::new().flat().width(Width::Dialog560),
-            _ if preview_layout => Card::new().flat().width_px(fit.editor),
-            _ => Card::new().flat().grow(),
-        };
-        let compact = compact.map(|c| Card::new().flat().holed().grow().child(c));
-        // ── end Preview ──
         let filter = self.filter.clone();
         let (escape_this, down_this, up_this, keys_this, undo_this, redo_this) =
             (cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity());
@@ -902,13 +1207,15 @@ impl Render for AssetEditor {
             .on_action(move |_: &InputEscape, window, cx| {
                 if filter.read(cx).focus_handle(cx).is_focused(window) {
                     escape_this.update(cx, |e, cx| e.filter_escape(window, cx));
-                } else if !escape_this.update(cx, |e, cx| e.revert_typing(window, cx)) {
+                } else if !escape_this.update(cx, |e, cx| e.revert_typing(window, cx) || e.escape_to_filter(window, cx)) {
                     cx.propagate();
                 }
             })
             .on_action(move |_: &InputMoveDown, window, cx| {
                 down_this.update(cx, |e, cx| {
                     if e.filter.read(cx).focus_handle(cx).is_focused(window) {
+                        // Esc from the rows comes back here while a query stands.
+                        e.narrow.back_to_filter = !e.query.is_empty();
                         e.focus_first_row(window, cx);
                     } else if !e.walk_rows(true, window, cx) {
                         cx.propagate();
@@ -923,6 +1230,13 @@ impl Render for AssetEditor {
             // Over a control that doesn't use the arrows (an idle number, a swatch), they walk the rows too.
             .on_key_down(move |event, window, cx| {
                 let k = &event.keystroke;
+                // Switches and other non-text controls receive a raw key, without InputEscape.
+                if k.key == "escape" && !k.modifiers.modified()
+                    && keys_this.update(cx, |e, cx| e.escape_to_filter(window, cx))
+                {
+                    cx.stop_propagation();
+                    return;
+                }
                 if (k.key == "up" || k.key == "down")
                     && !k.modifiers.modified()
                     && keys_this.update(cx, |e, cx| e.walk_rows(k.key == "down", window, cx))
@@ -933,14 +1247,11 @@ impl Render for AssetEditor {
         if let Some(anim) = anim {
             return scope.child(anim);
         }
-        let body = measure.as_ref().map(|(body, _)| titanium::workspace::measure(body));
+        let body = body_cell.as_ref().map(titanium::workspace::measure);
         scope.child(
             hstack()
                 .fill()
-                .children(compact)
-                .child(form_card.child(self.header_view.clone()).child(cached_grow(&self.form_view)))
-                .children(split.filter(|_| right.is_some()))
-                .children(right)
+                .child(Card::new().flat().grow().child(self.header_view.clone()).child(cached_grow(&self.form_view)))
                 .children(body),
         )
     }
@@ -960,8 +1271,30 @@ mod header_tests {
     }
 
     #[test]
+    fn ap_edt_18_only_a_changed_or_problems_tab_with_something_in_it_is_marked() {
+        assert_eq!(view_intent(View::Changed, 3), Some(Intent::Caution));
+        assert_eq!(view_intent(View::Problems, 1), Some(Intent::Danger));
+        assert_eq!(view_intent(View::Changed, 0), None);
+        assert_eq!(view_intent(View::Problems, 0), None);
+        for view in [View::All, View::Set, View::Overrides] {
+            assert_eq!(view_intent(view, 12), None, "{view:?}");
+        }
+    }
+
+    #[test]
     fn ap_edt_09_opened_from_words() {
-        assert_eq!(opened_from_text("ar_standard"), "· opened from ar_standard");
+        assert_eq!(OPENED_FROM, "· opened from");
+    }
+
+    #[test]
+    fn ap_brw_25_find_assets_with_this_value_needs_a_property_and_a_value() {
+        use super::super::{find_label, find_reason};
+        assert_eq!(find_reason(false, false), Some("Click a property first"));
+        assert_eq!(find_reason(true, false), Some("The selected property has no value to look for"));
+        assert_eq!(find_reason(true, true), None);
+        assert_eq!(find_label("damage", "30"), "Find assets with damage = 30");
+        let long = find_label("fireSound", "wpn_an94_fire_plr_with_a_very_long_alias_name");
+        assert_eq!(long, "Find assets with fireSound = wpn_an94_fire_plr_with_a_very_lo…");
     }
 
     #[test]

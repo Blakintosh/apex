@@ -76,6 +76,7 @@ impl AssetStore {
         let total: usize = loads.iter().map(|l| l.assets.len()).sum();
         self.records.reserve(total);
         self.by_name.reserve(total);
+        self.gdts.reserve(loads.len());
         let mut ids = Vec::with_capacity(loads.len());
         for load in loads {
             ids.push(self.add_one(load));
@@ -86,18 +87,38 @@ impl AssetStore {
 
     fn add_one(&mut self, load: GdtLoad) -> GdtId {
         let gdt = GdtId(self.gdts.len() as u32);
-        let mut file = GdtFile::new(load.name, load.path, load.stamp);
-        file.assets.reserve(load.assets.len());
-        self.gdts.push(file);
-        for a in &load.assets {
-            let (ty, parent) = header_parts(&a.kind);
-            let ty = self.intern(ty);
-            let mut rec = Record::new(a.name.clone(), ty, parent, gdt, Contents::on_disk(body_ref(a)));
-            rec.disk = disk_ref(a, load.stamp);
+        self.gdts.push(GdtFile::new(load.name, load.path, load.stamp));
+        let mut ids = Vec::with_capacity(load.assets.len());
+        for a in load.assets {
+            let body = body_ref(&a);
+            let IndexedAsset { name, kind, body: range, .. } = a;
+            // The header's strings go to the record and to where it is on disk: one copy of each, not three.
+            let on_disk = load.stamp.is_some();
+            let (ty, parent, disk) = match kind {
+                Header::Type(t) => {
+                    let ty = self.intern(&t);
+                    let disk = on_disk
+                        .then(|| DiskRef { name: name.clone(), parent: None, body_offset: range.start, gdf_type: Some(t) });
+                    (ty, None, disk)
+                }
+                Header::Parent(p) => {
+                    let ty = self.intern(UNKNOWN_TYPE);
+                    let disk = on_disk.then(|| DiskRef {
+                        name: name.clone(),
+                        parent: Some(p.clone()),
+                        body_offset: range.start,
+                        gdf_type: None,
+                    });
+                    (ty, Some(p), disk)
+                }
+            };
+            let mut rec = Record::new(name, ty, parent, gdt, Contents::on_disk(body));
+            rec.disk = disk;
             let id = self.push_record(rec);
-            self.gdts[gdt.index()].assets.push(id);
+            ids.push(id);
             self.index_add(id);
         }
+        self.gdts[gdt.index()].assets = ids;
         if let Some(x) = load.sidecar {
             let reader = super::Reader { source: &*self.source, enc: self.enc, path: Some(x.path.as_path()) };
             let mut sidecar = Sidecar::default();

@@ -11,6 +11,43 @@ use titanium::prelude::*;
 use super::{AssetEditor, EditorEvent};
 use crate::cells::{self, Cell, CellOutcome, Look};
 
+/// A compound row's part label as drawn and named (AP-PROP-73, AP-PROP-24). Some deffiles pad their part labels with
+/// brackets to fake a layout of their own (xmodel's `[ Detail ]`, `Multipliers: [ Detail ]`): a bracket group that is
+/// the whole label or ends it loses its brackets and the padding inside them. A label with brackets anywhere else is
+/// left as written, and so is one whose brackets hold nothing.
+pub(crate) fn clean_part_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Some(body) = trimmed.strip_suffix(']') else { return raw.to_owned() };
+    let Some(open) = body.rfind('[') else { return raw.to_owned() };
+    let inner = body[open + 1..].trim();
+    if inner.is_empty() || inner.contains(']') {
+        return raw.to_owned();
+    }
+    match body[..open].trim_end() {
+        "" => inner.to_owned(),
+        before => format!("{before} {inner}"),
+    }
+}
+
+/// A property's name as the form says it: its label, with a vector part's label cleaned (`Cull Out Diameter
+/// Performance`, not `Cull Out Diameter [ Performance ]`). What the part's field is called for assistive technology,
+/// in the palette's `@` list and in undo's status line.
+pub(crate) fn part_name(def: &PropertyDef) -> String {
+    match def.vector_part.as_deref() {
+        Some(part) if def.label.ends_with(part) => {
+            let title = def.label[..def.label.len() - part.len()].trim_end();
+            // A range's ends read Minimum and Maximum, not the deffile's X and Y (bounds.rs).
+            let clean = match super::bounds::part_label(def) {
+                Some(bound) if title.is_empty() => bound.to_owned(),
+                Some(bound) => bound.to_lowercase(),
+                None => clean_part_label(part),
+            };
+            if title.is_empty() { clean } else { format!("{title} {clean}") }
+        }
+        _ => def.label.clone(),
+    }
+}
+
 /// One parts row's view state: the editors of its parts.
 #[derive(Default)]
 pub(super) struct PartsRow {
@@ -237,6 +274,10 @@ impl AssetEditor {
                 move |_, cx| this.update(cx, |e, cx| e.select(p, cx))
             })
             .no_strike();
+        // A jump to the field flashes its label line (transient.rs).
+        if let Some(pulse) = self.row_flash(p) {
+            head = head.flash(pulse);
+        }
         if read_only {
             head = head.read_only(self.disabled_text());
         } else if let Some(reason) = &disabled {
@@ -271,7 +312,7 @@ impl AssetEditor {
                 Some((at, message)) if *at == k => Some(message.clone()),
                 _ => problems.iter().find(|(at, _)| *at == Some(k)).map(|(_, m)| m.clone()),
             };
-            let mut row = PropertyRow::new(("part", p * 1000 + k), part.label.clone(), column)
+            let mut row = PropertyRow::new(("part", p * 1000 + k), clean_part_label(&part.label), column)
                 .tip(part.key.clone(), part.description.clone(), part.default.clone())
                 .problem(message)
                 .inherited(inherited)
@@ -307,6 +348,45 @@ mod tests {
             .iter()
             .map(|l| PropertyDef::new(&l.to_lowercase().replace(' ', "_"), l, "S", PropertyKind::Number, ""))
             .collect()
+    }
+
+    #[test]
+    fn ap_prop_73_a_part_label_loses_the_deffiles_bracket_padding() {
+        // xmodel.awi's cullOutDiameter and LODBiasPercent labels, as the deffile reader cleans their spaces.
+        assert_eq!(clean_part_label("[ Detail ]"), "Detail");
+        assert_eq!(clean_part_label("[ Performance ]"), "Performance");
+        assert_eq!(clean_part_label("    [ Performance ]"), "Performance");
+        assert_eq!(clean_part_label("[Performance]"), "Performance");
+        assert_eq!(clean_part_label("Multipliers: [ Detail ]"), "Multipliers: Detail");
+        assert_eq!(clean_part_label("Offsets: [ Detail ]"), "Offsets: Detail");
+        // Anything else stays as written.
+        for raw in ["Base Value", "(Multiply)", "X", "a [b] c", "[ ]", "[]", "[a] b]", "Detail ]"] {
+            assert_eq!(clean_part_label(raw), raw, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn ap_prop_73_a_vector_parts_name_uses_the_clean_label() {
+        let mut d = PropertyDef::new("cullOutOffsetCP", "Cull Out Diameter [ Performance ]", "S", PropertyKind::Number, "");
+        d.vector_part = Some("[ Performance ]".into());
+        assert_eq!(part_name(&d), "Cull Out Diameter Performance");
+        d.label = "Cull Out Diameter Multipliers: [ Detail ]".into();
+        d.vector_part = Some("Multipliers: [ Detail ]".into());
+        assert_eq!(part_name(&d), "Cull Out Diameter Multipliers: Detail");
+        let plain = PropertyDef::new("damage", "Damage", "S", PropertyKind::Number, "");
+        assert_eq!(part_name(&plain), "Damage");
+    }
+
+    #[test]
+    fn a_ranges_ends_are_named_minimum_and_maximum_not_x_and_y() {
+        let mut d = PropertyDef::new("glossRangeMin", "Gloss Range X", "Specular", PropertyKind::Number, "");
+        d.vector_key = Some("glossRangeMin".into());
+        d.vector_part = Some("X".into());
+        assert_eq!(part_name(&d), "Gloss Range minimum");
+        d.key = "glossRangeMax".into();
+        d.label = "Y".into();
+        d.vector_part = Some("Y".into());
+        assert_eq!(part_name(&d), "Maximum");
     }
 
     #[test]

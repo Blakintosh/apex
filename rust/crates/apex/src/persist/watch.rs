@@ -33,6 +33,8 @@ pub struct WatchState {
     reload: Option<Task<()>>,
     /// Batches that came while a save ran.
     pending: Vec<Reread>,
+    /// The read of GDTs the launch's snapshot didn't have ([`Persist::found_on_disk`]).
+    late: Option<Task<()>>,
 }
 
 fn reread_into(out: &mut Reread, path: &Path, enc: GdtEncoding) {
@@ -155,6 +157,19 @@ impl Persist {
                 if this.update(cx, |p, cx| p.guard(cx, |p, cx| p.on_disk_batch(batch, cx))).is_err() {
                     return;
                 }
+            }
+        }));
+    }
+
+    /// GDTs the install has that the launch's snapshot of it didn't (added since the launch before): read off the UI
+    /// thread and taken in as the watcher's batches are.
+    pub(crate) fn found_on_disk(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(document) = &self.document else { return };
+        let enc = document.read(cx).store.encoding();
+        let read = cx.guarded_spawn(move || reread(&paths, enc));
+        self.watch.late = Some(cx.spawn(async move |this, cx| {
+            if let Some(batch) = read.await {
+                this.update(cx, |p, cx| p.guard(cx, |p, cx| p.on_disk_batch(batch, cx))).ok();
             }
         }));
     }

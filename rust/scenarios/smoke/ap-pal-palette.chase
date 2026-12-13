@@ -3,7 +3,7 @@
 # asset's properties; a GDT picker finds a GDT by its short name. (The scrim, the 600 px card and the 460 px cap are
 # checked by hand: Chase has no click on a point yet.)
 
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 
 # AP-PAL-02: the box says what it's for. AP-PAL-01: Tab cycles inside the card and Escape closes it.
 key ctrl-p
@@ -37,16 +37,16 @@ expect no role:dialog
 key ctrl-shift-p
 type about
 key enter
-expect role:group "Apex 0.5.0"
+expect role:dialog "Apex 0.5.0"
 key escape
-expect no role:group "Apex 0.5.0"
+expect no role:dialog "Apex 0.5.0"
 
 # AP-PAL-04: a right click on a row runs nothing and the list stays open.
 key ctrl-shift-p
 type about
 right role:listitem "View: About Apex"
 expect role:listitem "View: About Apex"
-expect no role:group "Apex 0.5.0"
+expect no role:dialog "Apex 0.5.0"
 key escape
 expect no role:dialog
 

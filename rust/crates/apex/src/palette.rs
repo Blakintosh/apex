@@ -7,13 +7,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use ap_model::query::{self, Matcher, TopAssets};
 use ap_model::record::{GdtId, RecordId};
-use ap_model::store::ScanAsset;
 use ap_model::view::RecordView;
+use titanium::palette::PaletteMode;
 use titanium::prelude::*;
 
 use crate::commands::{self, Command, Scope};
@@ -30,14 +29,80 @@ const COMMAND_LIMIT: usize = 60;
 const PROPERTY_LIMIT: usize = 40;
 /// The most deffile buttons of the open asset a `>` list adds after the commands (AP-CMD-50).
 const BUTTON_LIMIT: usize = 30;
-/// The glyph of a deffile button's row.
-const BUTTON_GLYPH: &str = "▸";
+/// The icon of a deffile button's row and of an extension switched on or off: an action.
+const BUTTON_ICON: Icon = Icon::Action;
 
-/// The glyphs of a property row and a GDT row (AP-PAL-05; commands carry their own, assets their type's).
-const PROPERTY_GLYPH: &str = "≡";
-const GDT_GLYPH: &str = "▣";
+/// The icons of a property row and a GDT row (AP-PAL-05; commands carry their own glyphs, assets their type's mark).
+const PROPERTY_ICON: Icon = Icon::Property;
+const GDT_ICON: Icon = Icon::Gdt;
 
-const ASSET_HINT: &str = "↑↓ navigate · ⏎ open · > commands · @ property · Esc dismiss";
+/// A command row's vector icon, where the kit draws what the command's glyph stands for (AP-PAL-05): the row keeps
+/// its glyph as the fallback, so a command with no icon here still has its mark.
+fn command_icon(command: Command, glyph: &str) -> Option<Icon> {
+    // Commands whose glyph is shared with other commands or maps directly to a dedicated kit icon.
+    match command {
+        Command::SaveAll => return Some(Icon::Save),
+        Command::ShowCommands => return Some(Icon::Command),
+        Command::Back => return Some(Icon::ArrowLeft),
+        Command::Forward => return Some(Icon::ArrowRight),
+        Command::NewGdt | Command::GroupByGdt => return Some(Icon::Gdt),
+        Command::GroupByType => return Some(Icon::Tag),
+        Command::Compare | Command::SyncWithRadiant => return Some(Icon::Compare),
+        Command::Rename => return Some(Icon::Pencil),
+        Command::CopyAssets | Command::CopyName | Command::CopyGdtPath | Command::Duplicate | Command::DuplicateTo | Command::CreateLocalCopy => {
+            return Some(Icon::Copy);
+        }
+        Command::PasteAssets => return Some(Icon::Paste),
+        Command::Pin => return Some(Icon::Pin),
+        Command::Reveal | Command::ToggleInspector => return Some(Icon::PanelOpen),
+        Command::ShowInFileExplorer => return Some(Icon::Folder),
+        Command::ResetToDefaults | Command::ResetRecoil => return Some(Icon::Refresh),
+        Command::ShowSetProperties => return Some(Icon::CircleCheck),
+        Command::ShowChangedProperties | Command::ShowChangedAssets => return Some(Icon::Dot),
+        Command::ShowOverrides => return Some(Icon::Layers),
+        Command::ShowPreview => return Some(Icon::Eye),
+        Command::PreviewWindow => return Some(Icon::PopOut),
+        Command::CheckForUpdates => return Some(Icon::Download),
+        Command::WhatsNew => return Some(Icon::Star),
+        Command::Components => return Some(Icon::Build),
+        Command::ThemeLight => return Some(Icon::Sun),
+        Command::PlayPause => return Some(Icon::Play),
+        Command::PreviousFrame => return Some(Icon::ArrowLeft),
+        Command::NextFrame => return Some(Icon::ArrowRight),
+        Command::FirstFrame => return Some(Icon::StepBack),
+        Command::LastFrame => return Some(Icon::StepForward),
+        Command::FramePreview => return Some(Icon::Maximize),
+        Command::CompareSaved => return Some(Icon::Compare),
+        Command::ShowAllTabs => return Some(Icon::ChevronDown),
+        Command::CollapseAll => return Some(Icon::Minus),
+        _ => {}
+    }
+    Some(match glyph {
+        "⌕" => Icon::Search,
+        "+" => Icon::Plus,
+        "✕" => Icon::Close,
+        "→" => Icon::ArrowRight,
+        "←" => Icon::ArrowLeft,
+        "↑" => Icon::ArrowUp,
+        "↓" => Icon::ArrowDown,
+        "↶" => Icon::Undo,
+        "↷" => Icon::Redo,
+        "⚠" => Icon::Warning,
+        "≡" => Icon::Property,
+        "⤢" => Icon::Maximize,
+        "✂" => Icon::Cut,
+        "⚙" => Icon::Settings,
+        "♪" => Icon::Sound,
+        "◷" => Icon::History,
+        "ⓘ" => Icon::Info,
+        "⌖" => Icon::Weapon,
+        _ => return None,
+    })
+}
+
+const ASSET_HINT: &str = "↑↓ navigate · ⏎ open · Ctrl+⏎ filter the Explorer · > commands · @ property · Esc dismiss";
+/// The hint while the list holds assets of one name from different GDTs: each row leads with its GDT.
+const SAME_NAME_HINT: &str = "Same name in several GDTs: each row leads with its GDT · add gdt:<name> to narrow · Ctrl+⏎ filter the Explorer";
 const NEW_TAB_HINT: &str = "New tab · type to search · ⏎ opens it in its own tab";
 const RECENT_HINT: &str = "Recently opened · type to search · > commands · @ property";
 const TABS_HINT: &str = "Open tabs · type to search · > commands · @ property";
@@ -165,17 +230,13 @@ struct Narrow {
     count: usize,
 }
 
-/// The slow search (AP-PAL-10): which keystroke it answers, the waiting task, what finished, and the corpus the scan
-/// reads (copied once per state of the store).
-/// Which state of the store a scan corpus was copied from.
-type CorpusKey = (u64, usize);
-
+/// The slow search (AP-PAL-10): which keystroke it answers, the waiting task and what finished. The corpus the scan
+/// reads is the document's (copied once per state of the store).
 #[derive(Default)]
 struct Scan {
     gate: Gate,
     task: Option<Task<()>>,
     ready: Option<Vec<PaletteItem>>,
-    corpus: Option<(CorpusKey, Arc<Vec<Vec<ScanAsset>>>)>,
 }
 
 pub struct Palette {
@@ -192,6 +253,9 @@ pub struct Palette {
     scan: Scan,
     /// An asset was opened from the palette: the keyboard goes to its editor, not back to the window (AP-PAL-11).
     opened_editor: bool,
+    /// The row highlighted when the list lands: among assets sharing the best match's name, the one in the open
+    /// asset's GDT (else the Explorer's).
+    prefer: Option<usize>,
 }
 
 /// Opens the palette. Deferred a beat, so a command that opens it from inside the workbench's own update can still
@@ -225,6 +289,7 @@ pub fn open(kind: Kind, bench: &Entity<Workbench>, window: &mut Window, cx: &mut
             narrow: None,
             scan: Scan::default(),
             opened_editor: false,
+            prefer: None,
         });
         titanium::overlay::open_palette_with(source, initial, window, cx);
     });
@@ -234,19 +299,35 @@ impl Palette {
     fn asset_item(&self, doc: &Document, id: RecordId) -> PaletteItem {
         let rec = doc.store.record(id);
         let gdt = query::short_gdt(doc.store.gdt(rec.gdt()).name());
+        let others = other_gdts(doc, id);
         PaletteItem {
             title: rec.name().to_owned().into(),
-            detail: format!("{} · {gdt}", rec.type_name()).into(),
+            detail: asset_detail(rec.type_name(), gdt, &others).into(),
             mono: true,
+            // The type's icon where the kit has one; its 2-char code tile for niche types; its glyph otherwise.
+            icon: crate::explorer::icon_of(rec.type_name()),
+            code: crate::explorer::code_of(rec.type_name()).map(Into::into),
             glyph: Some(crate::explorer::glyph_of(rec.type_name()).into()),
             glyph_kind: crate::explorer::kind_of(rec.type_name()),
             ..Default::default()
         }
     }
 
+    /// The asset rows' items, with the hint saying so when some share a name across GDTs, and the row to highlight.
+    fn asset_items(&mut self, doc: &Document, ids: &[RecordId], typed: bool) -> Vec<PaletteItem> {
+        let keyed: Vec<(String, GdtId)> =
+            ids.iter().map(|&id| (doc.store.record(id).name().to_ascii_lowercase(), doc.store.record(id).gdt())).collect();
+        self.prefer = if typed { prefer_in_gdt(&keyed, &[self.snap.active_gdt, self.snap.explorer_gdt]) } else { None };
+        if typed && shares_a_name(&keyed) {
+            self.hint = SAME_NAME_HINT.into();
+        }
+        ids.iter().map(|&id| self.asset_item(doc, id)).collect()
+    }
+
     /// Open tabs, or recents; else the Explorer's query ranked like the search menu (AP-PAL-07, AP-PAL-08).
     fn assets(&mut self, text: &str, cx: &mut App) -> Vec<PaletteItem> {
         let tokens = query::parse(text);
+        self.prefer = None;
         let slow = {
             let doc = self.document.read(cx);
             palette_scan::wants_async(&tokens, doc.root.is_some(), doc.store.len())
@@ -259,7 +340,12 @@ impl Palette {
         let ids: Vec<RecordId> = if tokens.is_empty() {
             self.narrow = None;
             if self.recent {
-                let resolved = doc.nav.recent.iter().filter_map(|n| doc.store.find(n));
+                // In the GDT each was opened from, so two assets of one name are two recents (nav.rs).
+                let store = &doc.store;
+                let resolved = doc.nav.resolve_recent(
+                    |name, gdt| store.find_gdt(gdt).and_then(|g| store.find_in_gdt(g, name)),
+                    |name| store.find(name),
+                );
                 seed_rows(resolved, self.snap.active)
             } else {
                 seed_rows(self.snap.tabs.clone(), None)
@@ -268,7 +354,9 @@ impl Palette {
             self.search(doc, text, &tokens)
         };
         self.rows = ids.iter().map(|&id| Pick::Asset(id)).collect();
-        ids.iter().map(|&id| self.asset_item(doc, id)).collect()
+        let typed = !tokens.is_empty();
+        let document = self.document.clone();
+        self.asset_items(document.read(cx), &ids, typed)
     }
 
     fn search(&mut self, doc: &Document, text: &str, tokens: &[query::QueryToken]) -> Vec<RecordId> {
@@ -311,6 +399,7 @@ impl Palette {
                 shortcut: (info.scope == Scope::Window && !info.keys.is_empty())
                     .then(|| info.command.gesture_text().into()),
                 detail: command_detail(info, self.snap.checked.get(&info.command).copied()).into(),
+                icon: command_icon(info.command, info.glyph),
                 glyph: Some(info.glyph.into()),
                 ..Default::default()
             })
@@ -329,7 +418,7 @@ impl Palette {
             items.push(PaletteItem {
                 title: title.clone().into(),
                 detail: format!("deffile button on {}", self.snap.asset_name).into(),
-                glyph: Some(BUTTON_GLYPH.into()),
+                icon: Some(BUTTON_ICON),
                 ..Default::default()
             });
         }
@@ -340,7 +429,7 @@ impl Palette {
                 items.push(PaletteItem {
                     title: command.clone().into(),
                     detail: format!("{}, its own and inherited values", self.snap.asset_name).into(),
-                    glyph: Some("⧉".into()),
+                    icon: Some(Icon::Copy),
                     ..Default::default()
                 });
             }
@@ -353,7 +442,7 @@ impl Palette {
                 items.push(PaletteItem {
                     title: label.into(),
                     detail: "extension".into(),
-                    glyph: Some(BUTTON_GLYPH.into()),
+                    icon: Some(BUTTON_ICON),
                     ..Default::default()
                 });
             }
@@ -399,20 +488,6 @@ impl Palette {
         Vec::new()
     }
 
-    /// The copy of the corpus the scan reads, made again only when the store has changed.
-    fn corpus(&mut self, cx: &App) -> Arc<Vec<Vec<ScanAsset>>> {
-        let doc = self.document.read(cx);
-        let key = (doc.store.revision(), doc.problems.len());
-        if let Some((have, groups)) = &self.scan.corpus
-            && *have == key
-        {
-            return groups.clone();
-        }
-        let groups = Arc::new(doc.store.scan_snapshot(&doc.problems));
-        self.scan.corpus = Some((key, groups.clone()));
-        groups
-    }
-
     /// The quiet time is over: starts the scan on a background thread (None when a keystroke got in first).
     fn begin_scan(
         &mut self,
@@ -423,7 +498,7 @@ impl Palette {
         if !self.scan.gate.is_current(generation) {
             return None;
         }
-        let groups = self.corpus(cx);
+        let groups = self.document.read(cx).scan_corpus();
         let gate = self.scan.gate.clone();
         Some(cx.guarded_spawn(move || {
             let found = palette_scan::scan(&groups, &tokens, LIMIT, &|| !gate.is_current(generation))?;
@@ -438,8 +513,8 @@ impl Palette {
         }
         self.hint = ASSET_HINT.into();
         self.rows = ids.iter().map(|&id| Pick::Asset(id)).collect();
-        let doc = self.document.read(cx);
-        self.scan.ready = Some(ids.iter().map(|&id| self.asset_item(doc, id)).collect());
+        let document = self.document.clone();
+        self.scan.ready = Some(self.asset_items(document.read(cx), ids, true));
         cx.notify();
     }
 
@@ -456,7 +531,7 @@ impl Palette {
                 PaletteItem {
                     title: p.label.clone().into(),
                     detail: format!("{} · {}", p.key, p.section).into(),
-                    glyph: Some(PROPERTY_GLYPH.into()),
+                    icon: Some(PROPERTY_ICON),
                     ..Default::default()
                 }
             })
@@ -485,7 +560,7 @@ impl Palette {
                 PaletteItem {
                     title: query::short_gdt(store.gdt(g).name()).to_owned().into(),
                     detail: detail.into(),
-                    glyph: Some(GDT_GLYPH.into()),
+                    icon: Some(GDT_ICON),
                     ..Default::default()
                 }
             })
@@ -571,6 +646,21 @@ impl PaletteSource for Palette {
         self.scan.ready.take()
     }
 
+    /// Among assets sharing the best match's name, the one in the GDT being worked in is highlighted.
+    fn initial(&self, _: &str, items: &[PaletteItem]) -> Option<usize> {
+        self.prefer.filter(|&i| i < items.len()).or_else(|| items.iter().position(PaletteItem::selectable))
+    }
+
+    /// Ctrl+Enter on an asset query: the Explorer keeps it as its filter, so the search goes on there with every
+    /// match listed under its GDT. Commands, properties and a GDT picker have no such filter.
+    fn accept_query(&mut self, query: &str, window: &mut Window, cx: &mut App) -> bool {
+        if !keeps_as_filter(self.picker.is_some(), query) {
+            return false;
+        }
+        let text = query.trim().to_owned();
+        self.bench.update(cx, |b, cx| b.keep_search_in_explorer(&text, window, cx)).is_ok()
+    }
+
     fn closed(&mut self, window: &mut Window, cx: &mut App) {
         self.scan.gate.cancel();
         self.scan.task = None;
@@ -600,9 +690,20 @@ impl PaletteSource for Palette {
     fn footer(&self, _: &str, _: &[PaletteItem]) -> SharedString {
         self.hint.clone()
     }
+
+    /// `>` commands and `@` properties badge the query row; a GDT picker takes neither, so it has no modes.
+    fn modes(&self) -> Vec<PaletteMode> {
+        modes_for(self.picker.is_some())
+    }
 }
 
 // ── Pure parts ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The query modes the palette badges (`>` Commands, `@` Properties), or none for a GDT picker, which reads every
+/// keystroke as part of a GDT's name.
+fn modes_for(picker: bool) -> Vec<PaletteMode> {
+    if picker { Vec::new() } else { PaletteMode::defaults() }
+}
 
 /// "View: Show Explorer"; the category is left off when the name already says it ("Close tab") (AP-PAL-12).
 pub fn palette_title(info: &commands::Info) -> String {
@@ -721,6 +822,53 @@ fn gdt_hint(title: &str, verb: &str, none: bool) -> String {
 fn seed_rows(ids: impl IntoIterator<Item = RecordId>, exclude: Option<RecordId>) -> Vec<RecordId> {
     let mut seen = HashSet::new();
     ids.into_iter().filter(|id| Some(*id) != exclude).filter(|id| seen.insert(*id)).take(LIMIT).collect()
+}
+
+/// The other GDTs (short names) holding an asset named as `id` is, in load order; shipped assets aren't in a GDT.
+fn other_gdts(doc: &Document, id: RecordId) -> Vec<String> {
+    let store = &doc.store;
+    let rec = store.record(id);
+    let named = store.all_named(rec.name());
+    if named.len() < 2 {
+        return Vec::new();
+    }
+    named
+        .iter()
+        .filter(|&&o| o != id && store.record(o).is_live() && !store.is_stock(o) && store.record(o).gdt() != rec.gdt())
+        .map(|&o| query::short_gdt(store.gdt(store.record(o).gdt()).name()).to_owned())
+        .collect()
+}
+
+/// An asset row's detail: "bulletweapon · zm_weapons"; when other GDTs hold an asset of the same name, the GDT leads
+/// and they are named ("zm_weapons · bulletweapon · also in mp_weapons"), so the rows read apart (AP-PAL-07).
+fn asset_detail(type_name: &str, gdt: &str, others: &[String]) -> String {
+    if others.is_empty() {
+        format!("{type_name} · {gdt}")
+    } else {
+        format!("{gdt} · {type_name} · also in {}", crate::persist::name_list(others))
+    }
+}
+
+/// Whether two of the rows (lower-cased name, GDT) share a name.
+fn shares_a_name<G>(rows: &[(String, G)]) -> bool {
+    rows.iter().enumerate().any(|(i, (n, _))| rows[..i].iter().any(|(m, _)| m == n))
+}
+
+/// The row to highlight: when other rows share the first row's name, the first of them in the first GDT of `prefer`
+/// that has one; else `None` (the first row, as usual).
+fn prefer_in_gdt<G: Copy + PartialEq>(rows: &[(String, G)], prefer: &[Option<G>]) -> Option<usize> {
+    let (first, _) = rows.first()?;
+    let same: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].0 == *first).collect();
+    if same.len() < 2 {
+        return None;
+    }
+    prefer.iter().flatten().find_map(|g| same.iter().copied().find(|&i| rows[i].1 == *g))
+}
+
+/// Whether Ctrl+Enter hands `query` to the Explorer: an asset query with something in it, outside a GDT picker.
+fn keeps_as_filter(picker: bool, query: &str) -> bool {
+    let q = query.trim();
+    !picker && !q.is_empty() && !q.starts_with('>') && !q.starts_with('@')
 }
 
 /// Whether a query is only name words (no quotes, no `type:` or `is:`), so a longer one can search the last matches
@@ -858,6 +1006,7 @@ mod tests {
             Command::FirstFrame,
             Command::LastFrame,
             Command::FramePreview,
+            Command::CompareSaved,
             Command::Fire,
             Command::AimDownSights,
             Command::ResetRecoil,
@@ -886,6 +1035,21 @@ mod tests {
     }
 
     #[test]
+    fn ap_pal_05_command_rows_take_the_kits_icon_where_it_draws_the_same_thing() {
+        assert_eq!(command_icon(Command::QuickOpen, Command::QuickOpen.info().glyph), Some(Icon::Search));
+        assert_eq!(command_icon(Command::NewAsset, Command::NewAsset.info().glyph), Some(Icon::Plus));
+        // Save all and Check for updates share "↓"; Copy and Preview in its own window share "⧉".
+        assert_eq!(command_icon(Command::SaveAll, Command::SaveAll.info().glyph), Some(Icon::Save));
+        assert_eq!(command_icon(Command::CheckForUpdates, Command::CheckForUpdates.info().glyph), Some(Icon::Download));
+        assert_eq!(command_icon(Command::CopyName, Command::CopyName.info().glyph), Some(Icon::Copy));
+        assert_eq!(command_icon(Command::PreviewWindow, Command::PreviewWindow.info().glyph), Some(Icon::PopOut));
+        assert_eq!(command_icon(Command::Rename, Command::Rename.info().glyph), Some(Icon::Pencil));
+        assert_eq!(command_icon(Command::Compare, Command::Compare.info().glyph), Some(Icon::Compare));
+        // A glyph the kit has no icon for stays a glyph.
+        assert_eq!(command_icon(Command::TextBigger, Command::TextBigger.info().glyph), None);
+    }
+
+    #[test]
     fn ap_pal_05_every_listed_command_has_a_glyph_and_asset_glyphs_follow_their_type() {
         for info in commands::ALL.iter().filter(|i| wired(i.command) && !i.name.starts_with("Open the ")) {
             assert!(!info.glyph.is_empty(), "{:?} has no glyph", info.command);
@@ -895,7 +1059,52 @@ mod tests {
         assert_eq!(crate::explorer::glyph_of("BulletWeapon"), "⌖");
         assert_eq!(crate::explorer::glyph_of("xmodel"), "◇");
         assert_eq!(crate::explorer::glyph_of("aitype"), "◈");
-        assert_eq!((PROPERTY_GLYPH, GDT_GLYPH), ("≡", "▣"));
+        assert_eq!((PROPERTY_ICON, GDT_ICON, BUTTON_ICON), (Icon::Property, Icon::Gdt, Icon::Action));
+    }
+
+    #[test]
+    fn ap_pal_14_a_gdt_picker_badges_no_mode_and_the_palette_badges_commands_and_properties() {
+        assert!(modes_for(true).is_empty());
+        let prefixes: Vec<String> = modes_for(false).iter().map(|m| m.prefix.to_string()).collect();
+        assert_eq!(prefixes, vec![">", "@"]);
+    }
+
+    #[test]
+    fn ap_pal_07_assets_of_one_name_lead_with_their_gdt_and_name_the_others() {
+        let a: &[u8] = b"{\r\n\t\"nade\" ( \"grenadeweapon.gdf\" )\r\n\t{\r\n\t}\r\n\t\"gun\" ( \"bulletweapon.gdf\" )\r\n\t{\r\n\t}\r\n}\r\n";
+        let d = Document::new(crate::persist::test_store::store_with(a));
+        let both = d.store.all_named("nade").to_vec();
+        assert_eq!(both.len(), 2, "a.gdt and b.gdt both hold a nade");
+        assert_eq!(other_gdts(&d, both[0]), vec!["b".to_owned()]);
+        assert_eq!(other_gdts(&d, both[1]), vec!["a".to_owned()]);
+        assert!(other_gdts(&d, id(&d.store, "gun")).is_empty());
+        assert_eq!(asset_detail("bulletweapon", "a", &[]), "bulletweapon · a");
+        assert_eq!(asset_detail("grenadeweapon", "a", &["b".into()]), "a · grenadeweapon · also in b");
+        assert_eq!(asset_detail("x", "a", &["b".into(), "c".into(), "d".into()]), "a · x · also in b, c and 1 more");
+    }
+
+    #[test]
+    fn ap_pal_07_the_highlight_goes_to_the_same_name_in_the_gdt_being_worked_in() {
+        let rows = vec![("nade".to_owned(), 0), ("nade".to_owned(), 1), ("nader".to_owned(), 2)];
+        assert!(shares_a_name(&rows));
+        assert!(!shares_a_name(&rows[1..]));
+        // The open asset's GDT first, then the Explorer's.
+        assert_eq!(prefer_in_gdt(&rows, &[Some(1), Some(0)]), Some(1));
+        assert_eq!(prefer_in_gdt(&rows, &[None, Some(0)]), Some(0));
+        // A GDT with no asset of that name, or a name nothing shares, leaves the first row.
+        assert_eq!(prefer_in_gdt(&rows, &[Some(2)]), None);
+        assert_eq!(prefer_in_gdt(&rows[1..], &[Some(2)]), None);
+        assert_eq!(prefer_in_gdt::<usize>(&[], &[Some(0)]), None);
+        assert!(SAME_NAME_HINT.contains("gdt:"));
+    }
+
+    #[test]
+    fn ap_pal_08_ctrl_enter_keeps_an_asset_query_as_the_explorers_filter() {
+        assert!(keeps_as_filter(false, "nade gdt:b"));
+        assert!(!keeps_as_filter(false, "  "), "nothing typed");
+        assert!(!keeps_as_filter(false, ">save"), "a command");
+        assert!(!keeps_as_filter(false, "@damage"), "a property");
+        assert!(!keeps_as_filter(true, "zm"), "a GDT picker");
     }
 
     #[test]
@@ -929,14 +1138,13 @@ mod tests {
             "Duplicate gun… · ↑↓ navigate · ⏎ duplicate · Esc dismiss"
         );
         assert_eq!(gdt_hint("Move gun", "move", true), "Move gun… · no GDT matches · Esc dismiss");
-        assert_eq!(ASSET_HINT, "↑↓ navigate · ⏎ open · > commands · @ property · Esc dismiss");
+        assert_eq!(ASSET_HINT, "↑↓ navigate · ⏎ open · Ctrl+⏎ filter the Explorer · > commands · @ property · Esc dismiss");
     }
 
     #[test]
     fn ap_pal_02_the_box_says_what_it_is_for() {
         assert_eq!(commands::PALETTE_SENTENCE, "Go to asset, or type > for commands, @ for a property");
         assert_eq!(GDT_PLACEHOLDER, "Type a GDT name");
-        assert_eq!(commands::PALETTE_BOX_TEXT, "Go to asset or command");
     }
 
     #[test]

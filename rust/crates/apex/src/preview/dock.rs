@@ -1,23 +1,13 @@
 //! The Preview pane's chrome (C# `PreviewDockView`, AP-PREV-51, -53 to -57): "Preview", the subject picker, the
-//! lock, ⤢ and ⧉ over the current preview, or one line saying why there's nothing to show. Docked it is a card in the
-//! right column at 16:9 of the column (or the height the user gave it); in the Preview layout or its own window it
-//! takes the room.
+//! lock, the rendering options (…, new in the port), ⤢ and ⧉ over the current preview, or one line saying why there's nothing to show. It fills the room it is
+//! given: the Preview row at the top of the left column (16:9 of the column, or the height the user gave it), the
+//! whole column in the Preview layout, or its own window.
 
-use titanium::preview_parts::CornerGrip;
 use titanium::prelude::*;
 
 use super::subjects::Kind;
-use crate::chrome::layout::{self, Right};
 use super::{Hub, text};
 use crate::commands::Command;
-
-/// What the corner grip says (AP-SHELL-28).
-pub const GRIP_TIP: &str = "Drag to resize the preview's width and height together; double-click for 16:9";
-
-/// The rows an anim's transport takes under its render.
-const ANIM_TRANSPORT: f32 = 120.0;
-/// The room a material's summary and a row of its slot cards take under its sphere.
-const MATERIAL_SLOTS: f32 = 134.0;
 
 pub struct DockView {
     hub: WeakEntity<Hub>,
@@ -49,7 +39,8 @@ impl DockView {
             (None, None) if has_install => text::LABEL_NOTHING.into(),
             (None, None) => text::LABEL_NO_INSTALL.into(),
         };
-        let mut row = hstack().pad_x(Space::S3).pad_y(Space::S1).gap(Space::S1).align(Align::Center).child(text(Text::Body, "Preview").fg(Fg::Default));
+        // A pane header matching Assets, Filters and the 36 px tab strip (35 px + 1 px hairline = 36 px).
+        let mut row = pane_header().child(text(Text::BodyStrong, "Preview"));
         // Off (issue #1): the header says so and offers the way back; nothing else applies.
         if h.off {
             let hub_on = self.hub.clone();
@@ -75,9 +66,10 @@ impl DockView {
                         .radio(Some(i) == h.subject)
                     })
                     .collect();
-                row = row.child(MenuButton::new("preview-subject", label, entries));
+                row = row.child(hstack().pad_x(Space::S1).child(MenuButton::new("preview-subject", label, entries).outlined().size(ControlSize::Compact)));
             } else {
-                row = row.child(text(Text::Body, label).fg(Fg::Muted).truncate());
+                // One subject: no choice to make, so it is quiet words, set as far from the title as the chip is.
+                row = row.child(hstack().grow().align(Align::Center).pad_x(Space::S1).child(text(Text::Body, label).fg(Fg::Muted).truncate()));
             }
         }
         row = row.child(spacer());
@@ -119,28 +111,6 @@ impl DockView {
     }
 }
 
-/// The docked preview's height as `DockView` draws it: folded to its header with nothing to render (AP-SHELL-26),
-/// else the render's height and the transport under it (AP-PREV-57); `None` when it fills its place (floating,
-/// maximized, a weapon's recoil preview (AP-PREV-03), or the Inspector tucked away). The column's dock slot is this
-/// high, since the dock draws a pane in whatever room it is given.
-pub(super) fn docked_height(h: &Hub, cx: &App) -> Option<f32> {
-    let recoil = h.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon);
-    let alone = matches!(h.frame.right.get(), Some(Right::PreviewOnly));
-    if h.floating || h.maximized || recoil || alone {
-        return None;
-    }
-    let Some(current) = h.current.as_ref() else { return Some(layout::PREVIEW_FOLDED) };
-    // An anim's transport (the slider, the notetrack strip and the readout) goes under the render, not into it.
-    // A material's summary and slots likewise (one row of cards; more scroll).
-    let p = current.read(cx);
-    let transport = match p.kind {
-        Kind::Anim => ANIM_TRANSPORT,
-        Kind::Material if !p.slots.is_empty() => MATERIAL_SLOTS,
-        _ => 0.0,
-    };
-    Some(h.preview_height(cx) + transport)
-}
-
 impl Render for DockView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(hub) = self.hub.upgrade() else { return vstack().into_any_element() };
@@ -163,31 +133,10 @@ impl Render for DockView {
                 vstack().pad(Space::S4).align(Align::Center).child(text(Text::Caption, empty).fg(Fg::Subtle)).into_any_element()
             }
         };
-        // A pane of the card around the right column; in its own window it is the card.
+        // A pane of the left column; in its own window it is the card. Its header sits straight on the card's plate
+        // (no raised strip, matching Assets and Filters) with a hairline under it. It takes the room its row gives it:
+        // the row's height is the window's to decide, never the subject's, so opening an asset moves nothing.
         let card = if h.floating { Card::new().holed() } else { Card::new().flat().holed() };
-        // The header is a raised strip named "Preview", so the pane reads as its own place at a glance (issue #1).
-        let card = card.child(panel(Surface::Raised).child(header)).child(divider()).child(body);
-        let Some(card_height) = docked_height(h, cx) else { return card.grow().into_any_element() };
-        let card = card.height(card_height);
-        // Nothing to render: the row folds to its 36 px header (AP-SHELL-26).
-        if h.current.is_none() {
-            return card.into_any_element();
-        }
-        // The corner grip sizes the column's width and the preview's height together; a double-click goes back to
-        // 16:9 (AP-PREV-57, AP-SHELL-28).
-        let (width, height) = (h.right_width(cx), h.preview_height(cx));
-        let (resize, release, reset) = (self.hub.clone(), self.hub.clone(), self.hub.clone());
-        CornerGrip::new("preview-corner", width, height, card)
-            .tooltip(GRIP_TIP)
-            .on_resize(move |w, ht, _, cx| {
-                resize.update(cx, |h, cx| h.drag_grip(w, ht, cx)).ok();
-            })
-            .on_release(move |_, cx| {
-                release.update(cx, |h, cx| h.end_grip(cx)).ok();
-            })
-            .on_reset(move |_, cx| {
-                reset.update(cx, |h, cx| h.reset_preview_height(cx)).ok();
-            })
-            .into_any_element()
+        card.child(header).child(divider()).child(body).grow().into_any_element()
     }
 }

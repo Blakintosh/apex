@@ -122,7 +122,7 @@ fn ap_save_21_a_new_gdt_whose_file_exists_is_a_banner_not_a_dialog() {
     let r = SaveResult { files: vec![result(r"C:\bo3\source_data\a.gdt", SaveStatus::Conflict, msg)] };
     let report = report(&p, &r, 0);
     assert!(report.conflicts.is_empty());
-    assert_eq!(report.line.as_deref(), Some(NOT_SAVED));
+    assert_eq!(report.line.as_deref(), Some("Not saved: a.gdt. Your changes are still here."));
     assert_eq!(report.alert.unwrap().text, msg);
 }
 
@@ -163,7 +163,7 @@ fn ap_save_15_a_failure_with_nothing_saved_says_the_message_and_not_saved() {
         ],
     };
     let rep = report(&p, &r, 0);
-    assert_eq!(rep.line.as_deref(), Some(NOT_SAVED));
+    assert_eq!(rep.line.as_deref(), Some("Not saved: a.gdt. Your changes are still here."));
     assert!(rep.not_saved);
     let alert = rep.alert.unwrap();
     assert_eq!(alert.text, "a.gdt is in use by another program.");
@@ -199,4 +199,33 @@ fn ap_save_21_unset_and_empty_values_read_as_such_in_the_dialog() {
     let item = conflict_item("a.gdt", &c, "gun", None, true);
     assert_eq!(item.lines, vec!["damage · yours 45 · file (unset) (was (empty))".to_owned()]);
     assert!(item.can_choose && item.keep_mine);
+}
+
+#[test]
+fn ap_save_15_every_gdt_left_unwritten_is_named_and_a_bare_message_gets_its_file() {
+    let (p, _) = two_gdts();
+    let r = SaveResult {
+        files: vec![
+            result(r"C:\bo3\source_data\a.gdt", SaveStatus::Failed, "The disk is full."),
+            result(r"C:\bo3\source_data\b.gdt", SaveStatus::NotWritten, "b.gdt wasn't saved because a.gdt couldn't be."),
+        ],
+    };
+    let rep = report(&p, &r, 0);
+    // Both GDTs still hold their changes, so both are named; the session keeps them (nothing was committed).
+    assert_eq!(rep.line.as_deref(), Some("Not saved: a.gdt and b.gdt. Your changes are still here."));
+    assert!(rep.not_saved);
+    let alert = rep.alert.unwrap();
+    assert_eq!(alert.text, "a.gdt: The disk is full.");
+    assert_eq!(alert.detail, "b.gdt wasn't saved because a.gdt couldn't be.");
+    assert!(alert.retry);
+}
+
+#[test]
+fn ap_save_15_the_not_saved_line_and_the_message_name_the_file_once() {
+    assert_eq!(not_saved_line(&[]), NOT_SAVED);
+    assert_eq!(not_saved_line(&["a.gdt".into()]), "Not saved: a.gdt. Your changes are still here.");
+    assert_eq!(naming_file("a.gdt is read-only.", "a.gdt"), "a.gdt is read-only.");
+    assert_eq!(naming_file("A.GDT is read-only.", "a.gdt"), "A.GDT is read-only.", "case doesn't matter");
+    assert_eq!(naming_file("Access is denied.", "a.gdt"), "a.gdt: Access is denied.");
+    assert_eq!(naming_file("", "a.gdt"), "Apex couldn't save a.gdt.");
 }

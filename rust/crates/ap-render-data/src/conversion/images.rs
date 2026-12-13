@@ -84,6 +84,23 @@ pub fn convert_face(source: &Path, settings: &ImageConversionSettings, face: usi
     convert_image(img, settings, face, &source.display().to_string(), ispc)
 }
 
+/// A 2D image converted for showing now, while its real conversion runs elsewhere: the same decode, colour handling
+/// and mip chain as [`convert_face`], but left uncompressed (the block encoder is the slow part: seconds for a large
+/// colour map, on one core) and with its largest level at most `max_side` texels a side (uncompressed levels are
+/// four to eight times the size of compressed ones). The payload's format is the uncompressed one of the image's
+/// semantic, which samples as the compressed one does.
+pub fn convert_face_provisional(source: &Path, settings: &ImageConversionSettings, max_side: usize) -> DataResult<Vec<u8>> {
+    let img = decode::load(source)?;
+    let mut s = *settings;
+    s.compression = UNCOMPRESSED;
+    if s.mip_mode != MIP_NONE {
+        while (img.width.max(img.height) >> s.mip_base) > max_side {
+            s.mip_base += 1;
+        }
+    }
+    convert_image(img, &s, 0, &source.display().to_string(), &NoIspc)
+}
+
 /// [`convert_face`] for an already decoded 4-channel source (consumed).
 pub fn convert_image(
     mut img: FloatImage,

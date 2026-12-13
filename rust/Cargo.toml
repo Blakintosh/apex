@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apex", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render", "xtask"]
+members = ["crates/apex", "crates/ap-timing", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render", "xtask"]
 default-members = ["crates/apex"]
 exclude = ["spikes"]
 
@@ -8,7 +8,7 @@ exclude = ["spikes"]
 edition = "2024"
 version = "0.1.0"
 publish = false
-license = "MIT"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 # GPUI Kit pins the exact gpui-pre snapshot it was built against (=0.3.10). Bump them together, in one PR.
@@ -35,6 +35,7 @@ ap-model = { path = "crates/ap-model" }
 ap-render-data = { path = "crates/ap-render-data" }
 ap-stock = { path = "crates/ap-stock" }
 ap-audio = { path = "crates/ap-audio" }
+ap-timing = { path = "crates/ap-timing" }
 ap-ext = { path = "crates/ap-ext" }
 ap-render = { path = "crates/ap-render" }
 

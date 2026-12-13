@@ -1,4 +1,4 @@
-//! The themes (AP-THEME): Match Windows and the four Titanium themes, and which one a saved choice and Windows'
+//! The themes (AP-THEME): Match Windows and the six Titanium themes, and which one a saved choice and Windows'
 //! settings come to. The colours are Titanium's tokens (the Titanium look); this module pins how Apex's rows map onto
 //! them, and its tests check the rows' promises against those tokens: one meaning per hue, the type families, the
 //! contrast floors, the type scale.
@@ -8,11 +8,27 @@ use titanium::prelude::ThemeId;
 use crate::persist::settings;
 
 /// The theme names `ui.json` can hold besides `System` (Match Windows). Anything else follows Windows (AP-SET-08).
-pub const NAMED: [&str; 4] = ["Graphite", "Slate", "Midnight", "Light"];
+pub const NAMED: [&str; 6] = ["Graphite", "Slate", "Midnight", "Treyarch", "TreyarchLight", "Light"];
 
 /// `APEX_HIGH_CONTRAST=1` (or `0`) stands in for Windows' contrast-theme setting, so a test run can check the high
 /// contrast path without changing the machine.
 pub const HIGH_CONTRAST_VARIABLE: &str = "APEX_HIGH_CONTRAST";
+
+/// Follow Blackbird without publishing incoming changes back to it. Test and mock profiles stay isolated.
+pub fn share(cx: &mut titanium::prelude::App) {
+    let env = ap_files::settings::DataEnv::from_system();
+    let isolated = env.data_dir.is_some() || env.settings_dir.is_some() || env.force_mock || env.no_persist;
+    titanium::theme::share_choice(isolated, cx, |name, cx| {
+        if (name != "System" && !is_named(name)) || settings::snapshot(cx).theme == name {
+            return;
+        }
+        if let Some(s) = settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.theme = name.to_owned()));
+            let id = choose(name, titanium::theme::system_is_dark(cx), high_contrast());
+            titanium::theme::Theme::set(id, cx);
+        }
+    });
+}
 
 /// Whether the saved choice names a theme, rather than following Windows.
 pub fn is_named(saved: &str) -> bool {
@@ -106,6 +122,8 @@ mod tests {
         assert_eq!(choose("Fancy", true, false), ThemeId::Graphite);
         assert_eq!(choose("Slate", false, true), ThemeId::Slate);
         assert_eq!(choose("Light", true, true), ThemeId::Light);
+        assert_eq!(choose("Treyarch", false, false), ThemeId::Treyarch);
+        assert_eq!(choose("TreyarchLight", true, false), ThemeId::TreyarchLight);
         assert!(NAMED.iter().all(|n| is_named(n)) && !is_named("System"));
     }
 
@@ -132,31 +150,46 @@ mod tests {
     fn ap_theme_03_one_meaning_per_hue_and_four_type_families() {
         for id in ThemeId::ALL {
             let p = palette(id);
-            assert!(hue_between(p.accent, 170., 200.), "{id:?}: the accent is teal");
-            assert!(hue_between(p.caution, 60., 95.), "{id:?}: changed is amber");
+            // Treyarch is the original tools' orange, with a yellow caution so the two don't read as one (D-016).
+            if matches!(id, ThemeId::Treyarch | ThemeId::TreyarchLight) {
+                assert!(hue_between(p.accent, 55., 75.), "{id:?}: the accent is orange");
+                assert!(hue_between(p.caution, 95., 110.), "{id:?}: changed is yellow");
+            } else {
+                assert!(hue_between(p.accent, 195., 210.), "{id:?}: the accent is aqua");
+                assert!(hue_between(p.caution, 60., 95.), "{id:?}: changed is amber");
+            }
             assert!(hue_between(p.danger, 0., 30.), "{id:?}: a problem is rose");
-            // The type hues keep clear of the meanings: none sits on teal, amber or rose.
-            for k in [Kind::A, Kind::B, Kind::C, Kind::D] {
+            // The type hues keep clear of the meanings: none sits on teal, amber or rose (the Treyarch themes' orange
+            // accent, 67° dark and 66° light, sits slightly nearer warm-gold Kind::E at 45°).
+            for k in [Kind::A, Kind::B, Kind::C, Kind::D, Kind::E, Kind::F] {
                 let h = p.kind(k).h;
+                let floor = if matches!(id, ThemeId::Treyarch | ThemeId::TreyarchLight) && k == Kind::E { 20. } else { 25. };
                 for meaning in [p.accent.h, p.caution.h, p.danger.h] {
-                    assert!((h - meaning).abs() >= 25., "{id:?}: {k:?} at {h} is too near {meaning}");
+                    assert!((h - meaning).abs() >= floor, "{id:?}: {k:?} at {h} is too near {meaning}");
                 }
             }
         }
-        // The families, as 0.4.4's TypeStyles groups them: weapons, models, surfaces, motion; other types have none.
-        for t in ["bulletweapon", "meleeweapon", "weapon", "attachment", "attachmentunique", "weaponcamo"] {
+        // The six families (T-027): weapons (D, lime), models/world (A, sky), surfaces/optics (B, violet),
+        // motion/FX (C, magenta), audio/tactile (E, gold), characters/AI (F, jade); data/progression tables are silver.
+        for t in ["bulletweapon", "meleeweapon", "weapon", "attachment", "attachmentunique", "weaponcamo", "killstreak"] {
             assert_eq!(kind_of(t), Some(Kind::D), "{t}");
         }
-        for t in ["xmodel", "xmodelalias", "character", "vehicle", "zbarrier"] {
+        for t in ["xmodel", "xmodelalias", "vehicle", "zbarrier", "doors", "glass", "scriptbundle"] {
             assert_eq!(kind_of(t), Some(Kind::A), "{t}");
         }
-        for t in ["material", "image"] {
+        for t in ["material", "image", "light", "fog", "lensflare", "postfxbundle"] {
             assert_eq!(kind_of(t), Some(Kind::B), "{t}");
         }
-        for t in ["xanim", "fx", "sound"] {
+        for t in ["xanim", "sanim", "xcam", "fx", "beam", "laser", "tracer"] {
             assert_eq!(kind_of(t), Some(Kind::C), "{t}");
         }
-        for t in ["aitype", "playerbodytype", "rumble"] {
+        for t in ["sound", "mpdialog", "rumble", "shellshock", "surfacesounddef"] {
+            assert_eq!(kind_of(t), Some(Kind::E), "{t}");
+        }
+        for t in ["character", "aitype", "playerbodytype", "botsettings", "vehicleriders"] {
+            assert_eq!(kind_of(t), Some(Kind::F), "{t}");
+        }
+        for t in ["maptable", "locdmgtable", "objective", "medal", "accolade"] {
             assert_eq!(kind_of(t), None, "{t}");
         }
     }
@@ -175,7 +208,7 @@ mod tests {
                 }
                 assert!(ratio(p.fg, surface) >= 7.0, "{id:?}: text on {name}");
             }
-            // A teal button carries text that reads on it.
+            // An accent button carries text that reads on it.
             assert!(ratio(p.on_accent, p.accent) >= 4.5, "{id:?}: on-accent is {:.2}", ratio(p.on_accent, p.accent));
         }
     }
@@ -184,7 +217,7 @@ mod tests {
     fn ap_theme_05_type_colours_re_tint_with_the_variant() {
         // Dark themes draw the families as light hues; Light draws them as darker inks that read on white.
         let (dark, light) = (palette(ThemeId::Graphite), palette(ThemeId::Light));
-        for k in [Kind::A, Kind::B, Kind::C, Kind::D] {
+        for k in [Kind::A, Kind::B, Kind::C, Kind::D, Kind::E, Kind::F] {
             assert!(light.kind(k).l < dark.kind(k).l - 0.1, "{k:?}");
             assert!((light.kind(k).h - dark.kind(k).h).abs() < 1., "{k:?} keeps its hue");
             assert!(ratio(light.kind(k), light.card) >= 3.0 && ratio(dark.kind(k), dark.card) >= 3.0, "{k:?}");
@@ -194,20 +227,23 @@ mod tests {
     #[test]
     fn ap_theme_07_type_scale_heights_and_radii() {
         let sizes: Vec<f32> = [Text::Micro, Text::Caption, Text::Body, Text::Subhead].iter().map(|t| t.size_px()).collect();
-        // Micro, Caption and Body are a size up from 0.4.4's 11, 12 and 13 (Barlow reads small).
-        assert_eq!(sizes, [12., 13., 14., 15.]);
-        assert!((Text::Body.line_px() - 20.).abs() < f32::EPSILON);
+        // 0.4.4's 11, 12, 13 and 15, on whole pixels: DirectWrite hints a whole size sharpest (titanium T-014 to T-018).
+        // Body's line is 0.4.4's 18 again.
+        assert_eq!(sizes, [11., 12., 13., 15.]);
+        assert!((Text::Body.line_px() - 18.).abs() < f32::EPSILON);
         assert_eq!((ControlSize::Compact.height_px(), ControlSize::Default.height_px()), (24., 28.));
-        // Titanium's sharp look: controls 2 px, cards, menus and dialogs square (0.4.4: 4/5/6/7/8/10).
+        // Titanium's geometry: controls milled at 3 and 4 px, what floats (menus, popovers, dialogs) at 6 and 8, and
+        // docked panes square (0.4.4: 4/5/6/7/8/10).
         let radii: Vec<f32> = [Radius::Xs, Radius::Sm, Radius::Md, Radius::Lg, Radius::Xl].iter().map(|r| r.value()).collect();
-        assert_eq!(radii, [2., 2., 0., 0., 0.]);
+        assert_eq!(radii, [3., 4., 6., 8., 0.]);
     }
 
     #[test]
-    fn ap_theme_08_data_is_mono_in_lilex_and_the_ui_face_is_barlow() {
-        assert_eq!(Text::Mono.family(), "Lilex");
-        assert_eq!(Text::MonoSmall.family(), "Lilex");
-        // The Titanium look sets UI text in Barlow, Datum's text face (0.4.4: Geist, then Segoe UI Variable).
-        assert_eq!(Text::Body.family(), "Barlow");
+    fn ap_theme_08_data_is_mono_in_source_code_pro_and_the_ui_face_is_public_sans() {
+        assert_eq!(Text::Mono.family(), "Source Code Pro");
+        assert_eq!(Text::MonoSmall.family(), "Source Code Pro");
+        // The BO3 Mod Tools type (Datum D-015): Public Sans for text and titles (0.4.4: Geist, then Segoe UI Variable).
+        assert_eq!(Text::Body.family(), "Public Sans");
+        assert_eq!(Text::Title.family(), "Public Sans");
     }
 }

@@ -1,7 +1,7 @@
 //! Apex's persistence, wired into the window: Save all and its conflict dialog, Restore previous version and Discard
 //! all ([`save`], [`conflicts`]), the session journal that keeps unsaved edits across restarts ([`session`],
 //! [`journal_map`], [`restore`]), the GDT watcher ([`watch`]), Radiant sync ([`radiant`]), `ui.json` ([`settings`]),
-//! and what they say: the status line, the banners ([`alerts`]) and the title bar's session chip and Save button.
+//! and what they say: the status line, the banners ([`alerts`]) and the top row's session chip and Save button.
 //!
 //! One entity, [`Persist`], made by the workbench. It follows the document (every store change schedules the journal
 //! and Radiant; the store's events close tabs and move recents) and the workbench (tabs, the active asset, the
@@ -20,7 +20,7 @@ mod save_text;
 mod session;
 pub mod settings;
 #[cfg(test)]
-mod test_store;
+pub(crate) mod test_store;
 mod watch;
 
 use std::collections::HashMap;
@@ -33,6 +33,8 @@ use titanium::prelude::*;
 #[cfg(test)]
 pub use alerts::Alerts;
 pub use alerts::AlertAction;
+/// "a and b", "a, b and 2 more": how a list of names reads in a line.
+pub(crate) use save_text::names as name_list;
 #[cfg(test)]
 pub(crate) use session::crash_flush;
 
@@ -77,8 +79,10 @@ fn record_recent(d: &mut Document, id: RecordId) -> bool {
     if d.store.is_stock(id) {
         return false;
     }
-    let name = d.store.record(id).name().to_owned();
-    d.nav.add_recent(&name);
+    let rec = d.store.record(id);
+    let (name, gdt) = (rec.name().to_owned(), d.store.gdt(rec.gdt()).name().to_owned());
+    // With its GDT: an asset of the same name in another GDT is a recent of its own (Ctrl+E opens the one opened).
+    d.nav.add_recent_in(&name, &gdt);
     true
 }
 
@@ -265,6 +269,9 @@ impl Persist {
             _ => {
                 if let (Some(name), Some(s)) = (settings::theme_name(command), settings::get(cx)) {
                     s.update(cx, |s, _| s.update(|u| u.theme = name.to_owned()));
+                    if let Err(error) = titanium::theme::publish_choice(name, cx) {
+                        self.note(format!("Theme changed locally. Couldn’t sync with Blackbird. {error}"), cx);
+                    }
                 }
                 return false;
             }
@@ -344,6 +351,11 @@ impl Persist {
     }
 
     fn alert_action(&mut self, id: u64, action: Option<AlertAction>, window: &mut Window, cx: &mut Context<Self>) {
+        // Retry while a save runs would do nothing: the banner stays for when that save is done.
+        if action == Some(AlertAction::RetrySave) && self.is_save_running() {
+            self.note(flow::RETRY_WAITS, cx);
+            return;
+        }
         self.alerts.dismiss(id);
         self.alert_timers.remove(&id);
         match action {
@@ -367,32 +379,41 @@ impl Persist {
         )
     }
 
-    /// The title bar's session chip ("No changes" / "N unsaved") and, with changes, the Save button (AP-SHELL-18).
-    pub fn render_title(this: &Entity<Self>, cx: &App) -> AnyElement {
+    /// The top row's session chip (AP-SHELL-18), or nothing while there is nothing to say: with changes, the amber
+    /// "N unsaved" (it lists the changed assets) and Save, one split control; just after a save completed, "Saved"
+    /// with a check.
+    pub fn render_title(this: &Entity<Self>, cx: &App) -> Option<AnyElement> {
         let p = this.read(cx);
         let count = p.document.as_ref().map_or(0, |d| d.read(cx).store.session_change_count());
-        let view = chip::chip(count);
-        let tip = flow::chip_tip(p.is_session_kept());
-        let intent = view.amber.then_some(Intent::Caution);
-        let show = this.clone();
-        let mut chip = UpdateChip::new("session-chip", view.label.clone()).glyph(Icon::Dot, intent).tooltip(tip);
-        if view.clickable {
-            chip = chip.on_click(move |_, cx| show.update(cx, |_, cx| cx.emit(PersistEvent::ShowChanged)));
-        }
-        let mut row = hstack().gap(Space::S2).align(Align::Center).child(chip);
-        if view.save {
-            let save = this.clone();
-            let mut button = Button::new("title-save", "Save")
-                .kind(ButtonKind::Primary)
-                .size(ControlSize::Compact)
-                .tooltip("Save all (Ctrl+S)")
-                .on_click(move |_, window, cx| save.update(cx, |p, cx| p.save_all(Vec::new(), window, cx)));
-            if p.is_save_running() {
-                button = button.disabled("Saving…");
+        match chip::chip(count, p.save.saved_recently) {
+            chip::ChipView::Hidden => None,
+            // A status, not a button: with no handler the chip reads as unavailable to assistive technology, and its
+            // words stay quiet beside the positive check.
+            chip::ChipView::Saved => Some(
+                UpdateChip::new("session-chip", chip::SAVED_LABEL)
+                    .glyph(Icon::Check, Some(Intent::Positive))
+                    .tooltip(chip::SAVED_TIP)
+                    .into_any_element(),
+            ),
+            chip::ChipView::Unsaved { label } => {
+                let show = this.clone();
+                let chip = UpdateChip::new("session-chip", label)
+                    .glyph(Icon::Dot, Some(Intent::Caution))
+                    .tooltip(flow::chip_tip(p.is_session_kept()))
+                    .on_click(move |_, cx| show.update(cx, |_, cx| cx.emit(PersistEvent::ShowChanged)));
+                let save = this.clone();
+                let mut button = Button::new("title-save", "Save")
+                    .kind(ButtonKind::Primary)
+                    .size(ControlSize::Compact)
+                    .tooltip("Save all (Ctrl+S)")
+                    .on_click(move |_, window, cx| save.update(cx, |p, cx| p.save_all(Vec::new(), window, cx)));
+                if p.is_save_running() {
+                    button = button.disabled("Saving…");
+                }
+                // The chip and Save read as one control: the same 24 px, centred on one line, a hair apart.
+                Some(hstack().gap(Space::S0_5).align(Align::Center).child(chip).child(button).into_any_element())
             }
-            row = row.child(button);
         }
-        row.into_any_element()
     }
 
     // ── Closing (AP-SHELL-32, AP-SESS-13) ──────────────────────────────────────────────────────────────────────

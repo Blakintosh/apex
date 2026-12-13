@@ -6,6 +6,20 @@
 //! per freshness interval, before a lookup).
 //!
 //! 0.4.4 kept the shared index in a static per install; here the caller owns the index and shares it by `Arc`.
+//!
+//! What a row resolves to (checked against the 101 CSVs, ~107k rows and 285 templates of a real modding install):
+//!
+//! * VolMin / VolMax: 0..100, read as linear gain /100 (the engine's own curve is not public: approximate). Blank
+//!   takes the row's Template value (`share/raw/sound/templates`, which only sets volume and pitch), else 100.
+//! * PitchMin / PitchMax: cents (−200..200 is ±2 semitones; 1 and 100.06 are common). Blank takes the template's,
+//!   else 0. Applied as a playback rate within ±[`PITCH_LIMIT_CENTS`]; beyond is clamped and flagged.
+//! * Probability: the chance (0..1, blank 1) a trigger plays. Every alias in that install gives all its variants the
+//!   same value (0.5 on gear rattles, 0.9 on some foley), so the preview rolls it after picking a variant. There is
+//!   no selection-weight column: variants weigh 1 each, as the C# preview picked them.
+//! * StartDelay: milliseconds (blank 0), at most [`MAX_START_DELAY_MS`].
+//! * Looping: `looping` (any case) loops; anything else plays once.
+//! * Secondary aliases, fades, sustain and release files and StopAlias are not played: the row is flagged with what
+//!   is left out. Everything mixes in 2D (no distance, pan, reverb, bus or ducking).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -14,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::marker::{SoundState, SoundVariant};
+use crate::marker::{MAX_START_DELAY_MS, PITCH_LIMIT_CENTS, SoundState, SoundVariant};
 
 /// How often a lookup may re-stat the folder.
 pub const FRESHNESS_INTERVAL: Duration = Duration::from_secs(1);
@@ -34,11 +48,54 @@ impl SoundResolution {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Columns {
     file_spec: Option<usize>,
     vol_min: Option<usize>,
     vol_max: Option<usize>,
+    pitch_min: Option<usize>,
+    pitch_max: Option<usize>,
+    probability: Option<usize>,
+    start_delay: Option<usize>,
+    looping: Option<usize>,
+    template: Option<usize>,
+    secondary: Option<usize>,
+    fade_in: Option<usize>,
+    fade_out: Option<usize>,
+    sustain: Option<usize>,
+    release: Option<usize>,
+    stop_alias: Option<usize>,
+}
+
+impl Columns {
+    fn of(header: &[String]) -> Self {
+        Self {
+            file_spec: find(header, "FileSpec"),
+            vol_min: find(header, "VolMin"),
+            vol_max: find(header, "VolMax"),
+            pitch_min: find(header, "PitchMin"),
+            pitch_max: find(header, "PitchMax"),
+            probability: find(header, "Probability"),
+            start_delay: find(header, "StartDelay"),
+            looping: find(header, "Looping"),
+            template: find(header, "Template"),
+            secondary: find(header, "Secondary"),
+            fade_in: find(header, "FadeIn"),
+            fade_out: find(header, "FadeOut"),
+            sustain: find(header, "FileSpecSustain"),
+            release: find(header, "FileSpecRelease"),
+            stop_alias: find(header, "StopAlias"),
+        }
+    }
+}
+
+/// The settings a sound template gives the aliases that name it (templates only set volume and pitch).
+#[derive(Clone, Debug, Default)]
+struct Template {
+    vol_min: String,
+    vol_max: String,
+    pitch_min: String,
+    pitch_max: String,
 }
 
 struct IndexedFile {
@@ -56,6 +113,8 @@ struct Snapshot {
     /// (file, byte offset of the line, next row of the same name).
     rows: Vec<(usize, u64, Option<usize>)>,
     files: Vec<IndexedFile>,
+    /// Lower-cased template name -> its settings (the first definition wins).
+    templates: HashMap<String, Template>,
     /// Every CSV seen and read (indexed or not), with its length and write time: a change to any is a rebuild.
     seen: HashMap<String, Stamp>,
 }
@@ -71,6 +130,8 @@ pub struct IndexStats {
     pub rows: usize,
     /// CSVs indexed.
     pub files: usize,
+    /// Sound templates indexed.
+    pub templates: usize,
 }
 
 #[derive(Default)]
@@ -84,6 +145,7 @@ struct Inner {
 /// The index of one install's alias CSVs.
 pub struct SoundAliasIndex {
     aliases_dir: PathBuf,
+    templates_dir: PathBuf,
     sound_assets_dir: PathBuf,
     freshness: Duration,
     inner: Mutex<Inner>,
@@ -95,11 +157,15 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl SoundAliasIndex {
-    /// An index over `aliases_dir` whose rows point into `sound_assets_dir`.
+    /// An index over `aliases_dir` whose rows point into `sound_assets_dir`; templates are read from the sibling
+    /// `templates` folder.
     #[must_use]
     pub fn new(aliases_dir: impl Into<PathBuf>, sound_assets_dir: impl Into<PathBuf>) -> Self {
+        let aliases_dir = aliases_dir.into();
+        let templates_dir = aliases_dir.parent().map_or_else(|| PathBuf::from("templates"), |p| p.join("templates"));
         Self {
-            aliases_dir: aliases_dir.into(),
+            aliases_dir,
+            templates_dir,
             sound_assets_dir: sound_assets_dir.into(),
             freshness: FRESHNESS_INTERVAL,
             inner: Mutex::new(Inner::default()),
@@ -111,6 +177,13 @@ impl SoundAliasIndex {
     #[must_use]
     pub fn for_install(bo3_root: &Path) -> Self {
         Self::new(bo3_root.join("share").join("raw").join("sound").join("aliases"), bo3_root.join("sound_assets"))
+    }
+
+    /// Reads sound templates from `dir` instead.
+    #[must_use]
+    pub fn with_templates_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.templates_dir = dir.into();
+        self
     }
 
     /// Re-stat the folder at most this often (tests set it to zero).
@@ -148,6 +221,9 @@ impl SoundAliasIndex {
         for path in self.csv_files() {
             index_file(&mut snapshot, &path);
         }
+        for path in csvs_under(&self.templates_dir) {
+            index_templates(&mut snapshot, &path);
+        }
         let snapshot = Arc::new(snapshot);
         let mut inner = lock(&self.inner);
         inner.snapshot = Some(Arc::clone(&snapshot));
@@ -158,36 +234,51 @@ impl SoundAliasIndex {
             names: snapshot.names.len(),
             rows: snapshot.rows.len(),
             files: snapshot.files.len(),
+            templates: snapshot.templates.len(),
         };
         snapshot
     }
 
     /// The CSVs in index order: top level first, then each subfolder; an unreadable folder is skipped.
     fn csv_files(&self) -> Vec<PathBuf> {
-        let mut files = Vec::new();
-        let Ok(entries) = std::fs::read_dir(&self.aliases_dir) else { return files };
-        let mut top = Vec::new();
-        let mut dirs = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            match entry.file_type() {
-                Ok(t) if t.is_dir() => dirs.push(path),
-                Ok(t) if t.is_file() && is_csv(&path) => top.push(path),
-                _ => {}
-            }
-        }
-        sort_ordinal_ignore_case(&mut top);
-        sort_ordinal_ignore_case(&mut dirs);
-        files.extend(top);
-        for dir in dirs {
-            let mut below = Vec::new();
-            collect_csvs(&dir, &mut below);
-            sort_ordinal_ignore_case(&mut below);
-            files.extend(below);
-        }
-        files
+        csvs_under(&self.aliases_dir)
     }
 
+    /// Every CSV a build reads: the aliases, then the templates.
+    fn watched_files(&self) -> Vec<PathBuf> {
+        let mut files = self.csv_files();
+        files.extend(csvs_under(&self.templates_dir));
+        files
+    }
+}
+
+/// The CSVs of `root` in index order: top level first, then each subfolder; an unreadable folder is skipped.
+fn csvs_under(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else { return files };
+    let mut top = Vec::new();
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => dirs.push(path),
+            Ok(t) if t.is_file() && is_csv(&path) => top.push(path),
+            _ => {}
+        }
+    }
+    sort_ordinal_ignore_case(&mut top);
+    sort_ordinal_ignore_case(&mut dirs);
+    files.extend(top);
+    for dir in dirs {
+        let mut below = Vec::new();
+        collect_csvs(&dir, &mut below);
+        sort_ordinal_ignore_case(&mut below);
+        files.extend(below);
+    }
+    files
+}
+
+impl SoundAliasIndex {
     /// The snapshot to resolve against: rebuilt first when a CSV was added, removed or rewritten since it was built
     /// (checked at most once per freshness interval, so a burst of lookups stats the folder once).
     fn current(&self) -> Arc<Snapshot> {
@@ -201,7 +292,7 @@ impl SoundAliasIndex {
             inner.since_check = Some(Instant::now());
             snapshot
         };
-        let files = self.csv_files();
+        let files = self.watched_files();
         let changed = files.len() != snapshot.seen.len()
             || files.iter().any(|f| match (snapshot.seen.get(&path_key(f)), stamp(f)) {
                 (Some(seen), Some(now)) => *seen != now,
@@ -258,10 +349,8 @@ impl SoundAliasIndex {
                     undecodable += 1;
                     continue;
                 }
-                // Volumes are 0..100 in the CSVs (blank is full volume).
-                let (min, max) =
-                    (volume(&field(&fields, file.columns.vol_min)), volume(&field(&fields, file.columns.vol_max)));
-                variants.push(SoundVariant { path, volume_min: min.min(max), volume_max: min.max(max) });
+                let template = snapshot.templates.get(&field(&fields, file.columns.template).to_lowercase());
+                variants.push(variant_of(path, &fields, &file.columns, template));
             }
         }
         if !variants.is_empty() {
@@ -369,11 +458,7 @@ fn index_file(snapshot: &mut Snapshot, path: &Path) {
                 // The header (Name,Behavior,Storage,FileSpec,…) comes first; a file without one is not an alias table.
                 if name.eq_ignore_ascii_case("Name") {
                     let header = split_csv(String::from_utf8_lossy(&bytes[start..end]).trim_end_matches('\r'));
-                    let columns = Columns {
-                        file_spec: find(&header, "FileSpec"),
-                        vol_min: find(&header, "VolMin"),
-                        vol_max: find(&header, "VolMax"),
-                    };
+                    let columns = Columns::of(&header);
                     if columns.file_spec.is_none() {
                         return;
                     }
@@ -435,8 +520,125 @@ fn field(fields: &[String], i: Option<usize>) -> String {
     i.and_then(|i| fields.get(i)).map_or_else(String::new, |f| f.trim().to_owned())
 }
 
-fn volume(s: &str) -> f32 {
-    s.parse::<f32>().map_or(1.0, |v| (v / 100.0).clamp(0.0, 1.0))
+/// A row's playback description: its own values, a blank taking the template's, then the defaults.
+fn variant_of(path: PathBuf, fields: &[String], c: &Columns, template: Option<&Template>) -> SoundVariant {
+    let own = |i| field(fields, i);
+    let or_template = |i, pick: fn(&Template) -> &str| {
+        let v = own(i);
+        if v.is_empty() { template.map_or_else(String::new, |t| pick(t).to_owned()) } else { v }
+    };
+    let mut flags = Vec::new();
+    let (min, max) = (
+        volume(&or_template(c.vol_min, |t| &t.vol_min), &mut flags),
+        volume(&or_template(c.vol_max, |t| &t.vol_max), &mut flags),
+    );
+    let (lo, hi) = (
+        cents(&or_template(c.pitch_min, |t| &t.pitch_min), &mut flags),
+        cents(&or_template(c.pitch_max, |t| &t.pitch_max), &mut flags),
+    );
+    let chance = own(c.probability).parse::<f32>().ok().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(0.0, 1.0));
+    let delay =
+        own(c.start_delay).parse::<f32>().ok().filter(|v| v.is_finite()).map_or(0, |v| v.max(0.0).round() as u64);
+    if delay > u64::from(MAX_START_DELAY_MS) {
+        push_once(&mut flags, "start delay clamped to 10 s");
+    }
+    let looping = own(c.looping).eq_ignore_ascii_case("looping");
+    for (column, what) in [
+        (c.secondary, "secondary alias not played"),
+        (c.sustain, "sustain/release files not played"),
+        (c.release, "sustain/release files not played"),
+        (c.stop_alias, "stop alias not played"),
+    ] {
+        if !own(column).is_empty() {
+            push_once(&mut flags, what);
+        }
+    }
+    let fades = [c.fade_in, c.fade_out].into_iter().any(|i| own(i).parse::<f32>().is_ok_and(|v| v > 0.0));
+    if fades {
+        push_once(&mut flags, "fades not applied");
+    }
+    SoundVariant {
+        path,
+        volume_min: min.min(max),
+        volume_max: min.max(max),
+        pitch_min: lo.min(hi),
+        pitch_max: lo.max(hi),
+        chance,
+        weight: 1.0,
+        start_delay_ms: delay.min(u64::from(MAX_START_DELAY_MS)) as u32,
+        looping,
+        approximations: flags,
+    }
+}
+
+fn push_once(flags: &mut Vec<&'static str>, what: &'static str) {
+    if !flags.contains(&what) {
+        flags.push(what);
+    }
+}
+
+/// Volumes are 0..100 in the CSVs (blank, or anything that isn't a number, is full volume).
+fn volume(s: &str, flags: &mut Vec<&'static str>) -> f32 {
+    match s.parse::<f32>() {
+        Ok(v) if v.is_finite() => {
+            if !(0.0..=100.0).contains(&v) {
+                push_once(flags, "volume outside 0..100 clamped");
+            }
+            (v / 100.0).clamp(0.0, 1.0)
+        }
+        _ => 1.0,
+    }
+}
+
+/// Pitch in cents (blank is none), clamped to the supported range.
+fn cents(s: &str, flags: &mut Vec<&'static str>) -> f32 {
+    match s.parse::<f32>() {
+        Ok(v) if v.is_finite() => {
+            if v.abs() > PITCH_LIMIT_CENTS {
+                push_once(flags, "pitch clamped to two octaves");
+            }
+            v.clamp(-PITCH_LIMIT_CENTS, PITCH_LIMIT_CENTS)
+        }
+        _ => 0.0,
+    }
+}
+
+/// Reads a sound template CSV (Name, …, VolMin, VolMax, …, PitchMin, PitchMax, …) into the snapshot.
+fn index_templates(snapshot: &mut Snapshot, path: &Path) {
+    let Ok(bytes) = std::fs::read(path) else {
+        snapshot.seen.remove(&path_key(path));
+        return;
+    };
+    if let Some(s) = stamp(path) {
+        snapshot.seen.insert(path_key(path), s);
+    }
+    let text = String::from_utf8_lossy(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes)).into_owned();
+    let mut header: Option<Vec<String>> = None;
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        let fields = split_csv(line);
+        let name = fields.first().map_or("", |f| f.trim());
+        if name.is_empty() || name.starts_with('#') {
+            continue;
+        }
+        let Some(h) = &header else {
+            if !name.eq_ignore_ascii_case("Name") {
+                return;
+            }
+            header = Some(fields);
+            continue;
+        };
+        if name.eq_ignore_ascii_case("Name") {
+            continue;
+        }
+        let get = |column: &str| field(&fields, find(h, column));
+        snapshot.templates.entry(name.to_lowercase()).or_insert_with(|| Template {
+            vol_min: get("VolMin"),
+            vol_max: get("VolMax"),
+            pitch_min: get("PitchMin"),
+            pitch_max: get("PitchMax"),
+        });
+    }
 }
 
 fn read_line(reader: &mut BufReader<File>, offset: u64) -> Option<String> {
@@ -650,6 +852,91 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let x = SoundAliasIndex::for_install(dir.path());
         assert_eq!(x.resolve("anything").state, SoundState::UnknownAlias);
+    }
+
+    const FULL: &str = "Name,FileSpec,Template,VolMin,VolMax,PitchMin,PitchMax,Probability,StartDelay,Looping,Secondary,FadeIn,FadeOut,FileSpecSustain,StopAlias\r\n";
+
+    #[test]
+    fn pitch_is_cents_probability_a_chance_delay_milliseconds_and_looping_a_word() {
+        let i = Install::new();
+        i.asset("a.wav");
+        i.csv(
+            "a.csv",
+            &format!(
+                "{FULL}s,a.wav,,75,95,200,-200,0.5,125,LOOPING,,,,,\r\nplain,a.wav,,,,,,,,nonlooping,,,,,\r\nwild,a.wav,,150,-5,9000,1,7,99999,,,,,,\r\n"
+            ),
+        );
+        let x = i.index();
+        let v = &x.resolve("s").variants[0];
+        assert_eq!((v.volume_min, v.volume_max), (0.75, 0.95));
+        assert_eq!((v.pitch_min, v.pitch_max), (-200.0, 200.0), "min and max swap into order");
+        assert_eq!((v.chance, v.weight, v.start_delay_ms, v.looping), (0.5, 1.0, 125, true));
+        assert!(v.approximations.is_empty());
+        let p = &x.resolve("plain").variants[0];
+        assert_eq!(
+            (p.volume_min, p.pitch_min, p.pitch_max, p.chance, p.start_delay_ms, p.looping),
+            (1.0, 0.0, 0.0, 1.0, 0, false)
+        );
+        let w = &x.resolve("wild").variants[0];
+        assert_eq!((w.volume_min, w.volume_max), (0.0, 1.0));
+        assert_eq!(
+            (w.pitch_min, w.pitch_max, w.chance, w.start_delay_ms),
+            (1.0, PITCH_LIMIT_CENTS, 1.0, MAX_START_DELAY_MS)
+        );
+        assert_eq!(
+            w.approximations,
+            ["volume outside 0..100 clamped", "pitch clamped to two octaves", "start delay clamped to 10 s"]
+        );
+    }
+
+    #[test]
+    fn a_blank_volume_or_pitch_takes_the_templates_and_a_set_one_keeps_its_own() {
+        let i = Install::new();
+        i.asset("a.wav");
+        let templates = i.root.join("share/raw/sound/templates");
+        fs::create_dir_all(&templates).unwrap();
+        fs::write(
+            templates.join("t.csv"),
+            "Name,FileSpec,Template,VolMin,VolMax,PitchMin,PitchMax\r\nUIN_MOD,,,86,86,-50,50\r\nuin_mod,,,1,1,0,0\r\n",
+        )
+        .unwrap();
+        i.csv("a.csv", &format!("{FULL}t,a.wav,uin_mod,,,,,,,,,,,,\r\nown,a.wav,UIN_MOD,40,40,,,,,,,,,,\r\nmissing,a.wav,nope,,,,,,,,,,,,\r\n"));
+        let x = i.index();
+        let t = &x.resolve("t").variants[0];
+        assert_eq!(
+            (t.volume_min, t.volume_max, t.pitch_min, t.pitch_max),
+            (0.86, 0.86, -50.0, 50.0),
+            "first definition wins"
+        );
+        let own = &x.resolve("own").variants[0];
+        assert_eq!((own.volume_min, own.pitch_min), (0.4, -50.0));
+        assert_eq!(x.resolve("missing").variants[0].volume_min, 1.0, "an unknown template is the defaults");
+        assert_eq!(x.stats().templates, 1);
+        // A template edit is a rebuild like an alias edit.
+        fs::write(templates.join("t.csv"), "Name,VolMin,VolMax\r\nuin_mod,50,50\r\n").unwrap();
+        assert_eq!(x.resolve("t").variants[0].volume_min, 0.5);
+        assert_eq!(x.builds(), 2);
+    }
+
+    #[test]
+    fn what_the_preview_leaves_out_is_flagged_on_the_row() {
+        let i = Install::new();
+        i.asset("a.wav");
+        i.csv(
+            "a.csv",
+            &format!("{FULL}s,a.wav,,,,,,,,,sec_alias,150,0,loop.wav,stop_me\r\nquiet,a.wav,,,,,,,,,,0,0,,\r\n"),
+        );
+        let x = i.index();
+        assert_eq!(
+            x.resolve("s").variants[0].approximations,
+            [
+                "secondary alias not played",
+                "sustain/release files not played",
+                "stop alias not played",
+                "fades not applied"
+            ]
+        );
+        assert!(x.resolve("quiet").variants[0].approximations.is_empty(), "zero fades are none");
     }
 
     #[test]

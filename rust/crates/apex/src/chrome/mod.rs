@@ -1,5 +1,5 @@
-//! The app's chrome around the editor (AP-BOOT, AP-SHELL, AP-UPD, AP-THEME, AP-WIN): the window title, the Explorer
-//! pane (Show Explorer, its splitter and saved width, F6), the theme following Windows live, the update chip and What's
+//! The app's chrome around the editor (AP-BOOT, AP-SHELL, AP-UPD, AP-THEME, AP-WIN): the window title, the left
+//! column (the Preview over the asset list over the Filters, its splitter and saved width, F6), the status bar, the theme following Windows live, the update chip and What's
 //! new, About, the regional-format banner, Locate…, and a command that fails being reported instead of ending Apex.
 //!
 //! One [`Chrome`] struct held by the workbench; its behaviour is `impl Workbench` here so the workbench file stays
@@ -18,8 +18,8 @@ mod updates_view;
 
 use std::sync::Arc;
 
-use titanium::actions::Focusable as _;
 use titanium::actions::gpui::AnyWindowHandle;
+use titanium::notes::RowSplitter;
 use titanium::prelude::*;
 use updates::AppUpdateIo;
 
@@ -34,8 +34,7 @@ use panes::Pane;
 /// The chrome's state, held by the workbench.
 pub struct Chrome {
     pub(crate) updates: Entity<Updates>,
-    pub(crate) explorer_visible: bool,
-    /// The Explorer's saved width; what is drawn is fitted to the window (AP-SHELL-24).
+    /// The left column's saved width; what is drawn is fitted to the window (AP-SHELL-24).
     pub(crate) explorer_width: f64,
     /// Locate…'s last refusal, in the card's words (AP-SHELL-22), and whether one is being checked.
     pub(crate) locate_error: Option<SharedString>,
@@ -65,23 +64,28 @@ impl Chrome {
     }
 }
 
-/// The Explorer is showing: switched on, and not tucked away by the Preview layout.
-pub(crate) fn explorer_shown(cx: &App) -> bool {
-    settings::snapshot(cx).explorer_visible && !crate::preview::maximized(cx)
+/// The asset list and the Filters are showing: not tucked away by the Preview layout.
+pub(crate) fn list_shown(cx: &App) -> bool {
+    !crate::preview::maximized(cx)
 }
 
 /// The widths for a window `window` wide now (AP-SHELL-24, -25): the saved ones, fitted. Never saved.
-pub(crate) fn fit_now(window: f32, right_shown: bool, anim: bool, cx: &App) -> layout::Fit {
+pub(crate) fn fit_now(window: f32, right_shown: bool, cx: &App) -> layout::Fit {
     let saved = settings::snapshot(cx);
     layout::fit(&layout::Inputs {
         window,
-        explorer_shown: explorer_shown(cx),
-        explorer_saved: saved.explorer_width,
+        left_saved: saved.explorer_width,
         right_shown,
         right_saved: saved.right_column_width,
-        // An xanim's preview is in its editor: the Preview layout doesn't reshape it.
-        preview_layout: crate::preview::maximized(cx) && !anim,
+        preview_layout: crate::preview::maximized(cx),
     })
+}
+
+/// Whether an xanim's properties fit beside its notetracks in a window `window` wide (`layout::anim_alongside`): the
+/// editor's room is what the saved left column leaves it, never more by narrowing that column.
+pub(crate) fn anim_alongside(window: f32, cx: &App) -> bool {
+    let room = fit_now(window, false, cx).editor;
+    layout::anim_alongside(room, settings::snapshot(cx).right_column_width)
 }
 
 /// The logs folder: `APEX_LOG_DIR`, else beside the machine-local files (AP-BOOT-23).
@@ -131,7 +135,6 @@ impl Chrome {
         // Install on close, or the new version after Install now (AP-UPD-16, AP-UPD-17): the last step of `exit.rs`.
         Chrome {
             updates,
-            explorer_visible: saved.explorer_visible,
             explorer_width: saved.explorer_width,
             locate_error: None,
             locating: false,
@@ -170,8 +173,11 @@ pub fn first_frame_posts(test_run: bool, version: &str, seen: Option<&str>, inst
     posts
 }
 
-/// What the dev-build note means, on hover.
+/// What About says under a development build's note.
 const DEV_BUILD_TIP: &str = "This is a development build. It keeps its settings, session and backups apart from the installed Apex.";
+
+/// The title bar's search box: its faint words, which are also its accessible name (AP-PAL-02).
+pub const TITLE_SEARCH_LABEL: &str = "Search assets or commands…";
 
 /// What "Mock data" means, on hover (AP-SHELL-09).
 pub const MOCK_DATA_TIP: &str = "Generated sample assets, not a Black Ops III install";
@@ -222,7 +228,6 @@ impl Workbench {
     /// Runs the commands the chrome owns; true when it did.
     pub(crate) fn run_chrome(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match command {
-            Command::ToggleExplorer => self.set_explorer_visible(!self.chrome.explorer_visible, window, cx),
             Command::NextPane => self.cycle_pane(true, window, cx),
             Command::PreviousPane => self.cycle_pane(false, window, cx),
             Command::CheckForUpdates => {
@@ -297,89 +302,113 @@ impl Workbench {
 
     // ── Panes (AP-SHELL-23, AP-SHELL-24, AP-WIN-17) ──────────────────────────────────────────────────────────────
 
-    fn set_explorer_visible(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.chrome.explorer_visible = shown;
-        if let Some(s) = settings::get(cx) {
-            s.update(cx, |s, _| s.update(|u| u.explorer_visible = shown));
-        }
-        if !shown && self.explorer_has_focus(window, cx) {
-            self.refocus(window, cx);
-        }
-        if shown {
-            self.focus_explorer(window, cx);
-        }
+    /// The keyboard is in the asset list.
+    fn list_has_focus(&self, window: &Window, cx: &App) -> bool {
+        tree_has_focus("explorer", window, cx)
     }
 
-    /// The keyboard is in the Explorer: its tree or its search box.
-    fn explorer_has_focus(&self, window: &Window, cx: &App) -> bool {
-        tree_has_focus("explorer", window, cx) || self.explorer.read(cx).input.read(cx).focus_handle(cx).contains_focused(window, cx)
+    /// The keyboard is in one of the Filters' boxes.
+    fn filters_have_focus(&self, window: &Window, cx: &App) -> bool {
+        self.explorer.read(cx).filters_focused(window, cx)
     }
 
-    /// Moves the keyboard to the Explorer (its search box; ↓ goes on into the tree).
-    fn focus_explorer(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Moves the keyboard to the asset list.
+    fn focus_list(&self, window: &mut Window, cx: &mut Context<Self>) {
+        focus_tree("explorer", window, cx);
+    }
+
+    /// Moves the keyboard to the Filters' Name box (↓ goes on into the list).
+    pub(crate) fn focus_explorer(&self, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.explorer.read(cx).input.clone();
         input.update(cx, |i, cx| i.focus(window, cx));
     }
 
-    /// What the right column holds beside the open asset (AP-SHELL-26); the no-asset Inspector beside the start page.
-    pub(crate) fn right_contents(&self, cx: &App) -> layout::Right {
-        match self.active_editor() {
-            Some(editor) => editor.read(cx).right_contents(cx),
-            None if self.inspector && self.document.is_some() => layout::Right::InspectorOnly,
-            None => layout::Right::Hidden,
-        }
+    /// What the card holds on the editor's right (AP-SHELL-26): an xanim's properties panel, or nothing.
+    pub(crate) fn right_contents(&self, window: &Window, cx: &App) -> layout::Right {
+        let width = f32::from(window.bounds().size.width);
+        self.active_editor().map_or(layout::Right::Hidden, |editor| editor.read(cx).right_contents(width, cx))
     }
 
     /// The widths now: the saved ones fitted to this window (AP-SHELL-24).
     pub(crate) fn fit(&self, window: &Window, cx: &App) -> layout::Fit {
-        let anim = self.active_editor().is_some_and(|e| e.read(cx).is_anim_tab());
-        fit_now(f32::from(window.bounds().size.width), self.right_contents(cx) != layout::Right::Hidden, anim, cx)
+        fit_now(f32::from(window.bounds().size.width), self.right_contents(window, cx) != layout::Right::Hidden, cx)
     }
 
-    /// The sidebar: the Explorer with its splitter (a 6 px gutter, a line only under the pointer), or its 44 px strip
-    /// while it is off or tucked away by the Preview layout (AP-SHELL-23, -27); then the gutter before the card.
-    pub(crate) fn chrome_explorer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        use titanium::workspace::gap;
-        let gutter = || gap(layout::GUTTER);
-        if !explorer_shown(cx) {
-            let show = cx.entity();
-            // Ctrl+B from the strip: the Explorer back, or the Edit layout back (AP-CMD-36).
-            let tip = format!("{} ({})", Command::ToggleExplorer.info().name, Command::ToggleExplorer.gesture_text());
-            return hstack()
-                .child(
-                    CollapsedPane::new("explorer-strip", Command::ToggleExplorer.info().name, tip)
-                        .on_expand(move |window, cx| show.update(cx, |b, cx| b.run(Command::ToggleExplorer, window, cx))),
-                )
-                .child(gutter())
-                .into_any_element();
-        }
+    /// The left column, as APE lays its own out (AP-SHELL-23, -27): the Preview at the top at its saved height, a
+    /// splitter, then the asset list over the Filters. Every row is there from the first frame at the size it keeps:
+    /// the Preview's height is the saved one (else 16:9 of the column) and the Filters' is fixed, so nothing that
+    /// loads later moves another pane. An xanim's tab keeps the same row: its editor's notetracks drive the preview here.
+    /// While the preview is off the row folds to its header strip and the list takes the room. In the Preview layout
+    /// the column is all preview.
+    pub(crate) fn chrome_left(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        use crate::preview::Docked;
         let fit = self.fit(window, cx);
-        let window_width = f32::from(window.bounds().size.width);
-        let (min, max) = layout::explorer_limits(window_width, fit.right);
+        let size = window.bounds().size;
+        let (window_width, window_height) = (f32::from(size.width), f32::from(size.height));
+        crate::preview::note_layout(fit.sidebar, (window_width, window_height), cx);
+        let cell = crate::preview::column_cell(cx);
+        // The column as last drawn; on the first frame, what the title bar and the status bar leave of the window.
+        let column = cell.as_ref().map(|c| c.get().1).filter(|h| *h > 0.0).unwrap_or(window_height - layout::TITLE_BAR - layout::STATUS_BAR);
+        let maximized = crate::preview::maximized(cx);
+        let list = list_shown(cx);
+        let height = layout::preview_row(column, layout::FILTERS_HEIGHT, crate::preview::preview_height(cx));
+        let docked = crate::preview::docked(cx);
+        let off = crate::preview::is_off(cx);
+        let slot = layout::preview_slot(maximized, off, height);
+        // The Preview's row: a framed card of its own on the chassis, as the asset list's and the editor's are; holed,
+        // since the 3D render shows through a hole in the window.
+        let row = |pane: AnyElement| {
+            let card = Card::new().holed();
+            match slot {
+                layout::PreviewRow::Fill => card.grow().child(pane),
+                layout::PreviewRow::Height(h) => card.height(h).child(pane),
+            }
+        };
+        let preview = match docked {
+            Docked::Pane(pane) => Some(row(pane)),
+            Docked::Floating => None,
+        };
+        // Dragged, the line under the preview sizes it; the list takes what is left (it keeps its minimum). A folded
+        // row has nothing to size: no splitter under it. The splitter's strip is the chassis between the two cards, whose
+        // rims are the lines either side of it, so it carries no line of its own at rest (accent under the pointer).
+        let divider = (preview.is_some() && list && !off).then(|| {
+            RowSplitter::new("preview-split", height)
+                .sizes_above()
+                .label("Resize the preview and the asset list")
+                .on_resize(|h, _, cx| crate::preview::drag_height(h, cx))
+        });
+        // The list and the Filters are a cached view of their own (explorer/pane.rs): a frame that changes only the
+        // editor or the preview reuses it.
+        let pane = vstack().grow().fill();
+        // The chassis between the Preview's card and the list's: the splitter's strip where there is one, else (a
+        // folded row) a gap. Not both, which would part the cards by more than the work area's own gutter.
+        let pane = if divider.is_none() { pane.gap(Space::S1) } else { pane };
+        let pane = pane
+            .children(preview)
+            .children(divider)
+            .children(list.then(|| cached_grow(&self.explorer_pane)))
+            .children(cell.as_ref().map(titanium::workspace::measure));
+        if maximized {
+            // The Preview layout: the column takes what the capped editor leaves, behind a plain line.
+            return hstack().child(SizedPane::new(fit.sidebar).child(pane)).into_any_element();
+        }
+        let (min, max) = layout::left_limits(window_width, fit.right);
         let (drag, reset) = (cx.entity(), cx.entity());
-        // The Explorer runs from the window's left edge to the splitter, where it meets the card at a hairline.
-        // The Explorer is a cached view of its own (explorer/pane.rs): a frame that changes only the editor reuses it.
-        let foot = self.chrome_foot(
-            self.status_line.text().map_or_else(|| self.status(), |n| n.to_string()),
-            Some(self.chrome_status_items(cx)),
-        );
-        let pane = vstack().grow().fill().child(cached_grow(&self.explorer_pane)).child(foot);
         hstack()
             .child(SizedPane::new(fit.sidebar).child(pane).handle(
                 // No hairline of its own: the card's left border is the line here (two would make it 2 px).
                 Splitter::new("explorer-split", Edge::Leading, fit.sidebar, min, max)
-                    .label("Resize the Explorer")
+                    .label("Resize the left column")
                     .on_resize(move |w, _, cx| drag.update(cx, |b, cx| b.set_explorer_width(f64::from(w), cx)))
                     .on_reset(move |_, cx| reset.update(cx, |b, cx| b.set_explorer_width(ap_files::settings::EXPLORER_DEFAULT_WIDTH, cx))),
                 Edge::Leading,
             ))
-            .child(gutter())
             .into_any_element()
     }
 
     fn set_explorer_width(&mut self, width: f64, cx: &mut Context<Self>) {
-        // Saved by its own splitter, while the Explorer shows (AP-SET-10).
-        if !layout::may_save(layout::Splitter::Explorer, !crate::preview::maximized(cx), explorer_shown(cx), true) {
+        // Saved by its own splitter, in the Edit layout (AP-SET-10).
+        if !layout::may_save(layout::Splitter::Left, !crate::preview::maximized(cx)) {
             return;
         }
         self.chrome.explorer_width = width;
@@ -389,25 +418,32 @@ impl Workbench {
         cx.notify();
     }
 
-    /// F6 / Shift+F6: the keyboard moves to the next pane that is showing: Explorer, the editor, Preview, Inspector
-    /// (or an xanim's properties) (AP-WIN-17, AP-CMD-38).
+    /// F6 / Shift+F6: the keyboard moves to the next pane that is showing: Preview, the asset list, the Filters, the
+    /// editor, and an xanim's properties (AP-WIN-17, AP-CMD-38).
     fn cycle_pane(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let editor = self.active_editor();
-        let right = if editor.is_some() { self.right_contents(cx) } else { layout::Right::Hidden };
-        let mut showing = panes::showing(explorer_shown(cx), editor.is_some(), right);
-        // A preview with nothing to render has nothing to hold the keyboard.
-        if !crate::preview::has_preview(cx) {
-            showing.retain(|p| *p != Pane::Preview);
-        }
-        let current = if self.explorer_has_focus(window, cx) {
-            Some(Pane::Explorer)
+        let right = if editor.is_some() { self.right_contents(window, cx) } else { layout::Right::Hidden };
+        // A preview with nothing to render, or one in its own window or an xanim's editor, has nothing here to hold
+        // the keyboard.
+        let preview = crate::preview::has_preview(cx) && matches!(crate::preview::docked(cx), crate::preview::Docked::Pane(_));
+        let showing = panes::showing(preview, list_shown(cx), editor.is_some(), right);
+        let current = if crate::preview::preview_has_focus(window, cx) {
+            Some(Pane::Preview)
+        } else if self.list_has_focus(window, cx) {
+            Some(Pane::Assets)
+        } else if self.filters_have_focus(window, cx) {
+            Some(Pane::Filters)
         } else {
             editor.as_ref().and_then(|e| e.read(cx).focused_pane(window, cx))
         };
         let Some(to) = panes::next_pane(current, forward, &showing) else { return };
         self.chrome.pane = Some(to);
         match to {
-            Pane::Explorer => self.focus_explorer(window, cx),
+            Pane::Preview => {
+                crate::preview::focus_preview(window, cx);
+            }
+            Pane::Assets => self.focus_list(window, cx),
+            Pane::Filters => self.focus_explorer(window, cx),
             pane => {
                 if let Some(editor) = editor {
                     editor.update(cx, |e, cx| e.focus_pane(pane, window, cx));
@@ -449,31 +485,29 @@ impl Workbench {
         }
     }
 
-    /// The title bar's right end: Undo and Redo, greyed when the active tab has no history to step (AP-SHELL-05,
-    /// AP-UNDO-17); hidden without an install.
-    pub(crate) fn chrome_title_right(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !matches!(self.install, Install::Ready { .. }) {
-            return hstack().into_any_element();
+    /// The title bar's search box (AP-PAL-02): a quiet trigger for Go to asset (Ctrl+P), the palette that also runs
+    /// commands, centred on the window in the drag region's empty middle: a recessed well with the search glyph, faint
+    /// words and the command's own key as a keycap (never written out here). The kit draws its tooltip from the words
+    /// and the key, and gives way when the window is too narrow for it to sit clear of the menus.
+    pub(crate) fn chrome_title_search(&self, cx: &mut Context<Self>) -> AnyElement {
+        let command = Command::QuickOpen;
+        let search = titanium::titlebar_parts::SearchTrigger::new("title-search", TITLE_SEARCH_LABEL)
+            .shortcut(command.gesture_text())
+            .width(Width::Aside);
+        // Inert when Ctrl+P itself wouldn't run (no install yet): the palette has nothing to search.
+        match crate::dialogs::reason(self, command, cx) {
+            Some(_) => search.into_any_element(),
+            None => {
+                let bench = cx.entity();
+                search.on_click(move |window, cx| bench.update(cx, |b, cx| b.run(command, window, cx))).into_any_element()
+            }
         }
-        let undo = IconButton::new("title-undo", Icon::Undo, "Undo").tooltip("Undo (Ctrl+Z)");
-        let undo = if self.history_live(true, cx) {
-            undo.on_click(cx.listener(|b, _, window, cx| b.run(Command::Undo, window, cx)))
-        } else {
-            undo.disabled("Nothing to undo")
-        };
-        let redo = IconButton::new("title-redo", Icon::Redo, "Redo").tooltip("Redo (Ctrl+Shift+Z or Ctrl+Y)");
-        let redo = if self.history_live(false, cx) {
-            redo.on_click(cx.listener(|b, _, window, cx| b.run(Command::Redo, window, cx)))
-        } else {
-            redo.disabled("Nothing to redo")
-        };
-        hstack().gap(Space::S1).align(Align::Center).child(undo).child(redo).into_any_element()
     }
 
-    /// The status bar's items (AP-SHELL-09): the amber problems count, hidden at zero, and the version with its
-    /// update popover. With an asset open the count is that asset's and opens the editor's Problems view; otherwise it
-    /// is every loaded GDT's and shows the assets that have them in the Explorer.
-    pub(crate) fn chrome_status_items(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The title bar's right end: optional mock-data label, amber problems count (hidden at zero), the version/update
+    /// flyout, and Undo / Redo (AP-SHELL-05, AP-UNDO-17). Undo and Redo are there from the first frame, greyed until
+    /// there is something to step.
+    pub(crate) fn chrome_title_right(&self, cx: &mut Context<Self>) -> AnyElement {
         let bench = cx.entity();
         let editor = self.active_editor();
         let (count, tip) = match &editor {
@@ -498,38 +532,51 @@ impl Workbench {
                     });
                 })
         });
+        let mock = self.chrome.sample.then(|| text(Text::Caption, "Mock data").fg(Fg::Subtle).tooltip(MOCK_DATA_TIP));
+        let undo = IconButton::new("title-undo", Icon::Undo, "Undo").tooltip("Undo (Ctrl+Z)");
+        let undo = if self.history_live(true, cx) {
+            undo.on_click(cx.listener(|b, _, window, cx| b.run(Command::Undo, window, cx)))
+        } else {
+            undo.disabled("Nothing to undo")
+        };
+        let redo = IconButton::new("title-redo", Icon::Redo, "Redo").tooltip("Redo (Ctrl+Shift+Z or Ctrl+Y)");
+        let redo = if self.history_live(false, cx) {
+            redo.on_click(cx.listener(|b, _, window, cx| b.run(Command::Redo, window, cx)))
+        } else {
+            redo.disabled("Nothing to redo")
+        };
         hstack()
-            .gap(Space::S2)
+            .gap(Space::S1)
             .align(Align::Center)
+            .children(mock)
             .children(problems)
-            .child(spacer())
             .child(items::version_item(&self.chrome.updates))
+            .child(undo)
+            .child(redo)
             .into_any_element()
     }
 
-    /// The card's top row, 44 px: the open tabs, the command box, the update control while there is an update, and
-    /// the session chip with Save. Its empty part drags the window (AP-SHELL-13).
+    /// Transient news or install progress for the floating bottom-right toast (`None` at idle, so nothing draws).
+    pub(crate) fn chrome_status_toast(&self) -> Option<SharedString> {
+        let message = self.status_line.text().map_or_else(|| self.status(), ToString::to_string);
+        (!message.is_empty()).then(|| SharedString::from(message))
+    }
+
+    /// The card's top row, [`layout::TOP_ROW`] (36 px with its hairline, the title bar's height): the open tabs, the
+    /// update control while there is an update, and the session chip while it has something to say (AP-SHELL-18).
+    /// Its empty part drags the window (AP-SHELL-13). The row's height is fixed, so a chip coming or going never
+    /// changes it; the tabs, which flex, give or take the chip's width. Go to asset (Ctrl+P) is the title bar's
+    /// search box.
     pub(crate) fn chrome_top_row(&self, tabs: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
-        // The command box: opens Quick Open; its tooltip is the longer sentence (AP-SHELL-17). Hidden without an install.
-        // The row is a window-drag area; TopRow keeps its trailing controls out of it, so a press on the box is a click,
-        // never a drag (AP-SHELL-17).
-        let command_box = matches!(self.install, Install::Ready { .. }).then(|| {
-            Button::new("command-box", crate::commands::PALETTE_BOX_TEXT)
-                .kind(ButtonKind::Ghost)
-                .icon(Icon::Search)
-                .width(Width::FieldMedium)
-                .hint(Command::QuickOpen.gesture_text())
-                .tooltip(crate::commands::PALETTE_SENTENCE)
-                .on_click(cx.listener(|this, _, window, cx| this.run(Command::QuickOpen, window, cx)))
-        });
         let mut row = titanium::workspace::TopRow::new(layout::TOP_ROW).tabs(tabs);
-        if let Some(command_box) = command_box {
-            row = row.trailing(command_box);
-        }
         if let Some(chip) = updates_view::chip(&self.chrome.updates, cx) {
             row = row.trailing(chip);
         }
-        row.trailing(crate::persist::Persist::render_title(&self.persist, cx)).into_any_element()
+        // Nothing at all with no changes and no save just done: not even an empty slot keeping a gap at the row's end.
+        if let Some(session) = crate::persist::Persist::render_title(&self.persist, cx) {
+            row = row.trailing(session);
+        }
+        row.into_any_element()
     }
 
     /// Help ▸ Updates.
@@ -577,7 +624,7 @@ impl Workbench {
     /// The install loaded or wasn't found: a Locate… that found an install hands the keyboard to the Explorer's search.
     /// (What's new no longer waits for the load: 0.4.4 posts it with the first frame.)
     pub(crate) fn chrome_loaded(&mut self, cx: &mut Context<Self>) {
-        let ready = matches!(self.install, Install::Ready { .. });
+        let ready = matches!(self.install, Install::Ready);
         let focus = ready && std::mem::take(&mut self.chrome.focus_search);
         if !focus {
             return;
@@ -630,7 +677,12 @@ impl Workbench {
         }
         let back = cx.entity();
         titanium::overlay::open_dialog(window, cx, move |_, _| {
-            DialogSpec::message(format!("Apex {APP_VERSION}"), text(Text::Body, updates_view::ABOUT_LINE), "Close")
+            // A development build says where it keeps its files, apart from the installed Apex's.
+            let dev = ap_files::settings::DataEnv::from_system().dev_build_note();
+            let body = vstack().gap(Space::S2).child(text(Text::Body, updates_view::ABOUT_LINE)).children(dev.map(|note| {
+                vstack().gap(Space::S1).child(text(Text::Caption, note).fg(Fg::Muted)).child(text(Text::Caption, DEV_BUILD_TIP).fg(Fg::Subtle))
+            }));
+            DialogSpec::message(format!("Apex {APP_VERSION}"), body, "Close")
                 .on_close(crate::dialogs::refocus(&back))
         });
     }
@@ -643,7 +695,7 @@ impl Workbench {
     /// Opens the generated sample assets in place of an install: no root, so nothing can be saved to disk.
     pub(crate) fn use_sample_data(&mut self, cx: &mut Context<Self>) {
         let store = sample::store(self.enc);
-        self.install = Install::Ready { gdts: store.gdts().count(), assets: store.records().count(), took: None };
+        self.install = Install::Ready;
         self.chrome.sample = true;
         let document = cx.new(|_| crate::document::Document::new(store));
         let explorer = self.explorer.clone();
@@ -658,24 +710,6 @@ impl Workbench {
         self.links_ready(cx);
         self.chrome_loaded(cx);
         cx.notify();
-    }
-
-    /// The sidebar's foot: the problems link, "Mock data" in a sample-data run, and the status line, 12 px, faint, two
-    /// lines then an ellipsis (AP-SHELL-09).
-    pub(crate) fn chrome_foot(&self, message: String, problems: Option<AnyElement>) -> titanium::shell::SidebarFoot {
-        let foot = titanium::shell::SidebarFoot::new(message);
-        let foot = match problems {
-            Some(link) => foot.item(link),
-            None => foot,
-        };
-        if self.chrome.sample {
-            foot.note("Mock data", MOCK_DATA_TIP)
-        } else if let Some(note) = ap_files::settings::DataEnv::from_system().dev_build_note() {
-            // A build that is not the release one keeps its files apart from the real app's, and says so.
-            foot.note(note, DEV_BUILD_TIP)
-        } else {
-            foot
-        }
     }
 
     // ── Locate… (AP-SHELL-21, AP-SHELL-22) ───────────────────────────────────────────────────────────────────────
@@ -744,6 +778,14 @@ mod tests {
     }
 
     #[test]
+    fn ap_pal_02_the_title_bar_search_names_the_palette_and_its_key() {
+        assert_eq!(TITLE_SEARCH_LABEL, "Search assets or commands…");
+        // The keycap is the command's own key, so a rebinding can't leave it saying the old one.
+        assert_eq!(Command::QuickOpen.gesture_text(), "Ctrl+P");
+        assert!(Command::QuickOpen.tip().contains("Ctrl+P"));
+    }
+
+    #[test]
     fn ap_shell_09_mock_data_says_what_it_is() {
         assert_eq!(MOCK_DATA_TIP, "Generated sample assets, not a Black Ops III install");
     }
@@ -752,12 +794,12 @@ mod tests {
     fn ap_boot_15_the_three_posts_follow_the_first_frame_in_order() {
         use FirstPost::*;
         // A new version, a real run, a decimal comma: all three, whether or not the install has loaded.
-        assert_eq!(first_frame_posts(false, "0.5.0", Some("0.4.4"), false, true), [UpdateCheck, WhatsNew, DecimalComma]);
+        assert_eq!(first_frame_posts(false, "1.0.0", Some("0.4.4"), false, true), [UpdateCheck, WhatsNew, DecimalComma]);
         // The version's notes were seen; no decimal comma.
-        assert_eq!(first_frame_posts(false, "0.5.0", Some("0.5.0"), false, false), [UpdateCheck]);
+        assert_eq!(first_frame_posts(false, "1.0.0", Some("1.0.0"), false, false), [UpdateCheck]);
         // 0.4.4's `IsInstallMissing` and a development build skip What's new; a test run never shows it.
-        assert_eq!(first_frame_posts(false, "0.5.0", None, true, false), [UpdateCheck]);
+        assert_eq!(first_frame_posts(false, "1.0.0", None, true, false), [UpdateCheck]);
         assert_eq!(first_frame_posts(false, "0.0.0-dev", None, false, true), [UpdateCheck, DecimalComma]);
-        assert_eq!(first_frame_posts(true, "0.5.0", None, false, false), [UpdateCheck]);
+        assert_eq!(first_frame_posts(true, "1.0.0", None, false, false), [UpdateCheck]);
     }
 }

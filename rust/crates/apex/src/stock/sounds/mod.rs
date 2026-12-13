@@ -66,6 +66,20 @@ pub struct SoundsView {
 
 impl EventEmitter<SoundsEvent> for SoundsView {}
 
+fn boxed_choice(
+    label: &'static str,
+    options: Vec<ChoiceOption>,
+    selected: Option<usize>,
+    window: &mut Window,
+    cx: &mut Context<SoundsView>,
+) -> Entity<ChoiceField> {
+    cx.new(|cx| {
+        let mut f = ChoiceField::new(label, options, selected, window, cx);
+        f.set_boxed(true, cx);
+        f
+    })
+}
+
 impl SoundsView {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
@@ -91,8 +105,8 @@ impl SoundsView {
                 ChoiceOption::labelled(l.clone().unwrap_or_default(), label)
             })
             .collect();
-        let zone_field = cx.new(|cx| ChoiceField::new("Zone", zone_options, Some(0), window, cx));
-        let lang_field = cx.new(|cx| ChoiceField::new("Language", lang_options, Some(0), window, cx));
+        let zone_field = boxed_choice("Zone", zone_options, Some(0), window, cx);
+        let lang_field = boxed_choice("Language", lang_options, Some(0), window, cx);
         let query = cx.new(|cx| text_input("Search sound aliases: a name, or a pattern like wpn_*_fire", window, cx));
         let subs = vec![
             cx.subscribe_in(&query, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {

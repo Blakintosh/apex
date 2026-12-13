@@ -1,33 +1,33 @@
-//! Drawing the dock and the lanes' input (C# `NotetrackDockView`, `NotetrackLanes`, AP-NOTE-08..30): the transport
-//! row, the lanes as a scene of pills, and the table's rows.
+//! Drawing the notetracks editor and its input (AP-NOTE-08..30): the transport, the full-clip ruler, the frame cells
+//! under it, the filter bar, and the chronological list whose active row is its inline editor.
 
 use titanium::actions::Focusable as _;
-use titanium::notes::{
-    DockBody, LaneBand, LaneKey, LanePill, LanesPointer, LanesScene, LanesWheel, NoteLanes, NoteRowFrame, NoteTableHeader, ScrollBand,
-    lane_text_width,
-};
+use ap_timing::{CellsScene, FrameCell, FrameCells, NoteRuler, RulerMark, RulerScene, ruler_text_width};
+use titanium::notes::{LanesPointer, NoteRowFrame, NoteTableHeader};
 use titanium::prelude::*;
-use titanium::theme::Kind;
 
-use super::layout::{self, BOTTOM, LABEL_WIDTH, PILL_HEIGHT, RULER_HEIGHT, TABLE_HEADER, TOP};
-use super::model::{self, Lane, NoteKind};
-use super::{Dock, Press};
+use super::layout::{self, Column};
+use super::model::{self, Lane, NoteRow};
+use super::{Dock, DockAction, Drag, RulerPress, Via};
 use crate::commands::act;
 use crate::editor::widgets::Widget;
 
-/// The table's empty text (AP-NOTE-08).
-const EMPTY: &str = "No notes yet. + Add note (Insert) puts one at the playhead; double-click a lane to put one at its frame.";
-const NO_CLIP: &str = "The anim isn't loaded: notes edit in the table below";
-const EXPORTED: &str = "Exported in the xanim file: it has no GDT entry to edit";
+/// The list's empty text (AP-NOTE-08).
+const EMPTY: &str = "Choose + Add note or press Insert to add a note at the playhead. Double-click the ruler to add one at a specific frame.";
+const FILTERED: &str = "Nothing matches the filter.";
+const NO_CLIP: &str = "The anim isn't loaded: its actions still edit in the list";
+const EXPORTED: &str = "Exported in the xanim file: add a linked action to retime or change it";
+const LIST_HEADER: f32 = 26.;
 
-/// A chip's stripe: sound, rumble and script notifies take the palette's first three kinds, the xanim's own the fourth.
-fn stripe_kind(kind: NoteKind) -> Kind {
-    match kind {
-        NoteKind::Sound => Kind::A,
-        NoteKind::Rumble => Kind::B,
-        NoteKind::Notify => Kind::C,
-        NoteKind::FromAnim => Kind::D,
-    }
+/// The frame cells' window as last drawn: the pointer reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct CellsWindow {
+    pub first: i32,
+    pub n: usize,
+    pub pitch: f32,
+    pub lo: i32,
+    pub hi: i32,
+    pub moving: bool,
 }
 
 impl Dock {
@@ -35,7 +35,7 @@ impl Dock {
         if let Some(w) = self.widths.get(s) {
             return *w;
         }
-        let w = lane_text_width(s, window);
+        let w = ruler_text_width(s, window);
         if self.widths.len() > 1024 {
             self.widths.clear();
         }
@@ -43,330 +43,282 @@ impl Dock {
         w
     }
 
-    /// The whole width of the track's content: the lanes' own, or wider when the frames need it.
-    fn content(&self) -> f32 {
-        layout::content_width(self.width, self.last_frame, self.zoom)
+    fn editor_width(&self) -> f32 {
+        self.width.get().max(layout::MIN_WIDTH)
     }
 
-    /// The scroll kept inside the track.
-    fn scroll_now(&self) -> f32 {
-        self.scroll.clamp(0., layout::max_scroll(self.content(), self.width))
-    }
+    // ── The ruler ────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// The wheel over the lanes: Ctrl zooms about the pointer, otherwise the track scrolls sideways (when it can).
-    fn wheel(&mut self, w: LanesWheel, cx: &mut Context<Self>) -> bool {
-        if self.last_frame <= 0 {
-            return false;
-        }
-        if w.ctrl {
-            let dir = if w.dy < 0. || w.dx < 0. { 1 } else { -1 };
-            self.zoom_by(dir, w.x.max(LABEL_WIDTH), cx);
-            return true;
-        }
-        let (content, viewport) = (self.content(), self.width);
-        if content <= viewport + 0.5 {
-            return false;
-        }
-        let d = if w.dx.abs() > w.dy.abs() { w.dx } else { w.dy };
-        self.scroll = (self.scroll_now() + d).clamp(0., layout::max_scroll(content, viewport));
-        cx.notify();
-        true
-    }
-
-    /// One zoom step in (`dir` > 0) or out, keeping the frame under `cursor` (a lanes x) where it is.
-    fn zoom_by(&mut self, dir: i32, cursor: f32, cx: &mut Context<Self>) {
-        let (old, scroll) = (self.content(), self.scroll_now());
-        let zoom = layout::zoom_step(self.zoom, dir);
-        if (zoom - self.zoom).abs() < 1e-4 {
-            return;
-        }
-        self.zoom = zoom;
-        let new = self.content();
-        self.scroll = layout::zoom_scroll(scroll, cursor, old, new, self.width);
-        self.layout = None;
-        cx.notify();
-    }
-
-    /// While the clip plays, the track follows the playhead.
-    pub(super) fn reveal_playhead(&mut self) {
-        if self.last_frame > 0 {
-            let x = layout::x_of(self.frame, self.last_frame, self.content());
-            self.scroll = layout::reveal(self.scroll_now(), x, self.content(), self.width);
-        }
-    }
-
-    fn current_layout(&mut self, window: &Window) -> layout::Layout {
-        if let Some(l) = &self.layout
-            && (l.width - self.content()).abs() < 0.5
-            && l.last_frame == self.last_frame
-        {
-            return l.clone();
-        }
-        let texts: Vec<String> = self
-            .lane_markers
+    fn ruler_scene(&mut self, window: &Window) -> RulerScene {
+        let (w, last) = (self.ruler_width, self.last_frame);
+        let ticks: Vec<layout::Tick> = self
+            .rows
             .iter()
-            .flat_map(|m| [layout::label(m, false), layout::label(m, true)])
+            .map(|r| layout::Tick {
+                key: r.key.clone(),
+                frame: r.marker.frame,
+                editable: !r.is_read_only(),
+                selected: self.selected.as_deref() == Some(r.key.as_str()),
+                problem: r.problem.is_some(),
+                shown: self.shown.contains(&r.key),
+            })
             .collect();
-        for t in &texts {
-            self.measure(t, window);
-        }
-        let widths = &self.widths;
-        let measure = |s: &str| widths.get(s).copied().unwrap_or(s.chars().count() as f32 * 6.);
-        let l = layout::layout(&self.lanes, &self.lane_markers, self.last_frame, self.content(), &measure);
-        self.layout = Some(l.clone());
-        l
-    }
-
-    fn scene(&mut self, window: &Window) -> LanesScene {
-        let l = self.current_layout(window);
-        // Everything is placed on the whole track (`width`); the lanes show `viewport` of it from `scroll`.
-        let (width, last, viewport, scroll) = (self.content(), self.last_frame, self.width, self.scroll_now());
-        // The ruler's labels, measured.
-        let mut probe: Vec<String> = Vec::new();
-        if last > 0 {
-            probe.push(last.to_string());
-            let mut f = 0;
-            while f < last {
-                probe.push(f.to_string());
-                f += 1.max(last / 200);
-            }
+        self.marks = if last > 0 { layout::marks(&ticks, last, w) } else { Vec::new() };
+        let mut probe = vec![last.to_string()];
+        let mut f = 0;
+        while last > 0 && f < last {
+            probe.push(f.to_string());
+            f += 1.max(last / 100);
         }
         for t in &probe {
             self.measure(t, window);
         }
         let measure = |s: &str| self.widths.get(s).copied().unwrap_or(s.chars().count() as f32 * 6.);
-        let ruler = layout::ruler(last, width, &measure).into_iter().map(|(x, t)| (x, SharedString::from(t))).collect();
-        let focused = self.focus.is_focused(window);
-        let ring = self.focus_visible && focused;
-        let dragging = self.press.as_ref().filter(|p| p.drag.is_some()).map(|p| p.key.clone());
-        let mut pills: Vec<LanePill> = l
-            .pills
+        let labels = layout::ruler_labels(last, w, &measure).into_iter().map(|(x, t)| (x, SharedString::from(t))).collect();
+        let marks = self
+            .marks
             .iter()
-            .map(|p| {
-                let m = &self.lane_markers[p.marker];
-                let faded = dragging.as_deref() == Some(m.key.as_str());
-                LanePill {
-                    key: m.key.clone().into(),
-                    x: p.x,
-                    y: p.y,
-                    w: p.w,
-                    h: PILL_HEIGHT,
-                    text: p.show_text.then(|| p.label.clone().into()),
-                    read_only: m.read_only,
-                    selected: self.selected.as_deref() == Some(m.key.as_str()),
-                    hover: self.hover.as_deref() == Some(m.key.as_str()) && !faded,
-                    problem: m.problem,
-                    silent: m.silent,
-                    past_end: p.past_end,
-                    faded,
-                    kind: Some(stripe_kind(m.kind)),
+            .map(|m| RulerMark { x: m.x, span: m.span, hollow: m.hollow, selected: m.selected, problem: m.problem, badge: m.badge.clone().map(Into::into), faint: m.faint })
+            .collect();
+        let (origin, live) = match &self.drag {
+            Some(d) if last > 0 => (
+                (d.to != d.from).then(|| layout::x_of(f64::from(d.from), last, w)),
+                Some((layout::x_of(f64::from(d.to), last, w), SharedString::from(layout::live_label(d.from, d.to)))),
+            ),
+            _ => (None, None),
+        };
+        RulerScene {
+            width: w,
+            labels,
+            note: (last <= 0).then(|| NO_CLIP.into()),
+            origin_px: layout::x_of(0., last, w),
+            frame_px: layout::frame_px(last, w),
+            frames: last.max(0).unsigned_abs(),
+            marks,
+            playhead: (last > 0).then(|| layout::x_of(self.frame, last, w)),
+            origin,
+            live,
+            focus_ring: self.focus_visible,
+        }
+    }
+
+    /// The pointer on the ruler; true asks for its menu (a cluster lists its frames).
+    fn ruler_pointer(&mut self, e: LanesPointer, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (last, w) = (self.last_frame, self.ruler_width);
+        if last <= 0 {
+            return false;
+        }
+        match e {
+            LanesPointer::Down { x, clicks, .. } => {
+                self.focus_visible = false;
+                if let Some(i) = layout::hit(&self.marks, x) {
+                    let m = self.marks[i].clone();
+                    let own = self.selected.as_ref().is_some_and(|s| m.keys.contains(s));
+                    if clicks == 2 {
+                        if let Some(s) = self.selected.clone().filter(|_| own) {
+                            self.edit(&s, window, cx);
+                        }
+                        return false;
+                    }
+                    if m.is_cluster() {
+                        return true;
+                    }
+                    if !own {
+                        self.select(layout::pick_in_mark(&m, None), true, true, cx);
+                    }
+                    self.press = Some(RulerPress::Mark { mark: i, x, own });
+                    return false;
+                }
+                let frame = layout::frame_at(x, last, w).round();
+                if clicks == 2 {
+                    self.add(Lane::Notes, (frame as i32).max(1), window, cx);
+                    return false;
+                }
+                self.press = Some(RulerPress::Scrub);
+                self.with_pane(cx, |p, cx| {
+                    p.begin_scrub(cx);
+                    p.scrub_to(frame, cx);
+                });
+            }
+            LanesPointer::Move { x, shift, alt, pressed, .. } => match self.press.clone() {
+                Some(RulerPress::Scrub) if pressed => {
+                    let f = layout::frame_at(x, last, w).round();
+                    self.with_pane(cx, |p, cx| p.scrub_to(f, cx));
+                }
+                Some(RulerPress::Mark { x: px, own: true, .. }) if pressed => {
+                    let Some(key) = self.retimable() else { return false };
+                    if self.drag.is_none() {
+                        if !layout::past_slop(px, x) {
+                            return false;
+                        }
+                        let from = self.rows.get(&key).map_or(1, |r| r.marker.frame);
+                        self.begin_drag(key, from, Via::Ruler { last_x: px, travel: 0. }, cx);
+                    }
+                    let Some(Drag { from, pose, via: Via::Ruler { last_x, travel }, .. }) = self.drag.clone() else { return false };
+                    let travel = travel + (x - last_x) * if shift { layout::FINE_FACTOR } else { 1. };
+                    if let Some(d) = &mut self.drag {
+                        d.via = Via::Ruler { last_x: x, travel };
+                    }
+                    let cues: Vec<i32> = self.rows.iter().filter(|r| r.is_read_only()).map(|r| r.marker.frame).collect();
+                    let (to, _) = layout::drag_frame(from, travel, alt, pose, &cues, last, w);
+                    self.drag_to(to, cx);
+                }
+                _ => {}
+            },
+            LanesPointer::Up { .. } => match self.press.take() {
+                Some(RulerPress::Scrub) => self.with_pane(cx, |p, cx| p.end_scrub(cx)),
+                Some(RulerPress::Mark { mark, own: true, .. }) => {
+                    if self.drag.as_ref().is_some_and(|d| matches!(d.via, Via::Ruler { .. })) {
+                        self.finish_drag(window, cx);
+                    } else if let Some(m) = self.marks.get(mark).cloned() {
+                        // A second click on the stack walks it.
+                        self.select(layout::pick_in_mark(&m, self.selected.as_deref()), true, true, cx);
+                    }
+                }
+                _ => {}
+            },
+            LanesPointer::Context { .. } => {}
+        }
+        cx.notify();
+        false
+    }
+
+    /// The ruler's menu at `x`: a cluster lists its frames and names; a mark offers its selection's menu; the track
+    /// adds an action there.
+    fn ruler_menu(&mut self, x: f32, cx: &mut Context<Self>) -> Vec<MenuEntry> {
+        let this = cx.entity().downgrade();
+        let run = move |f: DockAction| {
+            let this = this.clone();
+            move |window: &mut Window, cx: &mut App| {
+                let f = f.clone();
+                this.update(cx, |d, cx| f(d, window, cx)).ok();
+            }
+        };
+        match layout::hit(&self.marks, x).and_then(|i| self.marks.get(i).cloned()) {
+            Some(m) if m.is_cluster() => m
+                .keys
+                .iter()
+                .filter_map(|k| self.rows.get(k))
+                .map(|r| {
+                    let k = r.key.clone();
+                    let source = if r.is_read_only() { "  (from anim)" } else { "" };
+                    MenuEntry::item(format!("F{}  {}{source}", r.marker.frame, r.name()), run(std::rc::Rc::new(move |d, _, cx| d.select(Some(k.clone()), true, true, cx))))
+                })
+                .collect(),
+            Some(m) => {
+                let key = self.selected.clone().filter(|s| m.keys.contains(s)).or_else(|| layout::pick_in_mark(&m, None));
+                key.map(|k| self.menu_for(&k, cx)).unwrap_or_default()
+            }
+            None => {
+                let frame = (layout::frame_at(x, self.last_frame, self.ruler_width).round() as i32).max(1);
+                vec![
+                    MenuEntry::item(format!("Add action at frame {frame}"), run(std::rc::Rc::new(move |d, w, cx| d.add(Lane::Notes, frame, w, cx))))
+                        .disabled(self.add_blocked.clone()),
+                ]
+            }
+        }
+    }
+
+    // ── The frame cells ──────────────────────────────────────────────────────────────────────────────────────────
+
+    fn cells_window(&self, timing: f32) -> CellsWindow {
+        let moving = self.retimable().is_some();
+        let committed = |k: &str| self.rows.get(k).map(|r| r.marker.frame);
+        let playhead = self.frame.round() as i32;
+        let anchor = match &self.drag {
+            Some(d) => d.from,
+            None => self.cells_scrub.or_else(|| self.selected.as_deref().and_then(committed)).unwrap_or(playhead),
+        };
+        let n = layout::cell_count(timing);
+        let lo = i32::from(moving);
+        let hi = if self.last_frame > 0 { self.last_frame.max(anchor) } else { anchor.max(lo) + n as i32 };
+        let first = layout::cell_window(anchor, n, lo, hi);
+        let pitch = layout::cell_pitch(timing - layout::CELL_RESERVED, n);
+        CellsWindow { first, n, pitch, lo, hi, moving }
+    }
+
+    fn cells_scene(&self, win: CellsWindow) -> CellsScene {
+        let playhead = self.frame.round() as i32;
+        let sel = self.selected.clone();
+        let current = match &self.drag {
+            Some(d) => Some(d.to),
+            None if win.moving => sel.as_deref().and_then(|k| self.rows.get(k)).map(|r| r.marker.frame),
+            None => Some(playhead),
+        };
+        let cells = (0..win.n)
+            .map(|i| {
+                let f = win.first + i as i32;
+                FrameCell {
+                    frame: f,
+                    current: current == Some(f),
+                    origin: self.drag.as_ref().is_some_and(|d| d.from == f && d.to != f),
+                    others: self.rows.iter().any(|r| !r.is_read_only() && r.marker.frame == f && sel.as_deref() != Some(r.key.as_str())),
+                    playhead: self.has_clip && playhead == f,
+                    off: f < win.lo || (self.last_frame > 0 && f > self.last_frame),
                 }
             })
             .collect();
-        let mut drop = None;
-        let mut parked = None;
-        if let Some(press) = &self.press
-            && let Some(f) = press.drag
-            && let Some(original) = pills.iter().find(|p| p.key.as_ref() == press.key).cloned()
-        {
-            let x = layout::x_of(f64::from(f), last, width).round();
-            pills.push(LanePill { x, selected: true, faded: false, past_end: false, hover: false, ..original });
-            let label = match &press.snapped {
-                Some(to) => format!("{f} · {to}"),
-                None => f.to_string(),
-            };
-            drop = Some((x, label.into()));
-            if (press.parked - f64::from(f)).abs() > 0.5 {
-                parked = Some(layout::x_of(press.parked, last, width));
-            }
-        }
-        let tip = self
-            .hover
-            .as_ref()
-            .filter(|_| self.tip_shown)
-            .and_then(|k| l.pills.iter().find(|p| self.lane_markers[p.marker].key == *k).map(|p| (p, k)))
-            .map(|(p, _)| (p.x - scroll, p.y, SharedString::from(self.lane_markers[p.marker].tip.clone())));
-        LanesScene {
-            width: viewport,
-            height: l.height,
-            track_left: LABEL_WIDTH,
-            track_width: layout::track_width(width),
-            scroll_x: scroll,
-            well_width: layout::track_width(width).min(viewport - LABEL_WIDTH - 2.),
-            ruler_top: TOP,
-            ruler_height: RULER_HEIGHT,
-            bottom: BOTTOM,
-            ruler,
-            ruler_note: (last <= 0).then(|| NO_CLIP.into()),
-            lanes: self
-                .lanes
-                .iter()
-                .enumerate()
-                .map(|(i, lane)| LaneBand {
-                    name: lane.name().into(),
-                    top: l.lane_tops[i],
-                    height: l.lane_height(i),
-                    current: ring && i == self.key_lane,
-                    faint: *lane == Lane::FromAnim,
-                })
-                .collect(),
-            pills,
-            playhead: (last > 0).then(|| layout::x_of(self.frame, last, width)),
-            parked,
-            drop,
-            focus_ring: ring,
-            tip,
-        }
+        CellsScene { width: win.pitch * win.n as f32, pitch: win.pitch, cells, moving: win.moving, focus_ring: false }
     }
 
-    // ── Lanes input ──────────────────────────────────────────────────────────────────────────────────────────────
+    fn cell_frame(&self, x: f32) -> Option<i32> {
+        let win = self.cells;
+        let f = win.first + layout::cell_at(x, win.pitch, win.n) as i32;
+        (f >= win.lo && (self.last_frame <= 0 || f <= self.last_frame)).then_some(f)
+    }
 
-    #[allow(clippy::too_many_lines, reason = "one match over the lanes' pointer events, as C#'s three handlers")]
-    fn pointer(&mut self, e: LanesPointer, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(l) = self.layout.clone() else { return };
-        let (last, width) = (self.last_frame, self.content());
-        // The lanes report where the pointer is in their own view; the layout is of the whole track.
-        let at = |x: f32| layout::to_content(x, self.scroll_now());
-        let e = match e {
-            LanesPointer::Down { x, y, clicks, shift, alt } => LanesPointer::Down { x: at(x), y, clicks, shift, alt },
-            LanesPointer::Move { x, y, shift, alt, inside, pressed } => LanesPointer::Move { x: at(x), y, shift, alt, inside, pressed },
-            LanesPointer::Up { x, y } => LanesPointer::Up { x: at(x), y },
-            LanesPointer::Context { x, y } => LanesPointer::Context { x: at(x), y },
-        };
+    fn cells_pointer(&mut self, e: LanesPointer, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match e {
-            LanesPointer::Down { x, y, clicks, .. } => {
-                self.focus_visible = false;
-                self.close_tip();
-                let hit = l.hit(x, y).map(|p| self.lane_markers[p.marker].clone());
-                if clicks == 2 {
-                    if let Some(m) = &hit {
-                        self.edit(&m.key.clone(), window, cx);
-                        return;
-                    }
-                    if let Some(i) = l.lane_at(y)
-                        && self.lanes[i] != Lane::FromAnim
-                        && x >= LABEL_WIDTH
-                    {
-                        let frame = layout::frame_at(x, last, width).round() as i32;
-                        self.add(self.lanes[i], frame, window, cx);
-                        return;
-                    }
-                }
-                if let Some(m) = hit {
-                    if let Some(i) = self.lanes.iter().position(|ln| *ln == m.lane) {
-                        self.key_lane = i;
-                    }
-                    self.press = Some(Press {
-                        key: m.key.clone(),
-                        frame: m.frame,
-                        can_retime: m.can_retime,
-                        x,
-                        last_x: x,
-                        drag_x: x,
-                        parked: self.frame,
-                        drag: None,
-                        snapped: None,
+            LanesPointer::Down { x, .. } => {
+                let Some(f) = self.cell_frame(x) else { return false };
+                if let Some(key) = self.retimable() {
+                    self.begin_drag(key, f, Via::Cells, cx);
+                } else if self.last_frame > 0 {
+                    self.cells_scrub = Some(self.cells.first + (self.cells.n / 2) as i32);
+                    self.with_pane(cx, |p, cx| {
+                        p.begin_scrub(cx);
+                        p.scrub_to(f64::from(f), cx);
                     });
-                    self.select(Some(m.key), false, true, cx);
-                    return;
                 }
-                if last <= 0 {
-                    return;
-                }
-                if let Some(i) = l.lane_at(y) {
-                    self.key_lane = i;
-                }
-                self.scrubbing = true;
-                let f = layout::frame_at(x, last, width).round();
-                self.with_pane(cx, |p, cx| {
-                    p.begin_scrub(cx);
-                    p.scrub_to(f, cx);
-                });
-                cx.notify();
             }
-            LanesPointer::Move { x, y, shift, alt, inside, pressed } => {
-                if self.scrubbing {
-                    if pressed {
-                        let f = layout::frame_at(x, last, width).round();
-                        self.with_pane(cx, |p, cx| p.scrub_to(f, cx));
-                    }
-                    return;
+            LanesPointer::Move { x, pressed: true, .. } => {
+                let x = x.clamp(0., (self.cells.pitch * self.cells.n as f32 - 1.).max(0.));
+                let Some(f) = self.cell_frame(x) else { return false };
+                if self.drag.as_ref().is_some_and(|d| d.via == Via::Cells) {
+                    self.drag_to(f, cx);
+                } else if self.cells_scrub.is_some() {
+                    self.with_pane(cx, |p, cx| p.scrub_to(f64::from(f), cx));
                 }
-                if let Some(mut press) = self.press.clone() {
-                    if !pressed || !press.can_retime || last <= 0 || (press.drag.is_none() && !layout::past_slop(press.x, x)) {
-                        return;
-                    }
-                    if press.drag.is_none() {
-                        // The preview follows the drag: its sounds play as a scrub.
-                        self.with_pane(cx, |p, cx| p.begin_scrub(cx));
-                    }
-                    // Shift moves the marker a quarter as fast as the pointer; it keeps the spot it was grabbed by.
-                    let step = layout::drag_step(press.x, press.frame, press.drag_x, press.last_x, x, shift, alt, press.parked, &self.lane_markers, last, width);
-                    press.last_x = x;
-                    press.drag_x = step.drag_x;
-                    let (frame, snapped) = (step.frame, step.snapped);
-                    let moved = press.drag != Some(frame) || press.snapped != snapped;
-                    press.drag = Some(frame);
-                    press.snapped = snapped;
-                    self.press = Some(press);
-                    if moved {
-                        self.with_pane(cx, |p, cx| p.scrub_to(f64::from(frame), cx));
-                        cx.notify();
-                    }
-                    return;
-                }
-                let hit = if inside { l.hit(x, y).map(|p| self.lane_markers[p.marker].key.clone()) } else { None };
-                self.set_hover(hit, cx);
             }
             LanesPointer::Up { .. } => {
-                let press = self.press.take();
-                let dragged = press.as_ref().is_some_and(|p| p.drag.is_some());
-                if self.scrubbing || dragged {
-                    self.scrubbing = false;
+                if self.drag.as_ref().is_some_and(|d| d.via == Via::Cells) {
+                    self.finish_drag(window, cx);
+                } else if self.cells_scrub.take().is_some() {
                     self.with_pane(cx, |p, cx| p.end_scrub(cx));
-                }
-                match press {
-                    Some(p) if p.drag.is_none() => self.select(Some(p.key), true, true, cx),
-                    Some(p) if p.drag != Some(p.frame) => {
-                        let to = p.drag.unwrap_or(p.frame);
-                        self.retime(&p.key, to, false, window, cx);
-                    }
-                    _ => {}
-                }
-                cx.notify();
-            }
-            LanesPointer::Context { x, y } => {
-                if let Some(p) = l.hit(x, y) {
-                    let key = self.lane_markers[p.marker].key.clone();
-                    self.select(Some(key), false, true, cx);
+                    cx.notify();
                 }
             }
+            _ => {}
         }
+        false
     }
 
-    /// Esc during a drag: the marker stays and the playhead goes back to where it was parked.
-    fn cancel_drag(&mut self, cx: &mut Context<Self>) {
-        let Some(press) = self.press.take() else { return };
-        let parked = press.parked;
-        self.with_pane(cx, |p, cx| {
-            p.scrub_to(parked, cx);
-            p.end_scrub(cx);
-        });
-        cx.notify();
-    }
+    // ── Keys ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// The lanes' keys (AP-NOTE-28); ← → Space Home End reach the preview's own commands through the key scope.
-    fn key(&mut self, k: &LaneKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// The editor's keys outside text entry: Escape, Delete, Enter, Insert, ↑ ↓ (rows), Ctrl+← → (adjacent events),
+    /// Shift+← → (nudge), Ctrl+Shift+D (duplicate at playhead). ← → Space Home End are the preview's own commands
+    /// through the key scope.
+    fn dock_key(&mut self, k: &titanium::notes::LaneKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if k.key.as_ref() == "escape" && self.cancel_drag(cx) {
+            return true;
+        }
+        if self.typing(window, cx) {
+            return false;
+        }
         let selected = self.selected.clone().filter(|s| self.rows.get(s).is_some());
         let plain = !k.ctrl && !k.shift && !k.alt;
         let editable = selected.as_ref().is_some_and(|s| self.rows.get(s).is_some_and(|r| !r.is_read_only()));
-        let retime = selected.as_ref().is_some_and(|s| self.fields.get(s).is_some_and(|f| f.can_retime));
-        let dragging = self.press.as_ref().is_some_and(|p| p.drag.is_some());
         let handled = match k.key.as_ref() {
-            "escape" if plain && dragging => {
-                self.cancel_drag(cx);
-                true
-            }
             "escape" if plain && selected.is_some() => {
                 self.select(None, false, false, cx);
                 true
@@ -384,219 +336,446 @@ impl Dock {
                 true
             }
             "insert" if plain => {
-                let lane = self.lanes.get(self.key_lane).copied().unwrap_or(Lane::Notes);
-                self.add_on_lane(lane, window, cx);
+                self.add_at_playhead(window, cx);
                 true
             }
-            "up" | "down" if plain && !self.lanes.is_empty() => {
-                let down = k.key.as_ref() == "down";
-                self.key_lane = if down { (self.key_lane + 1).min(self.lanes.len() - 1) } else { self.key_lane.saturating_sub(1) };
-                let lane = self.lanes[self.key_lane];
-                let nearest = layout::nearest_in_lane(&self.lane_markers, lane, self.frame, self.last_frame).map(|i| self.lane_markers[i].key.clone());
-                self.select(nearest, false, true, cx);
+            "up" | "down" if plain => {
+                self.walk(if k.key.as_ref() == "down" { 1 } else { -1 }, cx);
                 true
             }
             "left" | "right" if k.ctrl && !k.shift && !k.alt => {
                 self.neighbour(if k.key.as_ref() == "right" { 1 } else { -1 }, cx);
                 true
             }
-            "left" | "right" if k.shift && !k.ctrl && !k.alt && retime => {
+            "left" | "right" if k.shift && !k.ctrl && !k.alt && self.retimable().is_some() => {
                 self.nudge(if k.key.as_ref() == "right" { 1 } else { -1 }, window, cx);
+                true
+            }
+            "d" if k.ctrl && k.shift && !k.alt && editable => {
+                if let Some(s) = &selected {
+                    self.duplicate(s, window, cx);
+                }
                 true
             }
             _ => false,
         };
-        // Driven from the keyboard (even after a click focused it): show where the keys go.
-        self.focus_visible = true;
-        cx.notify();
+        if handled {
+            self.focus_visible = true;
+            cx.notify();
+        }
         handled
     }
 
     // ── Drawing ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-    fn transport(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The transport (AP-NOTE-08, AP-PREV-27 to -30): step back, play (the row's one filled control), step forward,
+    /// the readout, then Loop and the frame entry where there is room, Play around and the overflow.
+    fn transport(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity();
-        let (count, tip) = self.rows.count();
-        let mut row = hstack().gap(Space::S1).pad_x(Space::S2).align(Align::Center).min_height(ControlSize::Large);
-        if self.has_clip {
-            let (b, p, f) = (this.clone(), this.clone(), this.clone());
-            row = row
-                .child(IconButton::new("dock-step-back", Icon::StepBack, "Previous frame (← or ,)").on_click(move |_, _, cx| {
-                    b.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.step(-1, cx)));
-                }))
-                .child(IconButton::new("dock-play", if self.playing { Icon::Pause } else { Icon::Play }, "Play or pause animation").on_click(move |_, _, cx| {
-                    p.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.toggle_play(cx)));
-                }))
-                .child(IconButton::new("dock-step-forward", Icon::StepForward, "Next frame (→ or .)").on_click(move |_, _, cx| {
-                    f.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.step(1, cx)));
-                }))
-                .child(text(Text::MonoSmall, self.label.clone()).fg(Fg::Muted));
+        let no_clip = (!self.has_clip).then_some(NO_CLIP)
+            .or_else(|| (!crate::preview::anim_is_visible(self.record, cx)).then_some("Show this animation in the preview first"));
+        let (b, p, f) = (this.clone(), this.clone(), this.clone());
+        let mut back = IconButton::new("dock-step-back", Icon::StepBack, "Previous frame (← or ,)").on_click(move |_, _, cx| {
+            b.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.step(-1, cx)));
+        });
+        let mut play = IconButton::new("dock-play", if self.playing { Icon::Pause } else { Icon::Play }, "Play or pause animation")
+            .kind(ButtonKind::Primary)
+            .tooltip(if self.playing { "Pause (Space)" } else { "Play (Space)" })
+            .on_click(move |_, _, cx| {
+                p.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.toggle_play(cx)));
+            });
+        let mut forward = IconButton::new("dock-step-forward", Icon::StepForward, "Next frame (→ or .)").on_click(move |_, _, cx| {
+            f.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.step(1, cx)));
+        });
+        if let Some(why) = no_clip {
+            (back, play, forward) = (back.disabled(why), play.disabled(why), forward.disabled(why));
         }
-        // The row's blank stretch folds the dock on a double-click, as the handle does (AP-ANIM-11); it pushes the
-        // title and the zoom to the right.
-        let editor = self.editor.clone();
-        row = row
-            .child(titanium::preview_parts::ActiveSpacer::new("dock-transport-space").on_double_click(move |_, cx| {
-                editor.update(cx, |e, cx| e.toggle_dock_folded(cx)).ok();
-            }))
-            .child(
-                hstack()
-                    .gap(Space::S1_5)
-                    .align(Align::Center)
-                    .child(text(Text::BodyStrong, "Notetracks").tooltip(tip.clone()))
-                    .child(text(Text::Body, count).fg(Fg::Subtle).truncate().tooltip(tip)),
-            );
-        if self.has_clip && self.last_frame > 0 {
-            let (out, inn) = (this.clone(), this.clone());
-            let at = |d: &Dock| (LABEL_WIDTH + d.width) / 2.;
-            row = row
-                .child(
-                    IconButton::new("dock-zoom-out", Icon::Minus, "Zoom the timeline out (Ctrl + wheel)")
-                        .on_click(move |_, _, cx| out.update(cx, |d, cx| d.zoom_by(-1, at(d), cx))),
-                )
-                .child(text(Text::MonoSmall, format!("{:.0}%", self.zoom * 100.)).fg(Fg::Muted).tooltip("Timeline zoom"))
-                .child(
-                    IconButton::new("dock-zoom-in", Icon::Plus, "Zoom the timeline in (Ctrl + wheel)")
-                        .on_click(move |_, _, cx| inn.update(cx, |d, cx| d.zoom_by(1, at(d), cx))),
-                );
-        }
-        if self.has_clip {
+        let readout = panel(Surface::Sunken)
+            .border(Border::Default)
+            .radius(Radius::Sm)
+            .pad_x(Space::S2)
+            .min_height(ControlSize::Compact)
+            .justify(Justify::Center)
+            .child(text(Text::MonoSmall, model::readout(self.frame, self.last_frame)).fg(Fg::Default).tooltip(model::readout_tip(self.last_frame, &self.label)));
+        let steps = self.editor_width() >= 470.;
+        let mut row = hstack().gap(Space::S1).align(Align::Center)
+            .children(steps.then_some(back)).child(play).children(steps.then_some(forward))
+            .child(hstack().pad_x(Space::S1).child(readout));
+        if !compact {
             let lp = this.clone();
-            row = row.child(
-                Checkbox::new("dock-loop", "Loop", self.looping)
-                    .on_toggle(move |on, _, cx| lp.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.set_loop(on, cx)))),
-            );
+            let mut looping = Checkbox::new("dock-loop", "Loop", self.looping).on_toggle(move |on, _, cx| lp.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.set_loop(on, cx))));
+            if let Some(why) = no_clip {
+                looping = looping.disabled(why);
+            }
+            row = row.child(looping);
+            if let Some(goto) = &self.goto {
+                row = row.child(vstack().width(Width::Column72).child(TextField::new(goto).mono()));
+            }
         }
-        let add = this;
-        let mut button = Button::new("add-note", "+ Add note")
-            .kind(ButtonKind::Secondary)
+        let pa = this.clone();
+        let target = self.selected.as_ref().and_then(|s| self.rows.get(s)).map(|r| r.marker.frame);
+        let mut around = Button::new("play-around", "Play around")
+            .size(ControlSize::Compact)
+            .tooltip(match target {
+                Some(f) => format!("Play a moment either side of frame {f}, then pause back on it"),
+                None => "Play a moment either side of the playhead, then pause back on it".to_owned(),
+            })
+            .on_click(move |_, _, cx| pa.update(cx, |d, cx| d.play_around(cx)));
+        if let Some(why) = no_clip {
+            around = around.disabled(why);
+        }
+        let overflow = MenuButton::new("note-more", "More actions", self.overflow_entries(compact, cx)).icon(Icon::More);
+        hstack()
+            .gap(Space::S2)
+            .pad_x(Space::S2)
+            .align(Align::Center)
+            .min_height(ControlSize::Large)
+            .child(row)
+            .child(spacer())
+            .child(around)
+            .child(overflow)
+            .into_any_element()
+    }
+
+    /// The overflow menu: what a narrow editor folds away, and the rarer adds.
+    fn overflow_entries(&self, compact: bool, cx: &mut Context<Self>) -> Vec<MenuEntry> {
+        let this = cx.entity().downgrade();
+        let run = move |f: DockAction| {
+            let this = this.clone();
+            move |window: &mut Window, cx: &mut App| {
+                let f = f.clone();
+                this.update(cx, |d, cx| f(d, window, cx)).ok();
+            }
+        };
+        let mut entries = Vec::new();
+        if self.editor_width() < 470. {
+            for (label, delta, key) in [("Previous frame", -1, "←"), ("Next frame", 1, "→")] {
+                entries.push(MenuEntry::item(label, run(std::rc::Rc::new(move |d, _, cx| d.with_pane(cx, |p, cx| p.step(delta, cx))))).hint(key));
+            }
+        }
+        if compact {
+            let on = !self.looping;
+            entries.push(MenuEntry::item("Loop", run(std::rc::Rc::new(move |d, _, cx| d.with_pane(cx, |p, cx| p.set_loop(on, cx))))).checked(self.looping));
+            entries.push(MenuEntry::Separator);
+        }
+        if let Some(pane) = &self.pane && self.has_clip && crate::preview::anim_is_visible(self.record, cx) {
+            entries.extend(crate::preview::notes::review_menu(pane, None, cx));
+            entries.push(MenuEntry::Separator);
+        }
+        let retimable = self.retimable();
+        entries.push(
+            MenuEntry::item("Move to playhead", run(std::rc::Rc::new(|d, w, cx| d.move_to_playhead(w, cx))))
+                .disabled(retimable.is_none().then_some("Select an action with its own frame")),
+        );
+        let sel = self.selected.clone().filter(|s| self.rows.get(s).is_some_and(|r| !r.is_read_only()));
+        entries.push(
+            MenuEntry::item(
+                "Duplicate at playhead",
+                run(std::rc::Rc::new(move |d, w, cx| {
+                    if let Some(s) = sel.clone() {
+                        d.duplicate(&s, w, cx);
+                    }
+                })),
+            )
+            .hint("Ctrl+Shift+D")
+            .disabled(if self.selected.as_ref().is_none_or(|s| self.rows.get(s).is_none_or(NoteRow::is_read_only)) { Some("Select an action".to_owned()) } else { self.add_blocked.clone() }),
+        );
+        entries.push(MenuEntry::Separator);
+        for ((label, lane), full) in [("Add FX action", Lane::Fx), ("Add sound action", Lane::Sound)].into_iter().zip(self.category_full) {
+            entries.push(MenuEntry::item(label, run(std::rc::Rc::new(move |d, w, cx| d.add(lane, model::add_frame(d.frame), w, cx))))
+                .detail("Use a dedicated slot at the playhead").disabled(full.then_some("All slots in this category are in use")));
+        }
+        entries.push(MenuEntry::item("Add start action", run(std::rc::Rc::new(|d, w, cx| d.add_boundary(true, w, cx))))
+            .detail("Plays as the clip starts").disabled(self.boundary_full[0].then_some("All start slots are in use")));
+        entries.push(MenuEntry::item("Add end action", run(std::rc::Rc::new(|d, w, cx| d.add_boundary(false, w, cx))))
+            .detail("Plays as the clip ends").disabled(self.boundary_full[1].then_some("All end slots are in use")));
+        entries
+    }
+
+    fn filter_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let counts = self.rows.counts();
+        let this = cx.entity();
+        let add = this.clone();
+        let mut add_button = Button::new("add-note", "+ Add note")
+            .kind(ButtonKind::Primary)
             .size(ControlSize::Compact)
             .tooltip(model::add_tip(self.frame))
             .on_click(move |_, window, cx| add.update(cx, |d, cx| d.add_at_playhead(window, cx)));
-        if !self.can_add {
-            button = button.disabled("All 50 notes are used");
+        if let Some(why) = &self.add_blocked {
+            add_button = add_button.disabled(why.clone());
         }
-        row.child(button).into_any_element()
+        let (a, c, p) = (this.clone(), this.clone(), this);
+        let cues_on = self.filter.cues_shown(counts);
+        let width = self.editor_width();
+        let compact = width < 700.;
+        let cues = if compact { "Cues" } else { "From anim" };
+        let mut row = hstack()
+            .gap(Space::S1)
+            .align(Align::Center)
+            .child(add_button)
+            .child(FilterChip::new("note-filter-actions", format!("Actions {}", counts.actions), Intent::Accent).active(self.filter.actions).faint(counts.actions == 0).on_toggle(
+                move |_, cx| {
+                    a.update(cx, |d, cx| {
+                        d.filter.actions = !d.filter.actions;
+                        d.refilter(cx);
+                        cx.notify();
+                    })
+                },
+            ))
+            .child(FilterChip::new("note-filter-cues", format!("{cues} {}", counts.cues), Intent::Accent).active(cues_on).faint(counts.cues == 0).on_toggle(move |_, cx| {
+                c.update(cx, |d, cx| {
+                    d.filter.cues = Some(!cues_on);
+                    d.refilter(cx);
+                    cx.notify();
+                })
+            }))
+            .children((!compact || counts.problems > 0 || self.filter.problems).then(|| {
+                FilterChip::new("note-filter-problems", format!("Problems {}", counts.problems), if counts.problems > 0 { Intent::Danger } else { Intent::Accent })
+                    .active(self.filter.problems)
+                    .faint(counts.problems == 0)
+                    .enabled(counts.problems > 0 || self.filter.problems)
+                    .on_toggle(move |_, cx| {
+                        p.update(cx, |d, cx| {
+                            d.filter.problems = !d.filter.problems;
+                            d.refilter(cx);
+                            cx.notify();
+                        })
+                    })
+            }));
+        if !compact {
+            row = row.child(spacer());
+        }
+        let mut bar = vstack().gap(Space::S1).pad_x(Space::S2).pad_y(Space::S1);
+        // On small panes keep the search and reset controls together below the note actions.
+        if width < 560. {
+            bar = bar.child(row);
+            row = hstack().gap(Space::S1).align(Align::Center);
+        }
+        if self.filter.is_narrowed() {
+            // Every action and cue listed again, the box emptied.
+            let all = cx.entity();
+            row = row.child(
+                Button::new("note-filter-clear", if compact { "All".to_owned() } else { format!("Show all {}", counts.actions + counts.cues) })
+                    .size(ControlSize::Compact)
+                    .tooltip("Clear the filter")
+                    .on_click(move |_, _, cx| {
+                        all.update(cx, |d, cx| {
+                            d.filter = model::Filter { cues: Some(true), ..model::Filter::default() };
+                            d.empty_query(cx);
+                            d.refilter(cx);
+                            cx.notify();
+                        })
+                    }),
+            );
+        }
+        if let Some(q) = &self.query {
+            let field = if compact { vstack().grow() } else {
+                vstack().width(if width < 820. { Width::FieldShort } else { Width::FieldMedium })
+            };
+            row = row.child(field.child(SearchField::new(q)));
+        }
+        bar.child(row).into_any_element()
     }
 
-    fn lanes_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let scene = self.scene(window);
-        let selected_tip = self.selected.as_ref().and_then(|k| self.rows.get(k)).map(super::model::NoteRow::tip);
-        let help = layout::announce(self.rows.len(), self.frame, self.last_frame, selected_tip.as_deref());
-        let (p, k, w, m, s) = (cx.entity(), cx.entity(), cx.entity(), cx.entity(), cx.entity());
-        let natural = self.layout.as_ref().map_or(0., |l| l.height);
-        let band = layout::lanes_band(self.body_height, natural);
-        let lanes = NoteLanes::new("note-lanes", "Notetracks timeline", help, scene, &self.focus)
-            .on_pointer(move |e, window, cx| p.update(cx, |d, cx| d.pointer(e, window, cx)))
-            .on_key(move |key, window, cx| k.update(cx, |d, cx| d.key(key, window, cx)))
+    /// The line above the cells: what they move, and by how much.
+    fn move_line(&self) -> AnyElement {
+        let sel = self.selected.as_ref().and_then(|s| self.rows.get(s));
+        let (title, name, detail) = match (sel, &self.drag) {
+            (Some(r), Some(d)) => ("Move", r.name(), format!("{} \u{2192} {}  ({:+})", d.from, d.to, d.to - d.from)),
+            (Some(r), None) if self.retimable().is_some() => ("Move", r.name(), format!("Frame {}", r.marker.frame)),
+            (Some(r), None) if r.is_read_only() => ("Cue", r.name(), format!("Frame {}  \u{b7}  exported in the xanim", r.marker.frame)),
+            (Some(r), None) => {
+                let why = if self.fields.get(&r.key).is_some_and(|f| f.linked.is_some()) { "linked: detach to move it" } else { "on the clip's boundary" };
+                ("Action", r.name(), format!("Frame {}  \u{b7}  {why}", r.marker.frame))
+            }
+            (None, _) => ("Pose", String::new(), "Select an action to move it  \u{b7}  Shift+\u{2190} \u{2192} nudges".to_owned()),
+        };
+        hstack()
+            .gap(Space::S1_5)
+            .align(Align::Center)
+            .child(text(Text::BodyStrong, title))
+            .child(hstack().grow().child(text(Text::MonoSmall, name).truncate()))
+            .child(text(Text::Caption, detail).fg(Fg::Muted).truncate())
+            .into_any_element()
+    }
+
+    fn timing(&mut self, timing: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let scene = self.ruler_scene(window);
+        let tip = self.selected.as_ref().and_then(|k| self.rows.get(k)).map(NoteRow::tip);
+        let help = layout::announce(self.rows.len(), self.frame, self.last_frame, tip.as_deref());
+        let (p, w, m) = (cx.entity(), cx.entity(), cx.entity());
+        let ruler = NoteRuler::new("note-lanes", "Notetracks timeline", help, scene, &self.focus)
+            .on_pointer(move |e, window, cx| p.update(cx, |d, cx| d.ruler_pointer(e, window, cx)))
             .on_width(move |width, _, cx| {
                 w.update(cx, |d, cx| {
-                    if (d.width - width).abs() > 0.5 {
-                        d.width = width;
-                        d.layout = None;
+                    if (d.ruler_width - width).abs() > 0.5 {
+                        d.ruler_width = width;
                         cx.notify();
                     }
                 })
             })
-            .on_wheel(move |wheel, _, cx| s.update(cx, |d, cx| d.wheel(wheel, cx)))
-            .menu(move |x, y, _, cx| {
-                m.update(cx, |d, cx| {
-                    let x = layout::to_content(x, d.scroll_now());
-                    let key = d.layout.as_ref().and_then(|l| l.hit(x, y)).map(|p| d.lane_markers[p.marker].key.clone());
-                    key.map(|k| d.menu_for(&k, cx)).unwrap_or_default()
-                })
-            });
-        // The lanes scroll in their own band when the table's whole rows leave them less than their height.
-        ScrollBand::new("note-lanes-band", band).child(lanes).into_any_element()
+            .menu(move |x, _, _, cx| m.update(cx, |d, cx| d.ruler_menu(x, cx)));
+        self.cells = self.cells_window(timing);
+        self.cells_width = self.cells.pitch * self.cells.n as f32;
+        let cells_help = match self.cells.moving {
+            true => "Drag or click a frame to move the selected action",
+            false => "Drag or click a frame to move the pose",
+        };
+        let c = cx.entity();
+        let cells = FrameCells::new("note-cells", "Frames", cells_help, self.cells_scene(self.cells))
+            .focus(&self.focus)
+            .on_pointer(move |e, window, cx| c.update(cx, |d, cx| d.cells_pointer(e, window, cx)));
+        let (l, r) = (cx.entity(), cx.entity());
+        let moving = self.cells.moving;
+        let tip = |dir: &str| if moving { format!("Move the action a frame {dir} (Shift+{})", if dir == "earlier" { "\u{2190}" } else { "\u{2192}" }) } else { format!("Step a frame {dir}") };
+        let nudge_l = IconButton::new("note-nudge-back", Icon::ArrowLeft, tip("earlier")).on_click(move |_, window, cx| {
+            l.update(cx, |d, cx| if d.retimable().is_some() { d.nudge(-1, window, cx) } else { d.with_pane(cx, |p, cx| p.step(-1, cx)) })
+        });
+        let nudge_r = IconButton::new("note-nudge-forward", Icon::ArrowRight, tip("later")).on_click(move |_, window, cx| {
+            r.update(cx, |d, cx| if d.retimable().is_some() { d.nudge(1, window, cx) } else { d.with_pane(cx, |p, cx| p.step(1, cx)) })
+        });
+        vstack()
+            .child(hstack().pad_x(Space::S1).child(ruler))
+            .child(
+                vstack()
+                    .gap(Space::S1)
+                    .pad_x(Space::S3)
+                    .pad_y(Space::S1_5)
+                    .children((f32::from(window.bounds().size.height) >= 520.).then(|| self.move_line()))
+                    .child(hstack().gap(Space::S1).align(Align::Center).child(nudge_l).child(SizedPane::new(self.cells_width).child(cells)).child(nudge_r)),
+            )
+            .into_any_element()
     }
 
-    /// Table row `i` (AP-NOTE-08..13).
-    fn row_element(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(row) = self.rows.order.get(i).and_then(|k| self.rows.get(k)).cloned() else { return hstack().into_any_element() };
-        let Some(editor) = self.editor.upgrade() else { return hstack().into_any_element() };
-        let f = self.fields.get(&row.key).cloned().unwrap_or_default();
-        let e = editor.read(cx);
-        let field = |p: Option<usize>| -> Option<AnyElement> {
-            Some(match e.widgets.get(&p?)? {
-                Widget::Number(w) => w.clone().into_any_element(),
-                Widget::Choice(w, _) => w.clone().into_any_element(),
-                Widget::Ref(w) => w.clone().into_any_element(),
-                Widget::Color(w) => w.clone().into_any_element(),
-                Widget::Lines(w, _) => w.clone().into_any_element(),
-                Widget::Text(w) => TextField::new(w).mono().into_any_element(),
-                Widget::File(w) => w.clone().into_any_element(),
-                Widget::Suggest(w) => w.clone().into_any_element(),
-                Widget::Slots(w) => w.clone().into_any_element(),
-                Widget::Toggle(_) => return None,
-            })
+    // ── The list ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fn widget(&self, p: Option<usize>, cx: &App) -> Option<AnyElement> {
+        let e = self.editor.upgrade()?;
+        let e = e.read(cx);
+        Some(match e.widgets.get(&p?)? {
+            Widget::Number(w) => w.clone().into_any_element(),
+            Widget::Choice(w, _) => w.clone().into_any_element(),
+            Widget::Ref(w) => w.clone().into_any_element(),
+            Widget::Color(w) => w.clone().into_any_element(),
+            Widget::Lines(w, _) => w.clone().into_any_element(),
+            Widget::Text(w) => TextField::new(w).mono().into_any_element(),
+            Widget::File(w) => w.clone().into_any_element(),
+            Widget::Suggest(w) => w.clone().into_any_element(),
+            Widget::Slots(w) => w.clone().into_any_element(),
+            Widget::Toggle(_) => return None,
+        })
+    }
+
+    /// A row's parameter as text: its first, then its second where shown.
+    fn param_text(&self, row: &NoteRow, f: &super::RowFields, cx: &App) -> String {
+        if row.is_read_only() {
+            return row.export_param();
+        }
+        let value = |p: Option<usize>| -> String {
+            self.editor.upgrade().and_then(|e| p.map(|i| e.read(cx).states[i].value.trim().to_owned())).unwrap_or_default()
         };
-        let frame_cell = match (f.frame.is_some() && f.linked.is_none()).then(|| field(f.frame)).flatten() {
+        let mut parts = Vec::new();
+        if f.show_param1 {
+            parts.push(value(f.param1));
+        }
+        if f.show_param2 {
+            parts.push(value(f.param2));
+        }
+        if parts.is_empty() {
+            parts.push(row.marker.param.clone().unwrap_or_default());
+        }
+        parts.retain(|p| !p.is_empty());
+        parts.join("  \u{b7}  ")
+    }
+
+    /// List row `i`: a plain line, or the selected row's inline editor (AP-NOTE-08..13).
+    fn row_element(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(row) = self.shown.get(i).and_then(|k| self.rows.get(k)).cloned() else { return hstack().into_any_element() };
+        let f = self.fields.get(&row.key).cloned().unwrap_or_default();
+        let active = self.selected.as_deref() == Some(row.key.as_str());
+        let columns = layout::list_columns(self.editor_width());
+        let linked = f.linked.is_some();
+        let drag_to = self.drag.as_ref().filter(|d| d.key == row.key).map(|d| d.to);
+        let frame_text = match drag_to {
+            Some(to) => format!("{} \u{2192} {to}", row.marker.frame),
+            None => model::frame_cell_text(&row, linked, self.last_frame),
+        };
+        let frame_fg = if row.problem.is_some() && row.marker.frame > self.last_frame && self.last_frame > 0 { Fg::Default } else { Fg::Muted };
+        let frame_cell = match (active && f.can_retime && drag_to.is_none()).then(|| self.widget(f.frame, cx)).flatten() {
             Some(el) => el,
             None => {
-                let t = text(Text::Mono, row.frame_text(f.linked.is_some())).fg(Fg::Muted);
+                let t = text(Text::Mono, frame_text).fg(if active { Fg::Default } else { frame_fg });
                 match &f.linked {
-                    Some(l) => t.tooltip(format!("On the frame of the exported note {l}. Right-click to use its own frame.")).into_any_element(),
+                    Some(l) => t.tooltip(format!("Plays on the frame of the cue {l}. Detach to give it its own.")).into_any_element(),
                     None => t.into_any_element(),
                 }
             }
         };
-        let none = || text(Text::Body, "\u{2014}").fg(Fg::Subtle).into_any_element();
-        let (action_cell, params_cell, bone_cell) = if row.is_read_only() {
+        let (action_cell, params_cell) = if row.is_read_only() {
             (
-                text(Text::Mono, row.export_action()).fg(Fg::Muted).truncate().tooltip(EXPORTED).into_any_element(),
+                text(Text::Body, row.export_action()).fg(Fg::Muted).truncate().tooltip(EXPORTED).into_any_element(),
                 text(Text::Mono, row.export_param()).fg(Fg::Muted).truncate().tooltip(EXPORTED).into_any_element(),
-                none(),
             )
-        } else {
-            let mut action = hstack().grow().gap(Space::S0_5).align(Align::Center);
-            if let Some(p) = self.pickers.get(&row.key) {
-                action = action.child(hstack().grow().child(p.clone()));
-            }
-            let mut undo = hstack().width(Width::IconSlot);
-            if let (false, Some(was), Some(a)) = (f.added, f.action_was.clone(), f.action) {
-                let ed = editor.downgrade();
-                undo = undo.child(IconButton::new(("note-undo", i), Icon::Undo, format!("Undo this change (was {was})")).on_click(move |_, window, cx| {
-                    ed.update(cx, |e, cx| e.undo_row(a, window, cx)).ok();
-                }));
-            }
-            action = action.child(undo);
-            // A parameter named for a bone or tag has the Bone column; the others share Parameters.
+        } else if active {
+            let action = match self.pickers.get(&row.key) {
+                Some(p) => hstack().grow().child(p.clone()).into_any_element(),
+                None => text(Text::Body, row.marker.action.clone().unwrap_or_default()).into_any_element(),
+            };
             let bone2 = f.show_param2 && model::is_bone_param(&f.param2_name);
             let bone1 = !bone2 && f.show_param1 && model::is_bone_param(&f.param1_name);
-            let mut params = hstack().grow().gap(Space::S2).align(Align::Center);
+            let mut params = hstack().grow().gap(Space::S1).align(Align::Center);
             if f.show_param1
                 && !bone1
-                && let Some(el) = field(f.param1)
+                && let Some(el) = self.widget(f.param1, cx)
             {
-                // A column stretches its child: the field takes the cell's width, not just its text's.
                 params = params.child(vstack().grow().child(el));
             }
             if f.show_param2
                 && !bone2
-                && let Some(el) = field(f.param2)
+                && let Some(el) = self.widget(f.param2, cx)
             {
-                params = params.child(vstack().width(Width::FieldShort).child(el));
+                params = params.child(vstack().grow().child(el));
             }
-            let bone = if bone2 { field(f.param2) } else if bone1 { field(f.param1) } else { None };
-            (action.into_any_element(), params.into_any_element(), bone.unwrap_or_else(none))
+            (action, params.into_any_element())
+        } else {
+            (
+                text(Text::Body, row.marker.action.clone().unwrap_or_default()).truncate().into_any_element(),
+                text(Text::Mono, self.param_text(&row, &f, cx)).truncate().into_any_element(),
+            )
         };
-        let problem = row.problem.clone();
-        let warn = hstack().width(Width::IconSlot).children(problem.clone().map(|p| Glyph::new(Icon::Warning, Some(Intent::Danger), p)));
+        let glyph = row.problem.clone().map(|p| Glyph::new(Icon::Warning, Some(Intent::Danger), p));
+        let source = model::source_text(&row, linked);
+        let mut slots = (Some(frame_cell), Some(action_cell), Some(params_cell), glyph);
+        let cells: Vec<AnyElement> = columns
+            .iter()
+            .map(|c| {
+                let cell = hstack().align(Align::Center);
+                let cell = match c.column {
+                    Column::Frame => cell.children(slots.0.take()),
+                    Column::Action => cell.children(slots.1.take()),
+                    Column::Params => cell.children(slots.2.take()),
+                    Column::Source => cell.child(text(Text::Caption, source).fg(Fg::Subtle)),
+                    Column::Problem => cell.children(slots.3.take()),
+                };
+                SizedPane::new(c.w).child(cell).into_any_element()
+            })
+            .collect();
         let (press, menu_open) = (cx.entity(), cx.entity());
-        let key = row.key.clone();
-        let key2 = row.key.clone();
-        NoteRowFrame::new(("note-row", i), row.name())
-            .selected(self.selected.as_deref() == Some(row.key.as_str()))
-            .tooltip(problem)
-            .on_press(move |_, cx| {
+        let (key, key2) = (row.key.clone(), row.key.clone());
+        let line = NoteRowFrame::new(("note-row", i), row.name())
+            .selected(active)
+            .tooltip(row.problem.clone())
+            .on_press(move |window, cx| {
                 press.update(cx, |d, cx| {
+                    // A row click selects and seeks; a press into its field still gets the press.
                     if d.selected.as_deref() != Some(key.as_str()) {
-                        d.select(Some(key.clone()), false, false, cx);
+                        d.focus.focus(window, cx);
+                        d.select(Some(key.clone()), true, false, cx);
                     }
                 })
             })
             .menu(self.menu_for(&row.key, cx), move |window, cx| {
-                // After the press is done: a field's own menu opening in the same press must not see the dock redraw.
+                // After the press is done: a field's own menu opening in the same press must not see the list redraw.
                 let (dock, key) = (menu_open.clone(), key2.clone());
                 window.defer(cx, move |_, cx| {
                     dock.update(cx, |d, cx| {
@@ -606,42 +785,120 @@ impl Dock {
                     })
                 });
             })
-            .child(hstack().width(Width::Column56).child(frame_cell))
-            .child(hstack().width(Width::Column72).child(text(Text::Body, row.track_text()).fg(Fg::Muted).truncate()))
-            .child(hstack().width(Width::Column128).child(action_cell))
-            .child(params_cell)
-            .child(vstack().width(Width::Column72).child(bone_cell))
-            .child(warn)
-            .into_any_element()
+            .children(cells);
+        if !active {
+            return line.into_any_element();
+        }
+        vstack().child(line).child(self.details(&row, &f, cx)).into_any_element()
     }
 
-    fn table(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let head = |t: &'static str| text(Text::Micro, t).fg(Fg::Subtle);
-        // The header lays its cells out as a row does, so each lines up over its column.
-        let header = NoteTableHeader::new(TABLE_HEADER)
-            .child(hstack().width(Width::Column56).child(head("Frame")))
-            .child(hstack().width(Width::Column72).child(head("Track")))
-            .child(hstack().width(Width::Column128).child(head("Action")))
-            .child(hstack().grow().child(head("Parameters")))
-            .child(hstack().width(Width::Column72).child(head("Bone")))
-            .child(hstack().width(Width::IconSlot));
+    /// The active row's second line: the fields only some actions have (a bone), the link, the sound that played,
+    /// and the row's commands.
+    fn details(&self, row: &NoteRow, f: &super::RowFields, cx: &mut Context<Self>) -> AnyElement {
+        let compact = layout::compact(self.editor_width());
+        let mut line = hstack().gap(if compact { Space::S1 } else { Space::S2 }).pad_x(Space::S3).pad_y(Space::S1).align(Align::Center);
         let this = cx.entity();
-        let list = FlowList::new("note-table", "Notes", &self.list, move |i, _, cx| this.update(cx, |d, cx| d.row_element(i, cx))).empty(EMPTY);
-        vstack().grow().child(header).child(vstack().grow().child(list)).into_any_element()
+        if row.is_read_only() {
+            line = line.child(text(Text::Caption, EXPORTED).fg(Fg::Muted).truncate()).child(spacer());
+        } else {
+            let bone2 = f.show_param2 && model::is_bone_param(&f.param2_name);
+            let bone1 = !bone2 && f.show_param1 && model::is_bone_param(&f.param1_name);
+            let bone = if bone2 { Some((f.param2, &f.param2_name)) } else if bone1 { Some((f.param1, &f.param1_name)) } else { None };
+            if let Some((p, name)) = bone
+                && let Some(el) = self.widget(p, cx)
+            {
+                let width = if compact { Width::Column96 } else { Width::FieldShort };
+                line = line.child(text(Text::Caption, name.clone()).fg(Fg::Muted)).child(vstack().width(width).child(el));
+            }
+            if let Some(l) = &f.linked {
+                line = line.child(Glyph::new(Icon::Link, None, "Linked")).child(text(Text::Caption, format!("Plays on cue {l}")).fg(Fg::Muted).truncate());
+                let (d, key) = (this.clone(), row.key.clone());
+                line = line.child(
+                    Button::new("note-detach", if compact { "Detach" } else { "Detach at current frame" })
+                        .size(ControlSize::Compact)
+                        .tooltip("Give it its own frame where it plays now, in one step")
+                        .on_click(move |_, window, cx| d.update(cx, |d, cx| d.detach(&key, window, cx))),
+                );
+            }
+            if let (false, Some(was), Some(a)) = (f.added, f.action_was.clone(), f.action) {
+                let ed = self.editor.clone();
+                line = line.child(IconButton::new("note-undo", Icon::Undo, format!("Undo the action change (was {was})")).on_click(move |_, window, cx| {
+                    ed.update(cx, |e, cx| e.undo_row(a, window, cx)).ok();
+                }));
+            }
+            if !model::can_audition(row) {
+                line = line.child(spacer());
+            }
+        }
+        if model::can_audition(row) {
+            let details = self.pane.as_ref().and_then(|p| p.read(cx).sound_details(&row.key)).unwrap_or_else(|| row.marker.describe());
+            line = line.child(vstack().grow().child(text(Text::Caption, details.clone()).fg(Fg::Muted).truncate().tooltip(details.clone())));
+            let (d, key) = (this.clone(), row.key.clone());
+            let mut hear = IconButton::new("note-audition", Icon::Sound, "Audition this action alone").on_click(move |_, _, cx| d.update(cx, |d, cx| d.audition(&key, cx)));
+            if !crate::preview::anim_is_visible(self.record, cx) {
+                hear = hear.disabled("Show this animation in the preview first");
+            } else if row.marker.sound_state != ap_audio::SoundState::Playable {
+                hear = hear.disabled(details);
+            }
+            line = line.child(hear);
+        }
+        if row.is_read_only() {
+            let (d, key) = (this.clone(), row.key.clone());
+            let mut add = Button::new("note-add-linked", "Add linked action")
+                .size(ControlSize::Compact)
+                .tooltip("An action of the entry that plays on this cue's frame")
+                .on_click(move |_, window, cx| d.update(cx, |d, cx| d.add_from_export(&key, window, cx)));
+            if let Some(why) = &self.add_blocked {
+                add = add.disabled(why.clone());
+            }
+            line = line.child(add);
+        } else {
+            if f.can_retime && !compact {
+                let d = this.clone();
+                let at = model::add_frame(self.frame);
+                let mut mv = Button::new("note-move-playhead", "Move to playhead")
+                    .size(ControlSize::Compact)
+                    .tooltip(format!("Move it to frame {at}"))
+                    .on_click(move |_, window, cx| d.update(cx, |d, cx| d.move_to_playhead(window, cx)));
+                if row.marker.frame == at {
+                    mv = mv.disabled("It's on the playhead's frame");
+                }
+                line = line.child(mv);
+            }
+            let (d, key) = (this.clone(), row.key.clone());
+            let mut dup = IconButton::new("note-duplicate", Icon::Copy, "Duplicate at playhead (Ctrl+Shift+D)").on_click(move |_, window, cx| d.update(cx, |d, cx| d.duplicate(&key, window, cx)));
+            if let Some(why) = &self.add_blocked {
+                dup = dup.disabled(why.clone());
+            }
+            let (d, key) = (this.clone(), row.key.clone());
+            let delete = Button::new("note-remove", "Delete note")
+                .kind(ButtonKind::Ghost)
+                .intent(Intent::Danger)
+                .size(ControlSize::Compact)
+                .tooltip("Delete this note (Del). Undo with Ctrl+Z.")
+                .on_click(move |_, window, cx| d.update(cx, |d, cx| d.remove(&key, window, cx)));
+            line = line.child(dup).child(delete);
+        }
+        line = line.child(IconButton::new("note-close", Icon::Close, "Close note editor (Esc)").on_click(move |_, window, cx| {
+            this.update(cx, |d, cx| {
+                // A focused field would otherwise reselect its row on the next render.
+                d.focus.focus(window, cx);
+                d.select(None, false, false, cx);
+            })
+        }));
+        panel(Surface::Hover).child(line).into_any_element()
     }
 
-    /// Insert anywhere in the dock outside a field adds a note at the playhead (AP-NOTE-22).
-    fn dock_key(&mut self, key: &str, plain: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if key != "insert" || !plain {
-            return false;
-        }
-        let typing = self.editor.upgrade().is_some_and(|e| e.read(cx).focused_prop(window, cx).is_some())
-            || self.pickers.values().any(|p| p.read(cx).focus_handle(cx).is_focused(window));
-        if typing {
-            return false;
-        }
-        self.add_at_playhead(window, cx);
-        true
+    fn list(&mut self, short: bool, cx: &mut Context<Self>) -> AnyElement {
+        let header = NoteTableHeader::new(LIST_HEADER).children(
+            layout::list_columns(self.editor_width())
+                .into_iter()
+                .map(|c| SizedPane::new(c.w).child(hstack().align(Align::Center).child(text(Text::Micro, c.column.title()).fg(Fg::Subtle)))),
+        );
+        let this = cx.entity();
+        let empty = if self.rows.is_empty() { EMPTY } else { FILTERED };
+        let list = FlowList::new("note-table", "Notes", &self.list, move |i, _, cx| this.update(cx, |d, cx| d.row_element(i, cx))).empty(empty);
+        vstack().grow().children((!short).then_some(header)).child(vstack().grow().child(list)).into_any_element()
     }
 }
 
@@ -657,47 +914,26 @@ impl Render for Dock {
             .iter()
             .find(|(_, f)| focused_prop.is_some_and(|p| [f.frame, f.param1, f.param2].contains(&Some(p))))
             .map(|(k, _)| k.clone())
-            .or_else(|| self.pickers.iter().find(|(_, p)| p.read(cx).focus_handle(cx).is_focused(window)).map(|(k, _)| k.clone()));
+            .or_else(|| self.pickers.iter().find(|(_, p)| p.read(cx).focus_handle(cx).contains_focused(window, cx)).map(|(k, _)| k.clone()));
         if let Some(k) = focused_row
             && self.selected.as_ref() != Some(&k)
         {
-            self.selected = Some(k);
+            self.select(Some(k), false, false, cx);
         }
-        let folded = crate::persist::settings::snapshot(cx).docks_collapsed.iter().any(|t| t.eq_ignore_ascii_case(super::DOCK_KEY));
-        let transport = self.transport(cx);
+        self.focus_visible &= self.focus.is_focused(window);
+        let width = self.editor_width();
+        let compact = layout::compact(width);
+        let timing = layout::timing_width(width);
+        let body = vstack().fill()
+            .child(SizedPane::new(timing).child(self.transport(compact, cx)))
+            .child(divider())
+            .child(SizedPane::new(timing).child(self.timing(timing, window, cx)))
+            .child(divider())
+            .child(self.filter_bar(cx))
+            .child(self.list(f32::from(window.bounds().size.height) < 520., cx));
         let this = cx.entity();
-        let (a, b, c, d, e, k) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this);
-        let me = cx.entity();
-        let mut body = DockBody::new("note-dock-body")
-            .on_height(move |h, _, cx| {
-                me.update(cx, |d, cx| {
-                    if (d.body_height - h).abs() > 0.5 {
-                        d.body_height = h;
-                        cx.notify();
-                    }
-                })
-            })
-            .child(transport);
-        if !folded {
-            // The timeline grows (and scrolls when zoomed); the note list sits beside it, as wide as the properties panel
-            // above.
-            let width = self.list_width.unwrap_or(layout::NOTE_LIST_DEFAULT);
-            // The bar follows the track's scroll; a drag on the bar moves it (and redraws the dock, which is cached).
-            if (self.hscroll.offset() - self.bar_at).abs() > 0.5 {
-                self.scroll = self.hscroll.offset();
-            }
-            self.hscroll.set_extent(self.width, self.content());
-            self.hscroll.set_offset(self.scroll_now());
-            self.bar_at = self.hscroll.offset();
-            let me = cx.entity();
-            let bar = HScrollBar::new("note-lanes-scroll", &self.hscroll).on_scroll(move |_, _, cx| me.update(cx, |_, cx| cx.notify()));
-            body = body.child(divider()).child(
-                hstack()
-                    .grow()
-                    .child(vstack().grow().child(self.lanes_element(window, cx)).child(bar))
-                    .child(SizedPane::new(width).child(self.table(cx))),
-            );
-        }
+        let (a, b, c, d, e, k) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this.clone());
+        let me = this;
         key_scope("AnimPreview", &self.focus_root)
             .on_action(move |_: &act::PlayPause, _, cx| a.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.toggle_play(cx))))
             .on_action(move |_: &act::PreviousFrame, _, cx| b.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.step(-1, cx))))
@@ -706,12 +942,12 @@ impl Render for Dock {
             .on_action(move |_: &act::LastFrame, _, cx| e.update(cx, |d, cx| d.with_pane(cx, |p, cx| p.go_to(true, cx))))
             .on_key_down(move |ev, window, cx| {
                 let m = &ev.keystroke.modifiers;
-                let plain = !m.control && !m.shift && !m.alt && !m.platform;
-                let key = ev.keystroke.key.clone();
-                if k.update(cx, |d, cx| d.dock_key(&key, plain, window, cx)) {
+                let key = titanium::notes::LaneKey { key: ev.keystroke.key.clone().into(), ctrl: m.control, shift: m.shift, alt: m.alt };
+                if !m.platform && k.update(cx, |d, cx| d.dock_key(&key, window, cx)) {
                     cx.stop_propagation();
                 }
             })
+            .child(measured(&self.width, vstack()).fill().on_change(move |_, cx| me.update(cx, |_, cx| cx.notify())))
             .child(body)
     }
 }

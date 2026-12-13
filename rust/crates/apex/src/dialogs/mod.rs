@@ -78,9 +78,8 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
         Command::GoToProperty | Command::FilterProperties | Command::AddProperty | Command::ShowAllProperties => {
             asset(active.is_some())
         }
-        Command::ShowSetProperties | Command::ShowChangedProperties | Command::ShowProblemProperties => {
-            asset(active.is_some())
-        }
+        Command::ShowSetProperties | Command::ShowChangedProperties | Command::ShowProblemProperties => asset(active.is_some()),
+        Command::FindByValue => bench.active_editor().map_or(Some("Open an asset first"), |e| e.read(cx).find_by_value_reason()),
         Command::ShowOverrides => match rec {
             None => Some("Open an asset first"),
             Some(r) if r.parent().is_none() => Some("Only a derived asset overrides anything"),
@@ -104,8 +103,6 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
         | Command::CopyAssets
         | Command::CutAssets
         | Command::Compare => asset(active.is_some() || explorer_has),
-        // Open results as table works over the Explorer's query, or every asset (AP-TBL-01).
-        Command::OpenAsTable => None,
         Command::Underive => match rec {
             None => asset(explorer_has),
             Some(r) if r.parent().is_some_and(|p| store.find_typed(r.type_name(), p).is_some()) => None,
@@ -146,6 +143,7 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
         | Command::FirstFrame
         | Command::LastFrame
         | Command::FramePreview
+        | Command::CompareSaved
         | Command::Fire
         | Command::AimDownSights
         | Command::ResetRecoil => crate::preview::reason(command, cx),
@@ -185,13 +183,12 @@ pub fn checked(bench: &Workbench, command: Command, cx: &App) -> Option<bool> {
         Command::ShowOverrides => bench.active_editor().map(|e| e.read(cx).view() == crate::editor::form::View::Overrides),
         Command::SyncWithRadiant => Some(bench.persist.read(cx).radiant_enabled(cx)),
         Command::ShowProblemAssets => {
-            Some(bench.explorer.read(cx).has_chip("is:problems") && bench.chrome.explorer_visible)
+            Some(bench.explorer.read(cx).has_chip("is:problems") && crate::chrome::list_shown(cx))
         }
-        // ── Chrome: the themes are a radio group on the saved choice, Match Windows among them; so is Show Explorer ──
-        Command::ThemeSystem | Command::ThemeGraphite | Command::ThemeSlate | Command::ThemeMidnight | Command::ThemeLight => {
+        // ── Chrome: the themes are a radio group on the saved choice, Match Windows among them ──
+        Command::ThemeSystem | Command::ThemeGraphite | Command::ThemeSlate | Command::ThemeMidnight | Command::ThemeTreyarch | Command::ThemeTreyarchLight | Command::ThemeLight => {
             crate::chrome::theme_checked(command, cx)
         }
-        Command::ToggleExplorer => Some(bench.chrome.explorer_visible),
         // ── end Chrome ──
         _ => None,
     }
@@ -257,7 +254,6 @@ impl Workbench {
                 | Command::GroupByType
                 | Command::CollapseAll
                 | Command::Compare
-                | Command::OpenAsTable
         );
         if !handled {
             return false;
@@ -351,10 +347,6 @@ impl Workbench {
                     let tab: Vec<RecordId> = self.tabs.active_id().into_iter().collect();
                     self.open_compare(&tab, false, window, cx);
                 }
-            }
-            Command::OpenAsTable => {
-                let selection = (from_menu && aim.ids.len() > 1).then(|| aim.ids.clone());
-                self.open_table(selection, window, cx);
             }
             _ => {}
         }

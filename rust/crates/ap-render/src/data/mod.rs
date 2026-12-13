@@ -6,6 +6,7 @@
 //! gives (tests pass a temporary folder).
 
 mod gdt_index;
+mod later;
 mod ispc;
 
 pub use gdt_index::{GdtIndex, LayeredLookup, SharedLookup};
@@ -71,11 +72,15 @@ pub struct DataOptions {
     /// Asset lookups tried before the install's own GDTs (the editor's records, so unsaved edits preview).
     pub lookup: Option<Box<dyn SharedLookup>>,
     pub stock_root: Option<PathBuf>,
+    /// An image that has to be converted is first given uncompressed (`convert_face_provisional`), and converted for
+    /// the cache on a background thread: a host that shows the result (the editor's preview) doesn't wait for the
+    /// block encoder. Off by default: a caller then gets exactly what the cache will hold.
+    pub provisional_images: bool,
 }
 
 impl Default for DataOptions {
     fn default() -> Self {
-        DataOptions { apex_cache_root: None, policy: CachePolicy::from_system(), lookup: None, stock_root: None }
+        DataOptions { apex_cache_root: None, policy: CachePolicy::from_system(), lookup: None, stock_root: None, provisional_images: false }
     }
 }
 
@@ -118,9 +123,11 @@ pub struct RenderData {
     pub gdt: LayeredLookup,
     techsets: OnceLock<std::result::Result<TechsetdefLibrary, String>>,
     material_defaults: OnceLock<HashMap<String, String>>,
-    /// The install's converter, or why it can't be used.
-    ispc: OnceLock<Result<IspcDll, String>>,
+    /// The install's converter, or why it can't be used (shared with the background conversions).
+    ispc: Arc<OnceLock<Result<IspcDll, String>>>,
     loaded: Mutex<LoadedImages>,
+    /// Images converted behind a provisional one (`DataOptions::provisional_images`); `None` when that is off.
+    later: Option<later::Later>,
 }
 
 impl RenderData {
@@ -148,6 +155,8 @@ impl RenderData {
             policy,
             stock.as_ref(),
         );
+        let ispc: Arc<OnceLock<Result<IspcDll, String>>> = Arc::default();
+        let later = options.provisional_images.then(|| later::Later::new(apex_cache.clone(), ispc.clone(), install.root.clone()));
         let mut layers: Vec<Box<dyn SharedLookup>> = Vec::new();
         layers.push(options.lookup.unwrap_or_else(|| Box::new(GdtIndex::for_install(root))));
         layers.push(Box::new(GdtIndex::for_install_extras(root)));
@@ -165,7 +174,8 @@ impl RenderData {
             gdt: LayeredLookup { layers },
             techsets: OnceLock::new(),
             material_defaults: OnceLock::new(),
-            ispc: OnceLock::new(),
+            ispc,
+            later,
             loaded: Mutex::new(HashMap::new()),
         })
     }
@@ -189,6 +199,18 @@ impl RenderData {
     }
 
     /// The install's converter, or why it can't be used (missing, won't load, an export missing).
+    /// How many images have been handed out provisionally (`DataOptions::provisional_images`) so far: something
+    /// prepared while this moved holds at least one, and is not what the cache will give once it has converted.
+    pub fn provisional_images_made(&self) -> u64 {
+        self.later.as_ref().map_or(0, later::Later::made)
+    }
+
+    /// Waits (`limit` at most) until no image is waiting to be converted behind a provisional one or being
+    /// converted; whether that came. A host that wants the cache's own images (a test, a tool that exits) asks.
+    pub fn wait_for_conversions(&self, limit: std::time::Duration) -> bool {
+        self.later.as_ref().is_none_or(|l| l.wait_idle(limit))
+    }
+
     pub(crate) fn ispc(&self) -> Result<&IspcDll, &str> {
         self.ispc.get_or_init(|| IspcDll::load(&self.install.root).map_err(|e| e.to_string())).as_ref().map_err(String::as_str)
     }
@@ -308,6 +330,16 @@ impl RenderData {
             // The DLL is loaded when a block format needs it, as the C# does (BC4/BC5 and uncompressed never ask).
             let ispc = LazyIspc { data: self, blocked };
             let label = format!("{} ({})", src.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), settings.settings_directory());
+            // Shown now uncompressed, converted for the cache behind (2D images; a failure here converts as before).
+            if let Some(later) = self.later.as_ref().filter(|_| !cube)
+                && let Ok(bytes) = conv::convert_face_provisional(&src, &settings, later::MAX_SIDE)
+            {
+                later.convert(later::Job { cache_file: apex.clone(), label, source: src, settings, reconvert: !self.policy.use_apex_cache });
+                // A name no file has: the image is this payload until the cache file exists and is asked for.
+                let mut shown = apex.into_os_string();
+                shown.push(".provisional");
+                return Some((PathBuf::from(shown), CacheOrigin::ApexConverted, Some(Arc::new(bytes))));
+            }
             let r = self
                 .apex_cache
                 .get_or_convert(&apex, &label, || conv::convert_face(&src, &settings, face, &ispc), !self.policy.use_apex_cache, &ConversionLog::new())
@@ -318,6 +350,10 @@ impl RenderData {
             }
             Some((r.path, r.origin, r.payload))
         };
+        if self.later.as_ref().is_some_and(later::Later::take_converted) {
+            // Cache files were written behind: the folder index no longer matches the folders (AP-DATA-82).
+            self.images.invalidate_index();
+        }
         let results: Vec<_> = if cube {
             use rayon::prelude::*;
             (0..faces).into_par_iter().map(resolve_face).collect()
@@ -467,7 +503,7 @@ mod tests {
         let lookup: Box<dyn SharedLookup> = Box::new(Gdt(entries.into_iter().map(|e| (e.name.clone(), e)).collect()));
         RenderData::open(
             root,
-            DataOptions { apex_cache_root: Some(root.join("apex")), policy: CachePolicy::default(), lookup: Some(lookup), stock_root: None },
+            DataOptions { apex_cache_root: Some(root.join("apex")), policy: CachePolicy::default(), lookup: Some(lookup), stock_root: None, provisional_images: false },
         )
         .unwrap()
     }

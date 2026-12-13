@@ -82,10 +82,13 @@ fn ap_ext_03_startup_notices_one_per_extension() {
 fn ap_ext_08_the_consumer_probe() {
     const MARKER: &str = "generated:apex-gdtx";
     let probe = ConsumerProbe::new();
-    let good = Consumer { file: "bin/hook.dll".into(), contains: MARKER.into() };
+    let good = Consumer { alternate_file: None, file: "bin/hook.dll".into(), contains: MARKER.into() };
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("bin")).unwrap();
     let hook = root.path().join("bin").join("hook.dll");
+    let alternate = Consumer { alternate_file: Some("bin/dragon.exe".into()), ..good.clone() };
+    std::fs::write(root.path().join("bin/dragon.exe"), []).unwrap();
+    assert_eq!(probe.evaluate(&alternate, Some(root.path())), ConsumerState::Present);
     assert_eq!(probe.evaluate(&good, None), ConsumerState::Unknown);
     assert_eq!(probe.evaluate(&good, Some(&root.path().join("nope"))), ConsumerState::Unknown);
     assert_eq!(probe.evaluate(&good, Some(root.path())), ConsumerState::Missing);
@@ -109,7 +112,7 @@ fn ap_ext_08_the_consumer_probe() {
     std::fs::write(&hook, &big).unwrap();
     assert_eq!(probe.evaluate(&good, Some(root.path())), ConsumerState::Unknown, "a file over the cap isn't read");
     assert_eq!(
-        probe.evaluate(&Consumer { file: "../outside.dll".into(), contains: "a".into() }, Some(root.path())),
+        probe.evaluate(&Consumer { alternate_file: None, file: "../outside.dll".into(), contains: "a".into() }, Some(root.path())),
         ConsumerState::Unknown
     );
     probe.reset();

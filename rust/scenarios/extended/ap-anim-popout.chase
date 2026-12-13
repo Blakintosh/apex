@@ -1,18 +1,19 @@
-# AP-ANIM-12: the preview pops out to its own window and docks back, restoring the preview over the dock and its splitter.
-
+# AP-ANIM-12: the same preview clock follows the animation to its window and back.
 timeout 40000
-expect role:status | value ~ Loaded
+expect role:rowheader "ar_an94"
 key ctrl-p
 type vm_an94_t7_reload
 key enter
 expect role:tab "vm_an94_t7_reload"
-expect #dock-split | value = 340 px
-click role:button "Preview in its own window"
-# The probe follows the fronted window: now the preview's own. (The dock filling the main window's centre isn't visible
-# from here; the layout rule is the dock's own.)
-expect role:button "Dock preview"
-expect role:slider "Animation frame"
-expect no #dock-split
-click role:button "Dock preview"
-expect #dock-split | value = 340 px
 expect #note-lanes | value ~ 12 notes.
+mark #preview-split
+click role:row "Sound · fly_an94_mag_out"
+expect #note-lanes | value ~ Frame 23 of 79
+click #preview-popout
+expect role:button "Dock preview"
+expect #preview-render-options
+expect no #preview-frame-slider
+click role:button "Dock preview"
+expect #preview-split | moved 0 0
+expect #note-lanes | value ~ Frame 23 of 79
+expect role:row "Sound · fly_an94_mag_out" | selected

@@ -458,3 +458,43 @@ fn ap_ext_09_the_header_tooltip_names_the_manifest_and_the_gdtx() {
     );
     assert_eq!(asset::search_text(&wt), "weapon-tech weapon tech Weapon tech");
 }
+
+#[test]
+fn recoil_selects_only_matching_providers_and_respects_the_preference() {
+    let dir = tempfile::tempdir().unwrap();
+    for (id, kind) in [("aaa", Some("other")), ("bbb", None), ("ccc", Some("weapon-recoil"))] {
+        let folder = dir.path().join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut simulator = serde_json::json!({"module":"test.dll"});
+        if let Some(kind) = kind {
+            simulator["kind"] = kind.into();
+            simulator["bindings"] = serde_json::json!({"fireIntervalMs":id});
+        }
+        let manifest = serde_json::json!({"apexSchema":1,"id":id,"version":"1","targets":["weapon"],
+            "simulator":simulator,"sections":[{"title":"Test","fields":[{"key":id,"kind":"number"}]}]});
+        std::fs::write(folder.join("extension.json"), manifest.to_string()).unwrap();
+    }
+    let s = session(PARENTX, None, dir.path());
+    let ext = s.ext("solo_gun");
+    assert_eq!(ext.recoil_request(None).unwrap().extension.id, "bbb");
+    assert_eq!(ext.recoil_request(Some("aaa")).unwrap().extension.id, "bbb");
+    let provider = ext.recoil_request(Some("ccc")).unwrap().extension;
+    assert_eq!(provider.simulator.as_ref().unwrap().bindings["fireIntervalMs"], "ccc");
+}
+
+#[test]
+fn disabling_an_extension_preserves_parent_and_child_data() {
+    let mut s = session(PARENTX, None, &group("main"));
+    let registry = Arc::new(Registry::load(&group("main")));
+    let weapon = schema("weapon", &["damage", "displayName", "clipSize"]);
+    let revision = s.store.revision();
+    let disabled = registry.enabled(&["weapon-tech".to_owned()].into());
+    assert!(disabled.manifest("weapon-tech").is_none());
+    s.schemas = disabled.for_type(&weapon);
+    assert!(s.ext("base_gun_up").item("wtFireTimeMs").is_none());
+    assert!(s.ext("base_gun_up").simulator_requests().is_empty());
+    s.schemas = registry.enabled(&Default::default()).for_type(&weapon);
+    assert_eq!(s.value("base_gun_up", "wtFireTimeMs"), "80");
+    assert!(s.store.extension_values(s.id("base_gun_up"), "weapon-tech").is_empty());
+    assert_eq!(s.store.revision(), revision);
+}

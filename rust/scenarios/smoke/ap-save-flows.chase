@@ -4,14 +4,14 @@
 
 # A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
 timeout 15000
-expect role:status | value ~ Loaded
-expect role:button "No changes"
+expect #status-field-assets | value ~ /
+expect no #title-save
 
 # Nothing to save.
 key ctrl-s
-expect role:status | value = Nothing to save: the GDTs already hold every change.
+expect role:status "Status" | value = Nothing to save: the GDTs already hold every change.
 
-click role:textinput "Search assets"
+click role:textinput "Name filter"
 type ar_an94_zm
 expect role:treeitem "ar_an94_zm"
 click role:treeitem "ar_an94_zm"
@@ -22,8 +22,8 @@ click role:row "In-Game Name"
 key end
 type x
 key ctrl-s
-expect role:status | value = Saved 1 asset in 1 GDT
-expect role:button "No changes"
+expect role:status "Status" | value = Saved 1 asset in 1 GDT
+expect no #title-save
 
 # A changed checkbox counts, and the title bar's Save saves it. skip Low Ammo Vox is below the fold, so the form scrolls
 # first (a click on a hidden row goes nowhere).
@@ -37,13 +37,13 @@ wait 400
 key enter
 expect role:group "ar_an94.gdt has unsaved changes. Save or discard them before restoring its previous version."
 key ctrl-s
-expect role:status | value = Saved 1 asset in 1 GDT
-expect role:button "No changes"
+expect role:status "Status" | value = Saved 1 asset in 1 GDT
+expect no #title-save
 
 # Now it restores, naming the file and the time of the save, and says the replaced version is backed up too.
 key ctrl-shift-p
 type restore previous
 wait 400
 key enter
-expect role:status | value ^= Restored ar_an94.gdt to how it was before the save at
-expect role:status | value ~ The version it replaced is backed up too.
+expect role:status "Status" | value ^= Restored ar_an94.gdt to how it was before the save at
+expect role:status "Status" | value ~ The version it replaced is backed up too.

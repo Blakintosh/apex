@@ -2,7 +2,7 @@
 # middle-click closes a tab.
 
 timeout 40000
-expect role:status | value ~ Loaded
+expect #status-field-assets | value ~ /
 key ctrl-p
 type vm_an94_t7_reload
 key enter

@@ -10,15 +10,27 @@
 //!   pointer; the press that starts a drag counts as a jump;
 //! * pausing, a new clip and closing silence everything.
 //!
+//! Beyond the C# (the alias settings are read in [`aliases`](crate::aliases)):
+//!
+//! * a trigger picks a variant (by weight; uniform for CSV rows), a volume and a pitch in their ranges, then rolls the
+//!   row's Probability; a failed roll is a silent take, reported by [`NotetrackTimeline::last_outcome`];
+//! * the start delay runs in the mixer, so pausing, a seek, a new clip and closing drop a sound still waiting on it;
+//! * a looping row sustains only during playback, restarting rather than stacking when the clip wraps; a user move
+//!   (a step, a click, a drag, [`park`](NotetrackTimeline::park)) ends loops, and a loop it triggers plays once;
+//! * a Stop Sound or Stop looping sound action silences its alias (playing, looping or waiting);
+//! * an audition plays one marker by its GDT id without moving the playhead; repeat take replays each marker's first
+//!   take for timing comparisons, and solo lets one marker sound.
+//!
 //! [`TriggerState`] is the pure rule (marker indices out, no audio); [`NotetrackTimeline`] adds the markers' sound
 //! state, the random variant and volume, and the output.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::aliases::{SoundAliasIndex, SoundResolution};
 use crate::marker::{NotetrackMarker, NotetrackSource, SoundState, SoundVariant};
-use crate::output::NotetrackAudio;
+use crate::output::{NotetrackAudio, SoundPlay, tag_of};
 
 /// Slack for float frames, as the C# rules have it.
 const EPS: f64 = 1e-6;
@@ -195,9 +207,8 @@ impl SeededChooser {
     pub fn from_entropy() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as u64);
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         Self(nanos ^ n.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ u64::from(std::process::id()).rotate_left(32))
     }
@@ -221,7 +232,7 @@ impl Chooser for SeededChooser {
     }
 }
 
-/// A sound the timeline started: the marker, the file and the volume.
+/// A sound the timeline started: the marker, the variant and everything applied to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundStarted {
     /// The marker that sounded.
@@ -230,6 +241,134 @@ pub struct SoundStarted {
     pub variant: SoundVariant,
     /// The volume picked within the variant's range.
     pub volume: f32,
+    /// The pitch shift picked within the variant's range, in cents.
+    pub pitch_cents: f32,
+    /// The start delay applied.
+    pub delay: Duration,
+    /// It sustains until stopped (a loop during playback; an audition or a user move plays a loop once).
+    pub looping: bool,
+    /// The marker's remembered take was played again (repeat take on).
+    pub repeated: bool,
+    /// A dry sample: the first variant as recorded, nothing applied.
+    pub dry: bool,
+}
+
+impl SoundStarted {
+    /// One line for the diagnostics: which file played and what was applied ("fire_02.wav · vol 63% · pitch +12 ct").
+    #[must_use]
+    pub fn describe(&self) -> String {
+        let file = self.variant.path.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+        let mut parts = vec![file, format!("vol {}%", (self.volume * 100.0).round() as i32)];
+        if self.pitch_cents.abs() >= 0.5 {
+            parts.push(format!("pitch {:+} ct", self.pitch_cents.round() as i32));
+        }
+        if !self.delay.is_zero() {
+            parts.push(format!("delay {} ms", self.delay.as_millis()));
+        }
+        if self.looping {
+            parts.push("looping".to_owned());
+        }
+        if self.repeated {
+            parts.push("same take".to_owned());
+        }
+        if self.dry {
+            parts.push("dry".to_owned());
+        }
+        if !self.variant.approximations.is_empty() {
+            parts.push(format!("approximate: {}", self.variant.approximations.join(", ")));
+        }
+        parts.join("  \u{b7}  ")
+    }
+}
+
+/// What a marker did the last time it was triggered or auditioned, for the diagnostics.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SoundOutcome {
+    /// It played.
+    Started(SoundStarted),
+    /// A variant was picked, then its Probability roll said no (the take is silent by design).
+    SkippedByChance {
+        /// The variant picked.
+        variant: SoundVariant,
+        /// Its chance of playing.
+        chance: f32,
+    },
+    /// A Stop Sound or Stop looping sound action silenced its alias.
+    Stopped {
+        /// The alias stopped.
+        alias: String,
+    },
+    /// It can't be heard: pending, unknown alias, no raw file or undecodable.
+    Silent(SoundState),
+}
+
+/// The key a marker goes by for [`NotetrackTimeline::audition`], solo and takes: its GDT note id (`customnote3`), or an
+/// exported note's name; lower-cased.
+#[must_use]
+pub fn marker_key(m: &NotetrackMarker) -> String {
+    m.id.as_deref().unwrap_or(&m.label).trim().to_lowercase()
+}
+
+/// The alias a Stop Sound or Stop looping sound marker silences.
+fn stop_alias(m: &NotetrackMarker) -> Option<&str> {
+    m.action.as_deref().filter(|a| crate::notes::is_stop_sound_action(a))?;
+    m.param.as_deref().map(str::trim).filter(|p| !p.is_empty())
+}
+
+fn sound_tag(m: &NotetrackMarker) -> u64 {
+    tag_of(m.param.as_deref().unwrap_or(&m.label))
+}
+
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    /// Playback: a looping row sustains.
+    sustain_loops: bool,
+    /// An audition: plays even when the Probability roll says no, and replaces what the alias was playing.
+    force: bool,
+    /// The first variant as recorded.
+    dry: bool,
+}
+
+struct Take {
+    variant: SoundVariant,
+    volume: f32,
+    cents: f32,
+    passed: bool,
+    repeated: bool,
+}
+
+#[derive(Clone, Debug)]
+struct StoredTake {
+    path: PathBuf,
+    volume: f32,
+    cents: f32,
+    passed: bool,
+}
+
+/// The index of the variant to play: uniform (one `below` draw, as the C# picked) unless the weights differ, then
+/// weighted (one `unit` draw).
+fn pick(chooser: &mut dyn Chooser, variants: &[SoundVariant]) -> usize {
+    let weight = |v: &SoundVariant| if v.weight.is_finite() { v.weight.max(0.0) } else { 0.0 };
+    let first = weight(&variants[0]);
+    let total: f32 = variants.iter().map(weight).sum();
+    #[allow(clippy::float_cmp)]
+    let uniform = variants.iter().all(|v| weight(v) == first);
+    if uniform || total <= 0.0 {
+        return chooser.below(variants.len());
+    }
+    let mut r = chooser.unit() * total;
+    let mut last = 0;
+    for (i, v) in variants.iter().enumerate() {
+        let w = weight(v);
+        if w > 0.0 {
+            if r < w {
+                return i;
+            }
+            r -= w;
+            last = i;
+        }
+    }
+    last
 }
 
 /// The notetrack timeline under the xanim preview: the markers of the loaded clip and the sounds they play as the
@@ -244,6 +383,14 @@ pub struct NotetrackTimeline {
     /// Files the output could not decode. It reports each (it caches the failure), so the timeline keeps them and
     /// flags any marker built later (a reload, an alias resolving) that would use one.
     undecodable: HashSet<PathBuf>,
+    /// Play each marker's first take again (variant, volume, pitch, chance), for timing comparisons.
+    repeat_take: bool,
+    /// The remembered takes by [`marker_key`]; a take whose file the marker no longer has is picked afresh.
+    takes: HashMap<String, StoredTake>,
+    /// Only this marker sounds (by [`marker_key`]).
+    solo: Option<String>,
+    /// What each marker did last, by [`marker_key`].
+    outcomes: HashMap<String, SoundOutcome>,
 }
 
 impl NotetrackTimeline {
@@ -258,6 +405,10 @@ impl NotetrackTimeline {
             last_frame_index: 0,
             generation: 0,
             undecodable: HashSet::new(),
+            repeat_take: false,
+            takes: HashMap::new(),
+            solo: None,
+            outcomes: HashMap::new(),
         }
     }
 
@@ -265,6 +416,14 @@ impl NotetrackTimeline {
     #[must_use]
     pub fn markers(&self) -> &[NotetrackMarker] {
         &self.markers
+    }
+
+    /// Follow a silent editor seek. In particular, parking on frame zero must not fire startup
+    /// notes or count as a scrub across the intervening frames. Like any seek it drops sounds still waiting on their
+    /// start delay and ends loops; one-shots already sounding play out.
+    pub fn park(&mut self, frame: f64) {
+        self.audio.cancel_pending();
+        self.state.stand_on(Some(frame));
     }
 
     /// The clip's last frame (the timeline spans 0..=last).
@@ -276,7 +435,8 @@ impl NotetrackTimeline {
     /// Shows a clip's markers, the preview standing on `current_frame` (showing them is not a move). Sound markers
     /// start pending; with `has_aliases` false they are unknown aliases at once, otherwise the host looks them up
     /// ([`pending_aliases`](Self::pending_aliases), [`apply_resolutions`](Self::apply_resolutions)) with the
-    /// generation this returns, so a result for a clip since replaced is dropped.
+    /// generation this returns, so a result for a clip since replaced is dropped. Silences everything; remembered
+    /// takes are kept (a take is only reused while its marker still has that file).
     pub fn load(
         &mut self,
         markers: Vec<NotetrackMarker>,
@@ -289,7 +449,66 @@ impl NotetrackTimeline {
         self.state.stand_on(Some(current_frame));
         self.state.forget_heard();
         self.last_frame_index = last_frame;
-        let mut list: Vec<NotetrackMarker> = markers.into_iter().map(|m| self.without_undecodable(m)).collect();
+        self.outcomes.clear();
+        self.markers = self.prepared(markers, has_aliases, &HashMap::new());
+        self.generation
+    }
+
+    /// The GDT entry's actions changed (an edit) on the same clip: new markers, same clip and frame. Unlike
+    /// [`load`](Self::load) nothing is silenced and nothing already resolved is looked up again: a marker whose alias
+    /// any current marker has resolved takes that result, so moving one action leaves every other sound (and the
+    /// generation) as it was. Only an alias no marker plays any more is stopped (a removed loop). Returns the
+    /// generation to resolve the still-pending aliases with.
+    pub fn reload(&mut self, markers: Vec<NotetrackMarker>, has_aliases: bool) -> u64 {
+        let frame = self.state.last_frame().unwrap_or(0.0);
+        self.state.stand_on(Some(frame));
+        self.state.forget_heard();
+        let known: HashMap<String, (SoundState, Vec<SoundVariant>)> = self
+            .markers
+            .iter()
+            .filter(|m| m.is_sound() && m.sound_state != SoundState::Pending)
+            .filter_map(|m| Some((m.param.as_deref()?.to_lowercase(), (m.sound_state, m.variants.clone()))))
+            .collect();
+        let aliases = |list: &[NotetrackMarker]| -> HashSet<String> {
+            list.iter().filter(|m| m.is_sound()).filter_map(|m| m.param.as_deref()).map(str::to_lowercase).collect()
+        };
+        let before = aliases(&self.markers);
+        let list = self.prepared(markers, has_aliases, &known);
+        for gone in before.difference(&aliases(&list)) {
+            self.audio.stop_tag(tag_of(gone));
+        }
+        // Moving an action preserves its take. Reusing the slot for another alias
+        // must discard it, even if both aliases point at the same WAV.
+        let previous: HashMap<_, _> = self.markers.iter().map(|m| (marker_key(m), sound_tag(m))).collect();
+        let retained: HashSet<_> = list.iter().filter_map(|m| {
+            let key = marker_key(m);
+            (previous.get(&key) == Some(&sound_tag(m))).then_some(key)
+        }).collect();
+        self.outcomes.retain(|k, _| retained.contains(k));
+        self.takes.retain(|k, _| retained.contains(k));
+        self.markers = list;
+        self.generation
+    }
+
+    /// Markers sorted for the timeline, with what is already known applied.
+    fn prepared(
+        &self,
+        markers: Vec<NotetrackMarker>,
+        has_aliases: bool,
+        known: &HashMap<String, (SoundState, Vec<SoundVariant>)>,
+    ) -> Vec<NotetrackMarker> {
+        let mut list: Vec<NotetrackMarker> = markers
+            .into_iter()
+            .map(|mut m| {
+                if m.sound_state == SoundState::Pending
+                    && let Some((state, variants)) = m.param.as_deref().and_then(|a| known.get(&a.to_lowercase()))
+                {
+                    m.sound_state = *state;
+                    m.variants.clone_from(variants);
+                }
+                self.without_undecodable(m)
+            })
+            .collect();
         list.sort_by_key(|m| (m.frame, m.source)); // stable, as OrderBy/ThenBy is
         if !has_aliases {
             for m in &mut list {
@@ -298,14 +517,7 @@ impl NotetrackTimeline {
                 }
             }
         }
-        self.markers = list;
-        self.generation
-    }
-
-    /// The GDT entry's actions changed (an edit): new markers, same clip and frame, nothing reloaded.
-    pub fn reload(&mut self, markers: Vec<NotetrackMarker>, has_aliases: bool) -> u64 {
-        let frame = self.state.last_frame().unwrap_or(0.0);
-        self.load(markers, self.last_frame_index, has_aliases, frame)
+        list
     }
 
     /// Drops the clip.
@@ -315,6 +527,8 @@ impl NotetrackTimeline {
         self.state.stand_on(None);
         self.markers.clear();
         self.last_frame_index = 0;
+        self.outcomes.clear();
+        self.takes.clear();
     }
 
     /// The distinct aliases of the markers still pending (case-insensitive), for the host to resolve off the UI thread.
@@ -376,28 +590,170 @@ impl NotetrackTimeline {
     /// Playback started on `frame`.
     pub fn playback_started(&mut self, frame: f64) -> Vec<SoundStarted> {
         let hits = self.state.playback_started(&self.markers, frame);
-        self.play_all(&hits)
+        self.play_all(&hits, true)
     }
 
-    /// The preview's frame moved to `frame`; see [`TriggerState::frame_changed`]. Returns what started.
+    /// The preview's frame moved to `frame`; see [`TriggerState::frame_changed`]. Returns what started. A user move
+    /// (`from_clock` false) is a seek first: sounds still waiting on their start delay are dropped and loops end, and
+    /// a looping row it triggers plays once.
     pub fn frame_changed(&mut self, frame: f64, from_clock: bool) -> Vec<SoundStarted> {
+        if !from_clock {
+            self.audio.cancel_pending();
+        }
         let hits = self.state.frame_changed(&self.markers, self.last_frame_index, frame, from_clock);
-        self.play_all(&hits)
+        self.play_all(&hits, from_clock)
     }
 
-    fn play_all(&mut self, hits: &[usize]) -> Vec<SoundStarted> {
+    /// Plays only the marker `key` names (its GDT note id, see [`marker_key`]) as playback would, its loop once and
+    /// its Probability roll ignored, without moving the playhead or touching what the trigger rules remember. Solo
+    /// does not apply. With repeat take on it plays the marker's remembered take. Replaces what that alias was
+    /// playing. False when no such marker can be heard ([`last_outcome`](Self::last_outcome) says why).
+    pub fn audition(&mut self, key: &str) -> bool {
+        self.audition_with(key, Mode { force: true, ..Mode::default() })
+    }
+
+    /// [`audition`](Self::audition) as a dry sample: the first variant as recorded, full volume, no pitch, delay or
+    /// loop (to tell the alias's settings from the file).
+    pub fn audition_dry(&mut self, key: &str) -> bool {
+        self.audition_with(key, Mode { force: true, dry: true, ..Mode::default() })
+    }
+
+    fn audition_with(&mut self, key: &str, mode: Mode) -> bool {
+        let key = key.trim().to_lowercase();
+        let Some(i) = self.markers.iter().position(|m| marker_key(m) == key) else { return false };
+        self.sound(i, mode).is_some()
+    }
+
+    /// Plays each marker's first take again on every trigger (the same variant, volume, pitch and chance outcome),
+    /// so a retimed action can be compared with what it was. Turning it on or off forgets the takes.
+    pub fn set_repeat_take(&mut self, on: bool) {
+        if self.repeat_take != on {
+            self.repeat_take = on;
+            self.takes.clear();
+        }
+    }
+
+    /// True while takes repeat.
+    #[must_use]
+    pub fn repeat_take(&self) -> bool {
+        self.repeat_take
+    }
+
+    /// Forgets the remembered takes: the next trigger of each marker picks afresh (and, with repeat take on, is
+    /// remembered in turn).
+    pub fn fresh_take(&mut self) {
+        self.takes.clear();
+    }
+
+    /// Only the marker `key` names sounds (its starts and stops); `None` lets every marker sound again. Auditions
+    /// ignore it. Does not silence what is already playing.
+    pub fn set_solo(&mut self, key: Option<String>) {
+        self.solo = key.map(|k| k.trim().to_lowercase());
+    }
+
+    /// The soloed marker's key.
+    #[must_use]
+    pub fn solo(&self) -> Option<&str> {
+        self.solo.as_deref()
+    }
+
+    /// What the marker `key` names did the last time it was triggered or auditioned on this clip.
+    #[must_use]
+    pub fn last_outcome(&self, key: &str) -> Option<&SoundOutcome> {
+        self.outcomes.get(&key.trim().to_lowercase())
+    }
+
+    fn play_all(&mut self, hits: &[usize], sustain_loops: bool) -> Vec<SoundStarted> {
         let mut started = Vec::new();
         for &i in hits {
-            let marker = &self.markers[i];
-            if marker.sound_state != SoundState::Playable || marker.variants.is_empty() {
+            let key = marker_key(&self.markers[i]);
+            if self.solo.as_ref().is_some_and(|s| *s != key) {
                 continue;
             }
-            let variant = marker.variants[self.chooser.below(marker.variants.len())].clone();
-            let volume = variant.volume_min + self.chooser.unit() * (variant.volume_max - variant.volume_min);
-            self.audio.play(&variant.path, volume);
-            started.push(SoundStarted { marker: marker.clone(), variant, volume });
+            if let Some(alias) = stop_alias(&self.markers[i]).map(str::to_owned) {
+                self.audio.stop_tag(tag_of(&alias));
+                self.outcomes.insert(key, SoundOutcome::Stopped { alias });
+                continue;
+            }
+            if let Some(s) = self.sound(i, Mode { sustain_loops, ..Mode::default() }) {
+                started.push(s);
+            }
         }
         started
+    }
+
+    /// Plays marker `i` as `mode` says, recording the outcome.
+    fn sound(&mut self, i: usize, mode: Mode) -> Option<SoundStarted> {
+        let key = marker_key(&self.markers[i]);
+        let marker = &self.markers[i];
+        if marker.sound_state != SoundState::Playable || marker.variants.is_empty() {
+            if marker.is_sound() {
+                self.outcomes.insert(key, SoundOutcome::Silent(marker.sound_state));
+            }
+            return None;
+        }
+        let take = if mode.dry {
+            Take { variant: marker.variants[0].clone(), volume: 1.0, cents: 0.0, passed: true, repeated: false }
+        } else {
+            self.take(i, &key)
+        };
+        if !take.passed && !mode.force {
+            let chance = take.variant.chance;
+            self.outcomes.insert(key, SoundOutcome::SkippedByChance { variant: take.variant, chance });
+            return None;
+        }
+        let marker = &self.markers[i];
+        let tag = sound_tag(marker);
+        let looping = take.variant.looping && mode.sustain_loops && !mode.dry;
+        let delay =
+            if mode.dry { Duration::ZERO } else { Duration::from_millis(u64::from(take.variant.start_delay_ms)) };
+        if looping || mode.force {
+            self.audio.stop_tag(tag); // a loop restarted (the clip wrapped) or an audition repeated never stacks
+        }
+        self.audio.play_sound(&SoundPlay {
+            path: take.variant.path.clone(),
+            volume: take.volume,
+            rate: SoundVariant::rate_for_cents(take.cents),
+            delay,
+            looping,
+            tag,
+        });
+        let started = SoundStarted {
+            marker: marker.clone(),
+            variant: take.variant,
+            volume: take.volume,
+            pitch_cents: take.cents,
+            delay,
+            looping,
+            repeated: take.repeated,
+            dry: mode.dry,
+        };
+        self.outcomes.insert(key, SoundOutcome::Started(started.clone()));
+        Some(started)
+    }
+
+    /// The variant, volume, pitch and chance roll for marker `i`: its remembered take when repeating, else drawn in
+    /// that order (the variant and volume draws are the C#'s; pitch and chance draw only when the row has them).
+    fn take(&mut self, i: usize, key: &str) -> Take {
+        let variants = &self.markers[i].variants;
+        if self.repeat_take
+            && let Some(t) = self.takes.get(key)
+            && let Some(v) = variants.iter().find(|v| v.path == t.path)
+        {
+            return Take { variant: v.clone(), volume: t.volume, cents: t.cents, passed: t.passed, repeated: true };
+        }
+        let variant = variants[pick(self.chooser.as_mut(), variants)].clone();
+        let volume = variant.volume_min + self.chooser.unit() * (variant.volume_max - variant.volume_min);
+        let cents = if variant.pitch_max > variant.pitch_min {
+            variant.pitch_min + self.chooser.unit() * (variant.pitch_max - variant.pitch_min)
+        } else {
+            variant.pitch_min
+        };
+        let passed = variant.chance >= 1.0 || self.chooser.unit() < variant.chance;
+        if self.repeat_take {
+            self.takes.insert(key.to_owned(), StoredTake { path: variant.path.clone(), volume, cents, passed });
+        }
+        Take { variant, volume, cents, passed, repeated: false }
     }
 
     /// A file the output could not decode: that variant is dropped, and a marker left with none is flagged as silent,
@@ -423,7 +779,7 @@ impl NotetrackTimeline {
         m
     }
 
-    /// Stops every sound (pause, stop, a new clip).
+    /// Stops every sound (pause, stop, a new clip): playing, looping, waiting on a start delay or still queued.
     pub fn silence(&self) {
         self.audio.stop_all();
     }

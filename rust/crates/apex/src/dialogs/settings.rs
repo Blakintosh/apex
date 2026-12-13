@@ -1,7 +1,8 @@
 //! Settings (Tools > Settings…): Apex's own preferences, new in the port (0.4.4 had none). A change is kept as it is made.
 //!
 //! Preview: the default viewhands an animation's preview draws when nothing else names any, and whether they win over
-//! the weapon's `handModel` (ap_render's `hand_candidates` sets the order).
+//! the weapon's `handModel` (ap_render's `hand_candidates` sets the order). A preview's own Viewhands flyout sets the
+//! same default (Set as default); its per-tab choices (camera, hands, weapon) stay with the tab and never touch a GDT.
 
 use std::rc::Rc;
 
@@ -10,6 +11,17 @@ use titanium::prelude::*;
 use crate::editor::widgets::{kind_dot, suggestions};
 use crate::persist::settings;
 use crate::workbench::Workbench;
+
+/// The default field's hint.
+pub const HANDS_HINT: &str = "Drawn on an animation whose previewModel isn't a usable xmodel, when it fits the anim's skeleton. Set it here or with Set as default in a preview's Viewhands flyout.";
+
+/// The order an animation preview looks for viewhands in, as the switch sets it (ap_render's `choose_hands`).
+pub fn hands_order(prefer_default: bool) -> String {
+    let (first, second) = if prefer_default { ("your default", "the weapon's handModel") } else { ("the weapon's handModel", "your default") };
+    format!(
+        "Order: viewhands chosen in that preview, the animation's previewModel, {first}, {second}, the previewModel most anims on its skeleton use, then the last you chose. Hands that don't fit the skeleton are skipped, and the preview says why."
+    )
+}
 
 /// What the field says about a name typed: `None` when it can be kept. Without an install nothing can be checked, so
 /// any name is kept.
@@ -112,17 +124,18 @@ impl Workbench {
             let s = state.read(cx);
             let this = state.clone();
             let smooth = state.clone();
-            let body = vstack()
+            let mut body = vstack()
                 .gap(Space::S3)
                 .child(text(Text::Subhead, "Preview"))
                 .child(
                     Field::new("Default viewhands", s.hands.clone())
                         .error(s.error.clone())
-                        .hint("Drawn on an animation that names no previewModel, when nothing was picked in the preview this session."),
+                        .hint(HANDS_HINT),
                 )
                 .child(Checkbox::new("settings-prefer-default", "Prefer my default over the weapon's handModel", s.prefer).on_toggle(
                     move |on, window, cx| this.update(cx, |s, cx| s.set_prefer(on, window, cx)),
                 ))
+                .child(text(Text::Caption, hands_order(s.prefer)).fg(Fg::Subtle))
                 .child(text(Text::Subhead, "Display"))
                 .child(
                     Field::new(
@@ -132,7 +145,45 @@ impl Workbench {
                     )
                     .hint("Sharper on OLED screens. Off uses Windows' ClearType."),
                 );
-            DialogSpec::message("Settings", body, "Close").on_close(super::refocus(&back))
+            body = body.child(text(Text::Subhead, "Extensions"));
+            let saved = settings::snapshot(cx);
+            let installed = s.document.as_ref().map(|d| d.read(cx).installed_extensions.manifests()).unwrap_or_default();
+            if installed.is_empty() {
+                body = body.child(text(Text::Body, "No extensions found."));
+            }
+            for (index, manifest) in installed.iter().enumerate() {
+                let id = manifest.id.clone();
+                let enabled = !saved.disabled_extensions.contains(&id);
+                let label = format!("{} ({id})", manifest.display_title());
+                body = body.child(Checkbox::new(("extension", index), label, enabled).on_toggle(move |on, window, cx| {
+                    keep(cx, |u| {
+                        if on {
+                            u.disabled_extensions.remove(&id);
+                        } else {
+                            u.disabled_extensions.insert(id.clone());
+                        }
+                    });
+                    window.refresh();
+                }));
+            }
+            let providers: Vec<_> = installed.iter().filter(|m| m.provides_recoil()).collect();
+            if providers.len() > 1 {
+                body = body.child(text(Text::Subhead, "Preferred recoil provider"));
+                body = body.child(Radio::new("provider-auto", "Automatic", saved.recoil_provider.is_none()).on_pick(|window, cx| {
+                    keep(cx, |u| u.recoil_provider = None);
+                    window.refresh();
+                }));
+                for (index, manifest) in providers.iter().enumerate() {
+                    let id = manifest.id.clone();
+                    let selected = saved.recoil_provider.as_ref() == Some(&id);
+                    body = body.child(Radio::new(("provider", index), id.clone(), selected).on_pick(move |window, cx| {
+                        keep(cx, |u| u.recoil_provider = Some(id.clone()));
+                        window.refresh();
+                    }));
+                }
+            }
+            let scroll = vstack().max_height(ListHeight::Tall).scroll("settings-scroll").child(body);
+            DialogSpec::message("Settings", scroll, "Close").on_close(super::refocus(&back))
         });
     }
 }
@@ -140,6 +191,15 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_order_follows_the_switch() {
+        let on = hands_order(true);
+        assert!(on.find("your default") < on.find("handModel"));
+        let off = hands_order(false);
+        assert!(off.find("handModel") < off.find("your default"));
+        assert!(on.starts_with("Order: viewhands chosen in that preview, the animation's previewModel"));
+    }
 
     #[test]
     fn a_default_viewhands_name_is_kept_when_it_is_empty_unchecked_or_an_xmodel() {

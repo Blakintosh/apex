@@ -1,0 +1,73 @@
+# AP-SHELL-24, -26: nothing moves while the install loads, when an asset opens, or when switching asset types. Every
+# pane is drawn at its saved size on the first frame; this marks the lines between them then, and checks each is
+# where it was once the GDTs are in, with a model open, with an xanim open, and with
+# a filter set. A pane that grew or shrank would move one of these lines.
+
+mark #explorer-split
+mark #preview-split
+mark #preview-maximize
+mark role:button "Group by"
+mark role:textinput "Name filter"
+mark role:textinput "Values filter"
+mark role:button "Clear"
+mark #title-undo
+mark #title-search
+
+# The install is in.
+timeout 15000
+expect role:rowheader "ar_an94"
+expect role:tree "Assets"
+expect #explorer-split | moved 0 0
+expect #preview-split | moved 0 0
+expect #preview-maximize | moved 0 0
+expect role:button "Group by" | moved 0 0
+expect role:textinput "Name filter" | moved 0 0
+expect role:textinput "Values filter" | moved 0 0
+expect role:button "Clear" | moved 0 0
+expect #title-undo | moved 0 0
+expect #title-search | moved 0 0
+
+# A model opens: the preview renders in the row it already had.
+key ctrl-p
+type wpn_t7_loot_ar_an94_view_meme
+key enter
+expect role:tab "wpn_t7_loot_ar_an94_view_meme"
+expect #preview-render-options
+expect #explorer-split | moved 0 0
+expect #preview-split | moved 0 0
+expect #preview-maximize | moved 0 0
+expect role:button "Group by" | moved 0 0
+expect role:textinput "Name filter" | moved 0 0
+expect role:textinput "Values filter" | moved 0 0
+expect #title-undo | moved 0 0
+expect #title-search | moved 0 0
+
+# The same preview and asset list stay put when the editor switches to an animation.
+mark role:tree "Assets"
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+expect role:row "Sound · fly_an94_mag_out"
+expect #preview-render-options
+expect #explorer-split | moved 0 0
+expect #preview-split | moved 0 0
+expect #preview-maximize | moved 0 0
+expect role:button "Group by" | moved 0 0
+expect role:tree "Assets" | moved 0 0
+expect role:textinput "Name filter" | moved 0 0
+expect role:textinput "Values filter" | moved 0 0
+expect #title-search | moved 0 0
+
+# A filter is set: the list narrows inside its own room.
+click role:textinput "Types filter"
+type xmodel
+expect role:textinput "Types filter" | value = xmodel
+expect #preview-split | moved 0 0
+expect role:button "Group by" | moved 0 0
+expect role:textinput "Name filter" | moved 0 0
+expect role:textinput "Values filter" | moved 0 0
+expect role:button "Clear" | moved 0 0
+click role:button "Clear"
+expect role:textinput "Types filter" | value =
+expect role:textinput "Name filter" | moved 0 0

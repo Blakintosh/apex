@@ -1,4 +1,4 @@
-//! Record lists (`"key": "wtKick#"`): their columns, row checks, unique columns and combined columns.
+//! Record lists (`"key": "myList#"`): their columns, row checks, unique columns and combined columns.
 
 use ap_gdf::PropertyKind;
 use ap_gdf::ci::{CiSet, eq_ignore_case};
@@ -21,7 +21,7 @@ impl Reader<'_> {
         let pattern = r.get("key").and_then(Node::as_str).filter(|p| p.ends_with('#') && is_key(&p[..p.len() - 1]));
         let Some(pattern) = pattern.map(str::to_owned) else {
             self.skip(format!(
-                "a record list in {section} has no key, or one that isn't a key name ending in # (wtKick#), so it \
+                "a record list in {section} has no key, or one that isn't a key name ending in # (myList#), so it \
                  was left out."
             ));
             return None;

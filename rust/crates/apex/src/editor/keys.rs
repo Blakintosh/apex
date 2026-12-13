@@ -6,11 +6,11 @@ use titanium::actions::{FocusHandle, Focusable as _};
 use titanium::prelude::*;
 
 use super::AssetEditor;
-use super::form::{self, Line};
+use super::deck::{self, DeckLine};
 use super::widgets::Widget;
 
 impl AssetEditor {
-    /// Property `i`'s editor's focus handle (a toggle has none).
+    /// Property `i`'s editor's focus handle, including switches in a flag grid.
     pub(super) fn widget_focus(&self, i: usize, cx: &App) -> Option<FocusHandle> {
         if self.parts.contains_key(&i) {
             return self.first_part_focus(i, cx);
@@ -25,7 +25,7 @@ impl AssetEditor {
             Widget::Color(f) => f.read(cx).focus_handle(cx),
             Widget::Lines(f, _) => f.read(cx).focus_handle(cx),
             Widget::Slots(f) => f.read(cx).focus_handle(cx),
-            Widget::Toggle(_) => return None,
+            Widget::Toggle(handle) => handle.clone(),
         })
     }
 
@@ -56,16 +56,18 @@ impl AssetEditor {
         }
         let Some(current) = self.focused_prop(window, cx) else { return false };
         let Some(from) = self.line_of(current) else { return false };
-        let component = match &self.lines[from] {
-            Line::Vector(parts) => parts.iter().position(|&p| p == current).unwrap_or(0),
-            _ => 0,
-        };
+        // Which box of a vector, or which row of a row of LOD cards.
+        let mut component = self.deck.get(from).map_or(0, |l| deck::component_of(l, current));
         let mut from = from;
         loop {
-            // A record table owns the arrows; a disabled row or a toggle can't take the keyboard.
+            // A record table owns the arrows; a disabled row can't take the keyboard.
             let table = |p: usize| self.form.props[p].ext.is_some_and(|s| s.list);
-            let Some((k, p)) = form::walk_target(&self.lines, from, component, down, &table) else { return false };
+            let Some((k, p)) = deck::walk_target(&self.deck, from, component, down, &table) else { return false };
             from = k;
+            // In a row of cards the walk goes on from the row it reached; a vector keeps the box it came with.
+            if let Some(line @ DeckLine::LodRow(_)) = self.deck.get(k) {
+                component = deck::component_of(line, p);
+            }
             self.list.reveal(k);
             self.ensure_widget(p, window, cx);
             if self.states[p].disabled || self.widget_focus(p, cx).is_none() {

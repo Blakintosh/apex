@@ -62,6 +62,42 @@ fn ap_save_01_nothing_to_save_a_problem_or_a_write() {
 }
 
 #[test]
+fn ap_save_15_a_failed_save_keeps_every_edit_and_retry_plans_the_same_files() {
+    use ap_model::plan::{FileOutcome, FileStatus};
+    let mut s = store();
+    let (gun, nade) = (s.find("gun").unwrap(), s.find("nade").unwrap());
+    s.set_value(gun, "damage", Some("45"), false, Timestamp(1));
+    s.set_value(nade, "fuse", Some("4"), false, Timestamp(2));
+    let plan = s.plan_save(Some(Path::new(BO3)), &[]);
+    let paths = |p: &ap_model::plan::SavePlan| p.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+    assert_eq!(plan.files.len(), 2, "both GDTs have changes");
+    // Neither file was written (locked, read-only, the disk full): nothing is committed.
+    let outcomes: Vec<FileOutcome<'_>> = plan
+        .files
+        .iter()
+        .map(|_| FileOutcome { status: FileStatus::NotSaved, stamp: None, splice: None, removed: false })
+        .collect();
+    let commit = s.commit_save(&plan, &outcomes);
+    assert!(commit.saved.is_empty());
+    assert!(s.record(gun).has_session_edits() && s.record(nade).has_session_edits(), "the edits are still here");
+    assert_eq!(s.value(gun, "damage"), Some("45"));
+    // Retry plans the same GDTs again, through the same checks (the stamps a save expects are unchanged).
+    let again = s.plan_save(Some(Path::new(BO3)), &[]);
+    assert_eq!(paths(&again), paths(&plan));
+    assert_eq!(plan_verdict(&again), PlanVerdict::Write);
+}
+
+#[test]
+fn ap_save_15_retry_waits_for_a_running_save_and_a_clean_save_retires_it() {
+    // Retry goes through the same gate as Ctrl+S (`Persist::is_save_running`): never a second write at once.
+    assert!(!save_may_begin(true, false), "a save is running: Retry would write twice");
+    assert!(RETRY_WAITS.contains("still here"));
+    assert!(clears_retry(false, false), "everything planned was written");
+    assert!(!clears_retry(true, false), "a file still failed: its Retry stays");
+    assert!(!clears_retry(false, true), "a conflict is still open");
+}
+
+#[test]
 fn ap_save_03_sample_data_refuses_to_save_with_its_line() {
     assert_eq!(save_start(false, true), SaveStart::Sample(SAMPLE_DATA));
     assert_eq!(

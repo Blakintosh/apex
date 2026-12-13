@@ -1,13 +1,14 @@
 {
-  "schema": "gscode.components/0",
+  "schema": "bo3mt.components/1",
   "release": "apex",
   "repo": "Blakintosh/apex",
-  "about": "What an installer installs. Paths are relative to the BO3 folder. The component shares the release version (<Version> in Apex.Editor.csproj). The zip holds one file, bin/Apex.exe; in Replace mode it installs as bin/asseteditor_modtools.exe (the Asset Property Editor is backed up), in Alongside mode as itself. release.ps1 refuses to pack unless the zip holds exactly the files named here, then writes this into the zip as apex.json with the version and each file's size and SHA-256. The schema is described in gscode-installer's design (components, capabilities, receipts).",
+  "about": "What an installer installs. Paths are relative to the BO3 folder. The component shares the release version (version in rust/crates/apex/Cargo.toml). The zip holds one file, bin/Apex.exe; in Replace mode it installs as bin/asseteditor_modtools.exe (the Asset Property Editor is backed up), in Alongside mode as itself. cargo xtask release refuses to pack unless the zip holds exactly the files named here, then writes this into the zip as apex.json with the version and each file's size and SHA-256. The schema (bo3mt.components/1) is described in gscode-installer's design (components, capabilities, receipts).",
   "components": [
     {
       "id": "apex",
       "name": "Apex",
       "summary": "Edit GDT assets with live previews.",
+      "provides": ["editor.apex-ext@1"],
       "busy": ["Apex.exe", "asseteditor_modtools.exe"],
       "options": [
         {

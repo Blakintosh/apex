@@ -15,13 +15,19 @@ use crate::commands::{Command, act};
 
 impl Pane {
     /// The image view (AP-PREV-09 to -11).
-    pub(super) fn image_element(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn image_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // The image's loader: a faint shimmer of dithered texels over the empty checkerboard, faded away when the image
+        // is in (an image already shown is left alone while the next decodes).
+        let own = self.own_loader(cx);
         let Some(view) = &self.image else { return vstack().into_any_element() };
         let mut frame = ViewportFrame::new("preview-image").body(CheckerImage::new("preview-image-bitmap", view.shown.clone()).margin(10.).down_only());
+        if own.shown {
+            frame = frame.cover(self.loader_canvas("preview-image-loader", LoaderMotif::Texels, own));
+        }
         if self.loading_shown {
-            frame = frame.center(OverlayText::new(self.loading_text.clone()).fg(Fg::Muted));
+            frame = frame.center(self.status_pill(true, own));
         } else if let Some(e) = &self.error {
-            frame = frame.center(OverlayText::new(e.clone()).lines(4));
+            frame = frame.center(self.error_element("preview-image-error", e, None, false, cx));
         }
         let this = cx.entity();
         let options = ChannelMode::ALL.iter().map(|m| (SharedString::from(m.pill().0), SharedString::from(m.pill().1))).collect();
@@ -38,9 +44,11 @@ impl Pane {
             .into_any_element()
     }
 
-    /// A material's slots: cards that wrap, scrolling past 128 px (AP-PREV-14, -16).
-    pub(super) fn slots_element(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.slots.is_empty() {
+    /// The tile opens the asset. Its eye switches the existing subject picker to the
+    /// image in place, preserving the material pane and its camera on the way back.
+    pub(super) fn slots_element(&self, strip: super::slots::Strip, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::slots::Strip;
+        if self.slots.is_empty() || strip == Strip::Hidden {
             return None;
         }
         let tiles = self
@@ -50,8 +58,34 @@ impl Pane {
             .map(|(i, s)| {
                 let hub = self.hub.clone();
                 let name = s.name.clone();
-                let mut tile = ImageTile::new(("preview-slot", i), s.label.clone(), s.name.clone(), s.status.clone()).image(s.thumb.clone()).tooltip(s.tip()).disabled(!s.can_open);
+                let label = if strip == Strip::Compact { s.label.strip_suffix(" Map").unwrap_or(&s.label) } else { &s.label };
+                let mut tile = ImageTile::new(("preview-slot", i), label.to_owned(), s.name.clone(), s.status.clone())
+                    .image(s.thumb.clone())
+                    .tooltip(format!("{} · {}\n{}", s.label, s.status, s.tip()))
+                    .disabled(!s.can_open);
+                if strip == Strip::Compact {
+                    tile = tile.compact();
+                }
                 if s.can_open {
+                    let target = self.document.read(cx).store.find_typed("image", &name);
+                    if let Some(record) = target
+                        && let Some(h) = self.hub.upgrade()
+                        && h.read(cx).locked_name().is_none()
+                        && h.read(cx).subjects.iter().any(|s| s.record == record)
+                    {
+                        let inspect = self.hub.clone();
+                        tile = tile.action(
+                            IconButton::new(("inspect-slot", i), Icon::Eye, format!("Preview {} · {}", s.label, s.name))
+                                .size(ControlSize::Compact)
+                                .on_click(move |_, window, cx| {
+                                    inspect.update(cx, |hub, cx| {
+                                        if let Some(at) = hub.subjects.iter().position(|s| s.record == record) {
+                                            hub.choose(at, window, cx);
+                                        }
+                                    }).ok();
+                                }),
+                        );
+                    }
                     let doc = self.document.clone();
                     tile = tile.on_click(move |_, window, cx| {
                         let Some(id) = doc.read(cx).store.find_typed("image", &name) else { return };
@@ -62,8 +96,8 @@ impl Pane {
                 tile
             })
             .collect();
-        let _ = cx;
-        Some(ImageTiles::new("preview-slots", tiles).into_any_element())
+        let row_height = if strip == Strip::Compact { 40. } else { 116. };
+        Some(ImageTiles::new("preview-slots", tiles).max_height(row_height).into_any_element())
     }
 
     /// The recoil preview (AP-PREV-63 to -68).
@@ -88,66 +122,77 @@ impl Pane {
             body = body.child(viewport(&v.handle).focus(&self.focus_view).on_input(move |e, _, cx| input.update(cx, |p, cx| p.input(e, cx))));
         }
         let mut frame = ViewportFrame::new("preview-recoil").body(body.child(overlay));
-        if self.view.is_some() && self.caption.is_some() {
-            frame = frame.top_left(self.lighting_chip(cx));
+        if self.view.is_some()
+            && self.caption.is_some()
+            && let Some(chip) = self.render_options_chip()
+        {
+            frame = frame.top_right(chip);
         }
         if let Some(recovering) = &self.recovering {
             frame = frame.center(OverlayText::new(recovering.clone()).fg(Fg::Muted));
         }
         if self.loading_shown {
-            frame = frame.bottom_left(OverlayText::new(self.loading_text.clone()));
+            frame = frame.bottom_left(OverlayStatus::new(self.loading_text.clone()));
         }
         if !self.loading_shown
             && let Some(e) = &self.error
         {
-            let tip = r.error_detail.clone().unwrap_or_else(|| e.clone());
-            frame = frame.bottom_left(OverlayText::new(e.clone()).lines(3).tooltip("preview-recoil-error", tip));
+            // Over the spray, so one quiet line: the headline, the raw words (and the renderer's) on hover.
+            let f = text::friendly_error(e);
+            let tip = match &r.error_detail {
+                Some(d) if d.trim() != f.detail => format!("{}\n{d}", f.detail),
+                _ => f.detail.clone(),
+            };
+            frame = frame.bottom_left(OverlayText::new(f.line()).lines(3).tooltip("preview-recoil-error", tip));
         }
         // The composition's caption goes to the log; only a problem shows (one amber chip).
         if let Some((label, tip)) = self.problem_chip() {
             frame = frame.bottom_right(super::pane_view::problem_chip(label, tip));
         }
+        let mut question_card = None;
         if let (Some((q, details)), Some(id)) = (&question, &ext_id) {
             let (load, dont, more) = (hub.clone(), hub.clone(), hub.clone());
             let (id1, id2, id3) = (id.clone(), id.clone(), id.clone());
             let (focus1, focus2) = (self.focus_root.clone(), self.focus_root.clone());
-            let mut card = vstack()
-                .gap(Space::S2)
-                .child(text(Text::Subhead, q.title.clone()))
+            let mut prose = vstack()
+                .gap(Space::S1_5)
+                .pad(Space::S3)
+                .child(text(Text::BodyStrong, q.title.clone()))
                 .child(text(Text::Caption, ap_ext::sim::question::LEAD).fg(Fg::Muted))
                 .child(hstack().gap(Space::S2).child(text(Text::Caption, "Extension").fg(Fg::Subtle)).child(text(Text::Caption, q.extension_line())))
                 .child(hstack().gap(Space::S2).child(text(Text::Caption, "File").fg(Fg::Subtle)).child(text(Text::MonoSmall, q.file_name.clone())));
             if let Some(change) = &q.change {
-                card = card.child(text(Text::Caption, change.clone()));
+                prose = prose.child(text(Text::Caption, change.clone()));
             }
-            card = card.child(
-                hstack().child(Button::new("module-question-details", "Details").kind(ButtonKind::Ghost).tooltip("The module's full path and SHA-256").on_click(move |_, _, cx| {
+            if *details {
+                prose = prose.child(text(Text::MonoSmall, q.details.clone()).fg(Fg::Muted));
+            }
+            // Pin the answer buttons at the foot outside the scroll area so Don't load and Load stay in reach even at
+            // the minimum preview height (120 px) or in a 720 px window.
+            let footer = hstack()
+                .pad_x(Space::S3)
+                .pad_y(Space::S2)
+                .gap(Space::S2)
+                .align(Align::Center)
+                .child(Button::new("module-question-details", "Details").kind(ButtonKind::Ghost).size(ControlSize::Compact).tooltip("The module's full path and SHA-256").on_click(move |_, _, cx| {
                     if let Some(h) = &more {
                         h.update(cx, |h, cx| h.toggle_question_details(&id3, cx));
                     }
-                })),
-            );
-            if *details {
-                card = card.child(text(Text::MonoSmall, q.details.clone()).fg(Fg::Muted));
-            }
-            card = card.child(
-                hstack()
-                    .gap(Space::S2)
-                    .child(spacer())
-                    .child(Button::new("module-question-dont-load", "Don't load").on_click(move |_, window, cx| {
-                        if let Some(h) = &dont {
-                            h.update(cx, |h, cx| h.answer_question(&id1, Some(false), cx));
-                        }
-                        focus1.focus(window, cx);
-                    }))
-                    .child(Button::new("module-question-load", "Load").kind(ButtonKind::Primary).on_click(move |_, window, cx| {
-                        if let Some(h) = &load {
-                            h.update(cx, |h, cx| h.answer_question(&id2, Some(true), cx));
-                        }
-                        focus2.focus(window, cx);
-                    })),
-            );
-            frame = frame.center(Card::new().pad(Space::S4).child(card));
+                }))
+                .child(spacer())
+                .child(Button::new("module-question-dont-load", "Don't load").size(ControlSize::Compact).on_click(move |_, window, cx| {
+                    if let Some(h) = &dont {
+                        h.update(cx, |h, cx| h.answer_question(&id1, Some(false), cx));
+                    }
+                    focus1.focus(window, cx);
+                }))
+                .child(Button::new("module-question-load", "Load").kind(ButtonKind::Primary).size(ControlSize::Compact).on_click(move |_, window, cx| {
+                    if let Some(h) = &load {
+                        h.update(cx, |h, cx| h.answer_question(&id2, Some(true), cx));
+                    }
+                    focus2.focus(window, cx);
+                }));
+            question_card = Some(Card::new().flat().grow().child(vstack().grow().scroll("module-question").child(prose)).child(divider()).child(footer));
         }
         // The module's line, two lines kept for it.
         let raw = r.raw_notice(question.is_some());
@@ -223,13 +268,12 @@ impl Pane {
             .child(text(Text::Micro, "Shots").fg(Fg::Subtle).tooltip("Rounds in the last burst. A round fired before the view settles joins the burst"))
             .child(text(Text::MonoSmall, ro.shots.clone()));
         let readout_row = hstack().gap(Space::S3).min_height(ControlSize::Large).child(measures).child(shots);
-        let body = vstack()
-            .fill()
-            .gap(Space::S1_5)
-            .child(vstack().grow().child(frame))
-            .child(line)
-            .child(controls)
-            .child(readout_row);
+        // While the module's question is open it has the pane to itself, scrolling if the pane is short (the Preview
+        // row of the left column is): its answer must always be in reach, and nothing fires until it is given.
+        let body = match question_card {
+            Some(card) => vstack().fill().child(card),
+            None => vstack().fill().gap(Space::S1_5).child(vstack().grow().child(frame)).child(line).child(controls).child(readout_row),
+        };
         let (fire_a, ads_a, reset_a, up, esc, press_root) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this);
         let focus = self.focus_root.clone();
         HoldScope::new("preview-recoil-root", "RecoilPreview", &self.focus_root)

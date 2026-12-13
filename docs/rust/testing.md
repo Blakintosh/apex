@@ -10,8 +10,8 @@ checklist row. Background and the reasons are in the [post-mortem](postmortem.md
 |---|---|---|---|---|
 | 0 | `cargo check -p <crate>`, `cargo test -p <crate> <filter>` | The crate you are editing, the tests you touched | while editing | seconds |
 | 1 | `cargo xtask check [--since REF]` | `cargo test` and `cargo clippy --all-targets -D warnings` on the crates changed since the base (default: the merge-base with `feat/rust-phase0`, plus uncommitted and untracked files), from `git diff --name-only`. Prints one summary line | before each commit | seconds to 2 min (4 s for xtask alone; the more of `apex` it touches, the longer) |
-| 2 | `cargo xtask smoke-ui` | The 10 Chase scenarios in `rust/scenarios/smoke/`, one per area, on one debug build and one fixture template; PASS/FAIL each | before landing a feature branch | ~5 min (4m53s including an incremental build) |
-| 3 | `cargo xtask perf` | Six gates against `rust/perf/baseline.toml` (release build). Fails only on a regression: median over baseline x 1.25 AND over baseline + 5 ms | after a change to a hot path; nightly | ~3 min plus a release build (2m42s measured) |
+| 2 | `cargo xtask smoke-ui` | The 10 Chase scenarios in `rust/scenarios/smoke/`, one per area (and one that fails if any pane moves during load), on one debug build and one fixture template; PASS/FAIL each | before landing a feature branch | ~5 min (4m53s including an incremental build) |
+| 3 | `cargo xtask perf` | Five gates against `rust/perf/baseline.toml` (release build). Fails only on a regression: median over baseline x 1.25 AND over baseline + 5 ms | after a change to a hot path; nightly | ~3 min plus a release build (2m42s measured) |
 | 3 | `cargo xtask nightly` | `cargo test --workspace`, then the extended scenarios (one `run-all.sh`), then `perf`, then the release `smoke`, strictly in that order. One report: `<target>/nightly-report.md` (`--out FILE`) | nightly or before a release, unattended; never per change | ~30 min (27m: tests 5m, extended 19m, perf 3m, smoke 0.5m) |
 | - | `cargo xtask smoke` | The release smoke (`scenarios/smoke/smoke.chase`): window up, install loads, an xanim opens, it plays, no crash logs | in `nightly`, or by hand on a release build | ~1 min (44 s, build up to date) |
 | H | The human checklist in the post-mortem | Real install, Windows behaviour, updates, hardware, accessibility | before a release | 15 min |
@@ -69,8 +69,9 @@ filled the disk and pegged the CPU; these rules stop that.
 ## Scenarios
 
 - `rust/scenarios/smoke/` holds the tier-2 set: `ap-brw-explorer-flows` (open and Explorer), `ap-undo-wiring` (edit and
-  undo), `ap-save-flows`, `ap-prev-dock` (preview), `ap-tbl-table-flows`, `ap-pal-palette`, `ap-note-smoke`
-  (notetracks), `ap-cmp-compare`, `ap-win-08-escape` (dialogs and Esc), `ap-shell-layout`. `smoke.chase` beside them is
+  undo), `ap-save-flows`, `ap-prev-dock` (preview), `ap-pal-palette`, `ap-note-smoke`
+  (notetracks), `ap-cmp-compare`, `ap-win-08-escape` (dialogs and Esc), `ap-shell-layout`, `ap-shell-no-shift` (nothing
+  moves while the install loads or an asset opens). `smoke.chase` beside them is
   the release smoke and has its own `chase.toml`.
 - `rust/scenarios/extended/` holds every other per-area scenario, kept, run by nightly
   (`scenarios/run-all.sh --only extended`). If one fails and is not about the change in hand, fix its selectors rather
@@ -83,7 +84,7 @@ Details and the file-by-file table are in [`rust/scenarios/README.md`](../../rus
 
 ## Perf
 
-- The gates (`rust/perf/*.chase`): Explorer key (`g_explorer_key`), open asset, palette open, edit keystroke, table open,
+- The gates (`rust/perf/*.chase`): Explorer key (`g_explorer_key`), open asset, palette open, edit keystroke,
   preview open. The other perf scenarios are in `rust/perf/extended/`; `cargo xtask perf --extended` runs them and only
   reports, against `budgets.toml`.
 - `rust/perf/baseline.toml` holds each gate's median on this machine. After a change that is meant to move a gate, or on
@@ -96,6 +97,23 @@ Details and the file-by-file table are in [`rust/scenarios/README.md`](../../rus
 - How it works without touching Chase: before each run xtask writes `rust/perf/.limits.toml` (git-ignored; the file
   `chase.toml` `[perf]` names) with each gate's limit and a huge p95 slack, so only the median decides. Run Chase's perf
   through xtask.
+
+## Launch timing
+
+Two tools say where a launch's time goes; neither is a gate.
+
+- `APEX_BOOT_LOG=<file>` makes Apex append its launch timeline to that file, one `<ms since start>\t<event>` line per
+  point (`crate::clock::mark`): the app running, the window open, the install found, the snapshot checked, the store
+  built, assets open, the journal read, the tabs open, the preview's data loaded, each preview asked for and prepared.
+  Chase passes the variable through, so `chase launch app` on the scratch fixture gives the timeline of a real launch.
+- `cargo run --release -p ap-files --example boot_bench -- <Black Ops III folder> [runs]` times the install load
+  outside the app, read only: the full load as `workbench/loading.rs` runs it, each stage alone with
+  `BOOT_BENCH_BREAKDOWN=1`, and a launch from the install's snapshot (`ap_files::snapshot`) with
+  `BOOT_BENCH_SNAPSHOT=1`, which also checks that the snapshot gives the store what a full load gives it.
+
+A launch after the first starts from the snapshot of the install's index in Apex's data folder (`index\<hash>.bin`
+under the settings or local data folder). `APEX_NO_INDEX_SNAPSHOT=1` makes every launch read the install in full, to
+compare the two or to rule the snapshot out.
 
 ## Land
 

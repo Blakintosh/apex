@@ -281,6 +281,13 @@ impl AssetExtensions {
         out
     }
 
+    /// Prefer the user's provider if available on this asset, then the lowest ID.
+    pub fn recoil_request(&self, preferred: Option<&str>) -> Option<SimulatorRequest> {
+        self.simulator_requests().into_iter()
+            .filter(|r| r.extension.provides_recoil())
+            .min_by_key(|r| (preferred != Some(r.extension.id.as_str()), r.extension.id.to_ascii_lowercase()))
+    }
+
     /// An extension with a preview module targets this asset's type (whether or not it is on for the asset).
     pub fn has_simulator_extension(&self) -> bool {
         self.schemas.iter().any(|s| s.manifest.simulator.is_some())

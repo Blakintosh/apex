@@ -4,7 +4,8 @@
 use titanium::prelude::*;
 
 use super::AssetEditor;
-use super::form::{self, Line, View};
+use super::deck::DeckLine;
+use super::form::{self, View};
 
 /// One property the palette's `@` lists: its label, its GDT key and the section it sits in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +24,7 @@ impl AssetEditor {
             .enumerate()
             .filter(|(i, _)| !self.states.get(*i).is_some_and(|s| s.hidden))
             .map(|(_, p)| PropertyChoice {
-                label: p.def.label.clone(),
+                label: super::parts::part_name(&p.def),
                 key: p.def.key.clone(),
                 section: self.form.sections.get(p.section).map(|s| s.name.clone()).unwrap_or_default(),
             })
@@ -44,6 +45,11 @@ impl AssetEditor {
         }
         let state = &self.states[i];
         let mut relist = false;
+        // The Surface filter gives way to a row it hides.
+        if self.narrow.surface && !super::surface::is_surface(&self.form.props[i].def) {
+            self.narrow.surface = false;
+            relist = true;
+        }
         if !form::passes(&self.form, i, state, own.as_deref(), self.view, "", self.revealed.contains(&i)) {
             self.view = View::All;
             relist = true;
@@ -59,10 +65,12 @@ impl AssetEditor {
             self.relist(cx);
         }
         self.reveal(i, window, cx);
+        // The row it landed on says so, once (a matrix's square: the editor under the grid).
+        self.mark_arrival(i, cx);
         // A square of a matrix is picked, not typed in.
         let section = self.form.props[i].section;
         if let Some(grid) = self.form.sections[section].grid.clone()
-            && matches!(self.line_of(i).map(|l| &self.lines[l]), Some(Line::Matrix(_)))
+            && matches!(self.line_of(i).and_then(|l| self.deck.get(l)), Some(DeckLine::Matrix(_)))
         {
             for r in 0..grid.rows.len() {
                 for c in 0..grid.columns.len() {
@@ -100,7 +108,8 @@ impl AssetEditor {
         .detach();
     }
 
-    /// Go to reference (F12): opens the asset the focused (else the selected) reference row names.
+    /// Go to reference (F12): opens the asset the focused (else the selected) reference row names. It lands on the asset
+    /// as a whole, so no row there carries the arrival mark.
     pub(super) fn follow_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.focused_prop(window, cx).or(self.selected) else { return };
         let (def, state) = (&self.form.props[i].def, &self.states[i]);

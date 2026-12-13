@@ -127,6 +127,26 @@ pub fn software_note(warp: bool, adapter: &str) -> Option<(&'static str, String)
     })
 }
 
+/// How many threads the scan ahead takes: on every core it held the window's own start up by 70 ms.
+const AHEAD_THREADS: usize = 4;
+
+/// Starts scanning the install's GDTs for the preview on a thread of its own, as soon as the install's own load is
+/// done: the scan reads every `source_data` and `model_export` GDT (a quarter of a second on a full install), and
+/// started here it is over about when the window is up rather than starting when the first preview asks. [`load`]
+/// takes the lookup.
+pub fn warm_ahead(root: PathBuf) {
+    let lookup = OverlayLookup::for_install(&root);
+    let scan = lookup.clone();
+    let spawned = std::thread::Builder::new().name("apex-preview-gdts".into()).spawn(move || {
+        // A panic is logged by the panic hook as background work's is; the load then scans for itself.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::chrome::crash::background(|| scan.warm_on(AHEAD_THREADS))));
+        crate::clock::mark("preview data: GDTs scanned ahead");
+    });
+    if spawned.is_ok() {
+        OverlayLookup::keep_ahead(&root, &lookup);
+    }
+}
+
 /// Loads the data for the install at `root` (blocking: a background task). `host_error` is the viewport host's own
 /// failure (no device, no composition), which makes the renderer unavailable for the whole process. `stock_root` is the
 /// stock library's cache folder, so a stock asset's preview finds its helper-written caches (AP-PREV-02).
@@ -141,10 +161,11 @@ pub fn load(root: Option<PathBuf>, host_error: Option<String>, light: Light, sto
     if !InstallPaths::new(&root).is_available() {
         return Err("ToolsGfx shader cache / techsetdefs not found under share\\".into());
     }
-    let lookup = OverlayLookup::for_install(&root);
+    // The scan started when the install was found, when it was (this then waits for what is left of it).
+    let lookup = OverlayLookup::take_ahead(&root).unwrap_or_else(|| OverlayLookup::for_install(&root));
     // Indexed here, on this background task, rather than at the first lookup of the first preview.
     lookup.warm();
-    let data = RenderData::open(&root, DataOptions { lookup: Some(Box::new(lookup.clone())), stock_root, ..DataOptions::default() }).map_err(|e| format!("{e:#}"))?;
+    let data = RenderData::open(&root, DataOptions { lookup: Some(Box::new(lookup.clone())), stock_root, provisional_images: true, ..DataOptions::default() }).map_err(|e| format!("{e:#}"))?;
     let data = Arc::new(data);
     let env = Environment::load(data.clone()).map_err(|e| format!("preview lighting unavailable: {e:#}"))?;
     // The default state's skybox, so the first frame has it.

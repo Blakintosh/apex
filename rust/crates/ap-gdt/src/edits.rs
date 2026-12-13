@@ -164,6 +164,21 @@ fn trim_zeros(s: &[u16]) -> &[u16] {
 
 // ── Case-insensitive values ────────────────────────────────────────────────
 
+/// [`fold_key`]'s key as a 128-bit hash (XXH3), for an index over many names that keeps no copy of them: two names
+/// have the same hash exactly when their keys are equal (as far as a 128-bit hash can say, which is what the content
+/// stamp already rests on). ASCII names up to 256 bytes are folded on the stack.
+pub fn fold_hash(s: &str) -> u128 {
+    let bytes = s.as_bytes();
+    let mut buffer = [0u8; 256];
+    if s.is_ascii() && bytes.len() <= buffer.len() {
+        let folded = &mut buffer[..bytes.len()];
+        folded.copy_from_slice(bytes);
+        folded.make_ascii_uppercase();
+        return xxhash_rust::xxh3::xxh3_128(folded);
+    }
+    xxhash_rust::xxh3::xxh3_128(fold_key(s).as_bytes())
+}
+
 /// The key a case-insensitive lookup uses, as C#'s `StringComparer.OrdinalIgnoreCase`: each character upper-cased
 /// on its own (a character whose upper case is several characters, like `ß`, stays itself).
 pub fn fold_key(s: &str) -> Cow<'_, str> {

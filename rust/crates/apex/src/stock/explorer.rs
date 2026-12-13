@@ -130,38 +130,40 @@ pub fn reset_pages(explorer: &mut Explorer) {
     explorer.stock.start_over();
 }
 
-/// What stock adds under the search box while a search has a name word.
-#[allow(clippy::too_many_lines, reason = "the source filter, one card per library state, the note and Show more")]
-pub fn extras(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
+/// Where a name is searched, for the Filters box: the install's assets, the stock library's, or both. `None` while
+/// no name is searched or the library can't be.
+pub fn source_filter(explorer: &Entity<Explorer>, cx: &App) -> Option<AnyElement> {
     let ex = explorer.read(cx);
-    let local_total = ex.stock.local_hits;
+    let stock = ex.stock.stock.clone()?;
+    if !ex.has_name_word() || !stock.read(cx).searchable() {
+        return None;
+    }
+    let sum = ex.stock.state.as_ref().filter(|s| s.key == ex.stock.wanted).map(|s| s.result.kind_counts.values().sum::<usize>());
+    let labels = search::source_labels(ex.stock.local_hits, sum).into_iter().map(SharedString::from).collect();
+    let target = explorer.clone();
+    Some(
+        Segmented::new("explorer-source", "Search in", labels, ex.stock.source.index())
+            .compact()
+            .on_pick(move |i, _, cx| {
+                target.update(cx, |e, cx| {
+                    e.stock.source = Source::from_index(i);
+                    e.refresh(cx);
+                });
+            })
+            .into_any_element(),
+    )
+}
+
+/// What stock adds over the list while a name is searched: one card per library state, the note and Show more.
+#[allow(clippy::too_many_lines, reason = "one card per library state, the note and Show more")]
+pub fn cards(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
+    let ex = explorer.read(cx);
     let Some(stock_entity) = ex.stock.stock.clone() else { return Vec::new() };
     if !ex.has_name_word() {
         return Vec::new();
     }
     let stock = stock_entity.read(cx);
     let mut out: Vec<AnyElement> = Vec::new();
-    if stock.searchable() {
-        let sum = ex
-            .stock
-            .state
-            .as_ref()
-            .filter(|s| s.key == ex.stock.wanted)
-            .map(|s| s.result.kind_counts.values().sum::<usize>());
-        let labels = search::source_labels(local_total, sum).into_iter().map(SharedString::from).collect();
-        let target = explorer.clone();
-        out.push(
-            Segmented::new("explorer-source", "Search in", labels, ex.stock.source.index())
-                .compact()
-                .on_pick(move |i, _, cx| {
-                    target.update(cx, |e, cx| {
-                        e.stock.source = Source::from_index(i);
-                        e.refresh(cx);
-                    });
-                })
-                .into_any_element(),
-        );
-    }
     let not_now = |id: &'static str, entity: &Entity<Stock>, index: bool| {
         let entity = entity.clone();
         Button::new(id, "Not now").kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(move |_, _, cx| {
@@ -266,7 +268,7 @@ fn card(
 ) -> AnyElement {
     panel(Surface::Sunken)
         .border(Border::Default)
-        .radius(Radius::Md)
+        .radius(Radius::Sm)
         .pad(Space::S3)
         .gap(Space::S2)
         .id(id)

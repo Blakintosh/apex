@@ -1,10 +1,10 @@
 # AP-PROP-24: a value in parts is a label line and a row per part; a comma list typed into a part fills the parts as one
 # undo step; a list that doesn't fit is refused on the part; ↑/↓ walk the parts before the form's rows.
-expect role:status | value ~ Loaded
-click role:textinput "Search assets"
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
 type ar_an94
 key enter
-expect role:status | value ~ Opened ar_an94
+expect role:status "Status" | value ~ Opened ar_an94
 click role:button "Turn on"
 click role:textinput "Filter properties"
 type Spring, view, hip
@@ -26,5 +26,5 @@ expect role:spinbutton "Return speed" | focused
 key enter
 type 1,2,3,4,5,6
 key enter
-expect role:status | value ~ That's 6 values; Spring, view, hip has 5 parts.
+expect role:status "Status" | value ~ That's 6 values; Spring, view, hip has 5 parts.
 expect role:spinbutton "Stiffness" | value ~ 1

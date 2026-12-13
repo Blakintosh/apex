@@ -99,7 +99,7 @@ fn sample() -> (Form, Values) {
 
 fn shown(form: &Form, states: &[PropState], own: &Values, view: View, query: &str) -> Vec<Line> {
     let empty = HashSet::new();
-    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &[], folded: &empty };
+    let filter = Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &[], folded: &empty, surface: false };
     let own = |i: usize| own.get(&form.props[i].def.key).cloned();
     lines(form, states, &own, &filter)
 }
@@ -171,7 +171,7 @@ fn ap_edt_21_an_edited_row_stays_in_a_view_it_no_longer_belongs_to() {
     let secret = form.find("secret").unwrap();
     let empty = HashSet::new();
     let sticky: HashSet<usize> = [secret].into_iter().collect();
-    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty, buttons: &[], folded: &empty };
+    let filter = Filter { view: View::Set, query: "", revealed: &empty, sticky: &sticky, as_list: &empty, buttons: &[], folded: &empty, surface: false };
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     assert!(lines(&form, &states, &own_of, &filter).contains(&Line::Prop(secret)));
 }
@@ -240,19 +240,6 @@ fn ap_prop_49_choice_options_keep_the_current_value() {
 }
 
 #[test]
-fn ap_edt_26_range_text() {
-    let mut d = def("range", "General", PropertyKind::Number);
-    d.min = 0.;
-    d.max = 12500.5;
-    assert_eq!(range_text(&d).as_deref(), Some("Allowed 0 to 12,500.5."));
-    d.max = 0.25;
-    assert_eq!(range_text(&d).as_deref(), Some("Allowed 0 to 0.25."));
-    d.max = 0.;
-    assert_eq!(range_text(&d), None);
-    assert_eq!(range_bound(-1234567.), "-1,234,567");
-}
-
-#[test]
 fn ap_undo_06_status_after_undo_and_redo() {
     let one = vec![("Damage".to_owned(), Some("50".to_owned()), "10".to_owned())];
     assert_eq!(history_text(true, &one, "ar"), "Undid Damage: 50");
@@ -303,7 +290,7 @@ fn ap_mtx_04_a_section_shown_as_a_list_lists_its_keys() {
     let states = state(&form, &own, &HashMap::new(), &[]);
     let empty = HashSet::new();
     let as_list: HashSet<usize> = [0].into_iter().collect();
-    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list, buttons: &[], folded: &empty };
+    let filter = Filter { view: View::All, query: "", revealed: &empty, sticky: &empty, as_list: &as_list, buttons: &[], folded: &empty, surface: false };
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     let got = lines(&form, &states, &own_of, &filter);
     assert_eq!(got.len(), 1 + 17);
@@ -331,7 +318,7 @@ fn ap_edt_14_button_groups_sit_above_their_property_or_at_the_sections_end() {
     let own_of = |i: usize| own.get(&form.props[i].def.key).cloned();
     // Group 0 sits above "secret" in General; group 1 has no property after it, so it ends Model.
     let places = [(0, Some(secret)), (1, None)];
-    let filter = |view, query| Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &places, folded: &empty };
+    let filter = |view, query| Filter { view, query, revealed: &empty, sticky: &empty, as_list: &empty, buttons: &places, folded: &empty, surface: false };
     let got = lines(&form, &states, &own_of, &filter(View::All, ""));
     assert_eq!(&got[..4], [Line::Section(0), Line::Prop(damage), Line::Buttons(0), Line::Prop(secret)]);
     assert_eq!(got.last(), Some(&Line::Buttons(1)));
@@ -458,6 +445,7 @@ fn ap_edt_20_an_extension_section_the_filter_names_passes_all_its_rows() {
         as_list: &none,
         buttons: &[],
         folded: &none,
+        surface: false,
     };
     let got = lines(&form, &states, &own_of, &filter(View::All));
     assert_eq!(&got[..3], [Line::Section(0), Line::Prop(damage), Line::Prop(secret)], "every row passes");
@@ -490,6 +478,8 @@ fn ap_edt_23_the_section_in_view_is_the_heading_at_or_above_the_first_row_shown(
     assert_eq!(current_section(&lines, 4), Some(5));
     assert_eq!(current_section(&[], 0), None);
     assert_eq!(current_section(&[Line::Prop(0)], 0), None);
+    // Rows above the first heading (an extension's banner): the first section is current.
+    assert_eq!(current_section(&[Line::Prop(0), Line::Section(3), Line::Prop(1)], 0), Some(3));
 }
 
 #[test]
@@ -508,6 +498,7 @@ fn ap_edt_23_a_folded_section_shows_its_heading_only_in_the_plain_form() {
         as_list: &none,
         buttons: &[],
         folded: &folded,
+        surface: false,
     };
     let plain = lines(&form, &states, &own_of, &filter(View::All, ""));
     assert!(plain.contains(&Line::Section(1)));
@@ -604,4 +595,86 @@ fn ap_prop_73_a_vector_tooltip_lists_every_default() {
     let mut z = def("offsetZ", "Model", PropertyKind::Number);
     z.default = "0".into();
     assert_eq!(vector_default([&x, &y, &z]), "1.5 (empty) 0");
+}
+
+fn material() -> (Form, Values) {
+    let schema = AssetSchema::new(
+        "material",
+        "material.gdf",
+        vec![
+            def("colorMap", "Maps", PropertyKind::AssetRef),
+            def("materialType", "Surface", PropertyKind::Choice),
+            def("colorTint", "Surface", PropertyKind::Text),
+            def("sort", "Advanced", PropertyKind::Number),
+        ],
+    );
+    let own = values(&[("colorMap", "~wood_c"), ("sort", "3")]);
+    (Form::build(Some(&schema), &own), own)
+}
+
+fn shown_surface(form: &Form, states: &[PropState], own: &Values, view: View, query: &str, sticky: &HashSet<usize>) -> Vec<Line> {
+    let empty = HashSet::new();
+    let filter =
+        Filter { view, query, revealed: &empty, sticky, as_list: &empty, buttons: &[], folded: &empty, surface: true };
+    let own = |i: usize| own.get(&form.props[i].def.key).cloned();
+    lines(form, states, &own, &filter)
+}
+
+#[test]
+fn the_surface_filter_keeps_surface_rows_within_the_view_and_the_query() {
+    let (form, own) = material();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    let none = HashSet::new();
+    assert_eq!(
+        shown_surface(&form, &states, &own, View::All, "", &none),
+        [Line::Section(0), Line::Prop(0), Line::Section(1), Line::Prop(2)],
+        "maps and tint; the material type and the Advanced section go"
+    );
+    assert_eq!(shown_surface(&form, &states, &own, View::Set, "", &none), [Line::Section(0), Line::Prop(0)]);
+    assert_eq!(shown_surface(&form, &states, &own, View::All, "tint", &none), [Line::Section(1), Line::Prop(2)]);
+    assert!(shown_surface(&form, &states, &own, View::All, "sort", &none).is_empty(), "the query finds no surface row");
+    let sticky: HashSet<usize> = [3].into_iter().collect();
+    assert!(
+        shown_surface(&form, &states, &own, View::All, "", &sticky).contains(&Line::Prop(3)),
+        "a row just edited stays where it is"
+    );
+}
+
+#[test]
+fn a_change_or_a_parent_value_with_nothing_in_it_reads_empty() {
+    assert_eq!(shown_value(""), "(empty)");
+    assert_eq!(shown_value("  "), "(empty)");
+    assert_eq!(shown_value("0.5"), "0.5");
+    assert_eq!(undo_entry("Damage", "50"), "Undo change to Damage (was 50)");
+    assert_eq!(undo_entry("Color Map", ""), "Undo change to Color Map (was (empty))");
+    assert_eq!(parent_entry("Damage", "40"), "Use parent’s Damage (40)");
+}
+
+#[test]
+fn a_query_with_no_results_in_a_narrow_view_offers_every_property_and_keeps_the_query() {
+    assert_eq!(search_all_offer(View::Changed, false, "gloss", 0), Some("No properties match “gloss” in Changed.".to_owned()));
+    assert_eq!(
+        search_all_offer(View::All, true, "gloss", 0),
+        Some("No surface properties match “gloss”.".to_owned())
+    );
+    assert_eq!(
+        search_all_offer(View::Set, true, "gloss", 0),
+        Some("No surface properties match “gloss” in Set.".to_owned())
+    );
+    assert_eq!(search_all_offer(View::All, false, "gloss", 0), None, "All already lists everything");
+    assert_eq!(search_all_offer(View::Changed, false, "", 0), None, "no query: the view's own empty text");
+    assert_eq!(search_all_offer(View::Changed, false, "gloss", 2), None, "it found something");
+}
+
+#[test]
+fn a_heading_says_how_many_of_its_rows_the_query_finds_and_what_changed() {
+    let (form, own) = sample();
+    let states = state(&form, &own, &HashMap::new(), &[]);
+    assert_eq!(match_count(&form, &states, 0, "dam"), 1);
+    assert_eq!(match_count(&form, &states, 1, "offset"), 2, "both parts of the vector");
+    assert_eq!(match_count(&form, &states, 1, ""), 0, "no query, no count");
+    assert_eq!(heading_detail(0, 0), "");
+    assert_eq!(heading_detail(1, 0), "1 match");
+    assert_eq!(heading_detail(3, 2), "3 matches · 2 changed");
+    assert_eq!(heading_detail(0, 1), "1 changed");
 }

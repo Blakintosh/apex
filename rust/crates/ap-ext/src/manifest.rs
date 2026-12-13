@@ -47,6 +47,10 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    pub fn provides_recoil(&self) -> bool {
+        self.simulator.as_ref().and_then(|s| s.kind.as_deref()) == Some("weapon-recoil")
+    }
+
     /// The title, else the id.
     pub fn display_title(&self) -> &str {
         if self.title.is_empty() { &self.id } else { &self.title }
@@ -73,6 +77,8 @@ impl Manifest {
 /// `simulator.module`: as written, and resolved inside the extension's folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimulatorModuleRef {
+    pub kind: Option<String>,
+    pub bindings: std::collections::BTreeMap<String, String>,
     pub module: String,
     pub full_path: PathBuf,
     pub folder: PathBuf,
@@ -93,6 +99,7 @@ pub const INI_SECTION: &str = "ini-section";
 /// `consumer`: a file in the install that carries `contains` while the tool reading the values is installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Consumer {
+    pub alternate_file: Option<String>,
     pub file: String,
     pub contains: String,
 }

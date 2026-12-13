@@ -16,7 +16,20 @@ use crate::guard::GuardedSpawn as _;
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Set to a feed (a URL or a `file:` path), a dev or test run checks that and nothing else (AP-UPD-02).
-pub const FEED_VARIABLE: &str = "GSCODE_UPDATE_FEED";
+pub const FEED_VARIABLE: &str = "BO3MT_UPDATE_FEED";
+
+/// The old name of [`FEED_VARIABLE`], still read when that isn't set.
+pub const LEGACY_FEED_VARIABLE: &str = "GSCODE_UPDATE_FEED";
+
+/// The test feed: `BO3MT_UPDATE_FEED`, else `GSCODE_UPDATE_FEED`. An empty value counts as unset.
+fn pick_feed(bo3mt: Option<String>, gscode: Option<String>) -> Option<String> {
+    bo3mt.filter(|f| !f.is_empty()).or_else(|| gscode.filter(|f| !f.is_empty()))
+}
+
+/// The test feed this process was started with, if any.
+pub fn test_feed() -> Option<String> {
+    pick_feed(std::env::var(FEED_VARIABLE).ok(), std::env::var(LEGACY_FEED_VARIABLE).ok())
+}
 
 /// How long a check that takes this long says "Checking for updates…" in the status line (AP-UPD-08).
 const SLOW_CHECK: Duration = Duration::from_millis(150);
@@ -24,7 +37,9 @@ const SLOW_CHECK: Duration = Duration::from_millis(150);
 /// Apex's identity as an updater: `bin/Apex.exe` in the release bundle, `updates.log` beside the crash logs.
 pub fn config(logs: &std::path::Path) -> UpdateConfig {
     let mut config = UpdateConfig::new("apex", "Apex", "Blakintosh/apex", APP_VERSION, "bin/Apex.exe").with_log_folder(logs);
-    // A test feed (`GSCODE_UPDATE_FEED=<x>.json`) keeps What's new off GitHub too: its notes are `<x>.notes.json`.
+    // `UpdateConfig::new` reads only the old variable; the new one wins over it.
+    config.feed_override = test_feed();
+    // A test feed (`BO3MT_UPDATE_FEED=<x>.json`) keeps What's new off GitHub too: its notes are `<x>.notes.json`.
     config.notes_feed_override = config.feed_override.as_ref().map(|f| format!("{}.notes.json", f.trim_end_matches(".json")));
     config
 }
@@ -85,8 +100,7 @@ impl Updates {
     /// Once a day, after the first frame (AP-UPD-01). A dev or test run (its own data folder) never reaches the real
     /// feed by itself: it checks only a test feed. Check now still works by hand.
     pub fn boot_check(&mut self, test_run: bool, last: Option<&str>, cx: &mut Context<Self>) {
-        let test_feed = std::env::var_os(FEED_VARIABLE).is_some_and(|f| !f.is_empty());
-        if test_run && !test_feed {
+        if test_run && test_feed().is_none() {
             return;
         }
         let now = Utc::now();
@@ -300,15 +314,49 @@ mod tests {
         let c = config(std::path::Path::new("logs"));
         assert_eq!(c.exe_bundle_path, "bin/Apex.exe");
         assert_eq!(c.repository, "Blakintosh/apex");
-        assert_eq!(c.bundle_name("0.5.0"), "apex-0.5.0-win-x64.zip");
+        assert_eq!(c.bundle_name("1.0.0"), "apex-1.0.0-win-x64.zip");
         assert_eq!(c.installer_name(), "apex-setup.exe");
     }
 
     #[test]
     fn ap_upd_20_whats_new_is_due_for_a_version_not_yet_shown() {
-        assert!(updates::whats_new_due("0.5.0", None));
-        assert!(updates::whats_new_due("0.5.0", Some("0.4.4")));
-        assert!(!updates::whats_new_due("0.5.0", Some("0.5.0")));
+        assert!(updates::whats_new_due("1.0.0", None));
+        assert!(updates::whats_new_due("1.0.0", Some("0.4.4")));
+        assert!(!updates::whats_new_due("1.0.0", Some("1.0.0")));
         assert!(!updates::whats_new_due("0.0.0-dev", None));
+    }
+
+    fn some(s: &str) -> Option<String> {
+        Some(s.to_owned())
+    }
+
+    #[test]
+    fn ap_upd_02_the_feed_variable_is_bo3mt_update_feed_with_the_gscode_name_as_fallback() {
+        assert_eq!(FEED_VARIABLE, "BO3MT_UPDATE_FEED");
+        // The name `updates::UpdateConfig::new` itself reads.
+        assert_eq!(LEGACY_FEED_VARIABLE, "GSCODE_UPDATE_FEED");
+    }
+
+    #[test]
+    fn ap_upd_02_bo3mt_update_feed_alone_is_the_feed() {
+        assert_eq!(pick_feed(some("file:///C:/new.json"), None), some("file:///C:/new.json"));
+    }
+
+    #[test]
+    fn ap_upd_02_gscode_update_feed_alone_is_still_the_feed() {
+        assert_eq!(pick_feed(None, some("file:///C:/old.json")), some("file:///C:/old.json"));
+    }
+
+    #[test]
+    fn ap_upd_02_bo3mt_update_feed_wins_over_gscode_update_feed() {
+        assert_eq!(pick_feed(some("file:///C:/new.json"), some("file:///C:/old.json")), some("file:///C:/new.json"));
+    }
+
+    #[test]
+    fn ap_upd_02_an_empty_feed_variable_counts_as_unset() {
+        assert_eq!(pick_feed(some(""), some("file:///C:/old.json")), some("file:///C:/old.json"));
+        assert_eq!(pick_feed(some("file:///C:/new.json"), some("")), some("file:///C:/new.json"));
+        assert_eq!(pick_feed(some(""), some("")), None);
+        assert_eq!(pick_feed(None, None), None);
     }
 }

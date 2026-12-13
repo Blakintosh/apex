@@ -1,7 +1,9 @@
-//! The xanim editor (C# `AssetEditorViewModel.Anim`/`.Panel`, `AnimPropertiesView`, AP-ANIM): the preview over the
-//! notetracks dock in the centre, and a short properties panel in the right column in place of the form. The panel's
-//! cards are the form's sections less the notetrack ones; its All / Changed / Problems count the panel only; ⌕ (or
-//! Ctrl+F) filters it. Values edit through the editor's own widgets.
+//! The xanim editor (C# `AssetEditorViewModel.Anim`/`.Panel`, `AnimPropertiesView`, AP-ANIM): the notetracks dock
+//! under the asset's header, taking the editor's room, and the properties beside it when there is room (else a
+//! Notetracks / Properties switch). The preview stays in the left column's Preview row, as every asset's does; while
+//! that preview shows something else (the lock, another subject, off) a line says so and offers Show this animation.
+//! The panel's cards are the form's sections less the notetrack ones; its All / Changed / Problems count the panel
+//! only; ⌕ (or Ctrl+F) filters it. Values edit through the editor's own widgets.
 //!
 //! A child of `editor` (by path), so it draws the editor's rows directly.
 
@@ -10,17 +12,21 @@ pub(super) mod cards;
 use std::collections::HashSet;
 
 use titanium::actions::{Focusable as _, InputEscape};
-use titanium::notes::RowSplitter;
-use titanium::preview_parts::KeepRoom;
 use titanium::prelude::*;
 
 use super::AssetEditor;
 use super::form::{Line, View};
-use super::notetracks::{DOCK_DEFAULT, DOCK_FOLDED, DOCK_KEY, DOCK_MIN, Dock};
+use super::notetracks::Dock;
 use super::widgets::Widget;
+use crate::chrome::layout::{self, AnimBody};
 
-/// The least the preview keeps above the notetracks dock (AP-ANIM-11).
-const PREVIEW_MIN: f32 = 140.;
+/// The switch's words, in its order (Notetracks first).
+const SWITCH_LABELS: [&str; 2] = ["Notetracks", "Properties"];
+/// The switch's accessible name.
+const SWITCH_NAME: &str = "Show the notetracks or the properties";
+/// Beside the switch while Properties is chosen: adds a note at the playhead, on the notetracks.
+const ADD_NOTE: &str = "Add note";
+const ADD_NOTE_TIP: &str = "Add a note at the playhead (Insert in the notetracks)";
 
 /// What the xanim editor keeps besides the editor's own state.
 pub(super) struct AnimUi {
@@ -32,22 +38,30 @@ pub(super) struct AnimUi {
     /// The cards drawn last, by section (the list is reset when they change).
     shown: Vec<usize>,
     list: FlowListState,
-    /// The dock's height while its handle is dragged.
-    dragging: Option<f32>,
+    /// Where the switch stands when the editor is too narrow for both: `Some(true)` for Properties. The user's choice
+    /// for this tab, else the first settled default (Notetracks when the clip has notes, else Properties).
+    properties: Option<bool>,
     panel_focus: titanium::actions::FocusHandle,
     /// The hands the preview draws for the empty Model field, and where they came from.
     pub(super) hint: Option<(String, String)>,
     /// The hint the Model field is showing as its placeholder.
     pub(super) shown_hint: Option<String>,
-    /// The preview hub moved (a load finished): the hint may have.
+    /// The preview hub moved (a load finished, the lock or the subject changed): the hint and the banner may have.
     _hub_follows: Option<Subscription>,
     /// The dock is a cached view (views.rs): it redraws whenever the editor is notified.
     _dock_follows: Subscription,
 }
 
-fn settings_update(cx: &mut App, f: impl FnOnce(&mut ap_files::settings::UiSettings)) {
-    if let Some(s) = crate::persist::settings::get(cx) {
-        s.update(cx, |s, _| s.update(f));
+/// The switch's default before the user picks (the proposal's layout contract): Notetracks when the clip has notes,
+/// in the GDT or exported; Properties when it has none. `None` while that isn't known yet (the clip still loading, no
+/// GDT notes): the notetracks show meanwhile and the default settles once.
+fn default_properties(gdt_notes: bool, export_notes: bool, clip_known: bool) -> Option<bool> {
+    if gdt_notes || export_notes {
+        Some(false)
+    } else if clip_known {
+        Some(true)
+    } else {
+        None
     }
 }
 
@@ -97,23 +111,37 @@ impl AssetEditor {
         empty_model.then(|| ui.hint.clone()).flatten()
     }
 
-    /// Ctrl+F in the xanim editor: the panel's box opens (AP-ANIM-06).
+    /// Ctrl+F in the xanim editor: the panel's box opens (AP-ANIM-06), on the Properties side of the switch.
     pub(super) fn anim_open_filter(&mut self, cx: &mut Context<Self>) {
         if let Some(ui) = &mut self.anim {
             ui.filter_open = true;
+            ui.properties = Some(true);
+            cx.notify();
+        }
+    }
+
+    /// The switch moved (or a jump moved it): Properties or Notetracks, remembered for this tab.
+    pub(super) fn set_anim_properties(&mut self, properties: bool, cx: &mut Context<Self>) {
+        if let Some(ui) = &mut self.anim
+            && ui.properties != Some(properties)
+        {
+            ui.properties = Some(properties);
             cx.notify();
         }
     }
 
     /// A palette jump or an undo landing on property `i` (AP-ANIM-09, AP-NOTE-32): a note's row in the dock, else its
-    /// card opened and brought into view.
+    /// card opened and brought into view; the switch turns to the side that holds it.
     pub(super) fn anim_reveal(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.anim else { return };
         let key = self.form.props[i].def.key.clone();
         if ap_audio::notes::is_notetrack_key(&key.to_ascii_lowercase()) {
+            ui.properties = Some(false);
             ui.dock.update(cx, |d, cx| d.reveal_property(&key.to_ascii_lowercase(), cx));
+            cx.notify();
             return;
         }
+        ui.properties = Some(true);
         let section = self.form.props[i].section;
         ui.folded.remove(&section);
         if let Some(at) = ui.shown.iter().position(|s| *s == section) {
@@ -122,11 +150,42 @@ impl AssetEditor {
         cx.notify();
     }
 
-    /// The xanim layout (AP-ANIM-01, -11, -12), or `None` for any other asset.
+    /// A slot can have a default frame without an assigned action.
+    fn has_gdt_notes(&self) -> bool {
+        self.form
+            .props
+            .iter()
+            .zip(&self.states)
+            .any(|(p, st)| {
+                let key = p.def.key.to_ascii_lowercase();
+                key.ends_with("action") && ap_audio::notes::is_notetrack_key(&key) && !matches!(st.value.trim(), "" | "None")
+            })
+    }
+
+    /// Settles the switch's default once it is known (`default_properties`).
+    fn settle_switch(&mut self, cx: &App) {
+        if self.anim.as_ref().is_none_or(|ui| ui.properties.is_some()) {
+            return;
+        }
+        let pane = crate::preview::notes::anim_pane(self.id, cx);
+        let (export, loaded) = pane.map_or((false, true), |p| {
+            let p = p.read(cx);
+            (!p.export_notes().is_empty(), p.anim_view().is_some())
+        });
+        let settled = default_properties(self.has_gdt_notes(), export, loaded);
+        if let Some(ui) = &mut self.anim {
+            ui.properties = settled;
+        }
+    }
+
+    /// The xanim layout (AP-ANIM-01, -12), or `None` for any other asset: the header, a line while the preview shows
+    /// something else, the switch when both don't fit, then the notetracks dock (or the properties) taking the rest;
+    /// `panel_at` puts the properties beside them, as wide as the right column is fitted, behind its splitter.
     pub(super) fn anim_layout(
         &mut self,
         header: AnyElement,
         panel_at: Option<(f32, Option<AnyElement>)>,
+        measure: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -146,114 +205,84 @@ impl AssetEditor {
                 filter_open: false,
                 shown: Vec::new(),
                 list: FlowListState::new(0),
-                dragging: None,
+                properties: None,
                 panel_focus: cx.focus_handle(),
                 hint: None,
                 shown_hint: None,
-                _hub_follows: crate::preview::hub(cx).map(|hub| cx.observe(&hub, |e: &mut AssetEditor, _, cx| e.hands_hint_moved(cx))),
+                _hub_follows: crate::preview::hub(cx).map(|hub| {
+                    cx.observe(&hub, |e: &mut AssetEditor, _, cx| {
+                        e.hands_hint_moved(cx);
+                        // The banner follows the lock, the subject and the preview's on/off.
+                        cx.notify();
+                    })
+                }),
                 _dock_follows: dock_follows,
             });
             window.defer(cx, move |window, cx| dock.update(cx, |d, cx| d.sync(window, cx)));
         }
-        let saved = crate::persist::settings::snapshot(cx);
-        let folded = saved.docks_collapsed.iter().any(|t| t.eq_ignore_ascii_case(DOCK_KEY));
+        self.settle_switch(cx);
+        let panel_on = self.anim_panel_on(cx);
         let ui = self.anim.as_ref()?;
-        let height = ui.dragging.unwrap_or_else(|| saved.dock_heights.get(DOCK_KEY).map_or(DOCK_DEFAULT, |h| h as f32).max(DOCK_MIN));
         let dock = ui.dock.clone();
-        // The note list in the dock is as wide as the properties panel above it, so the two line up.
-        let list_width = panel_at.as_ref().map(|(w, _)| *w);
-        dock.update(cx, |d, cx| {
-            if d.list_width != list_width {
-                d.list_width = list_width;
-                cx.notify();
-            }
+        let body = layout::anim_body(panel_on, panel_at.is_some(), ui.properties == Some(true));
+        // While the preview shows something else, the editor says so and offers the way back (the proposal's dense
+        // clips section): the lock or the picker is the user's, so nothing moves by itself.
+        let banner = crate::preview::anim_hidden(self.id, cx).map(|why| {
+            let id = self.id;
+            hstack()
+                .gap(Space::S2)
+                .pad_x(Space::S3)
+                .pad_y(Space::S1)
+                .align(Align::Center)
+                .child(Glyph::new(Icon::Lock, None, why.clone()))
+                .child(text(Text::Body, why).fg(Fg::Muted).truncate())
+                .child(spacer())
+                .child(
+                    Button::new("anim-show-this", crate::preview::SHOW_THIS_ANIMATION)
+                        .size(ControlSize::Compact)
+                        .on_click(move |_, window, cx| crate::preview::show_anim(id, window, cx)),
+                )
         });
-        // The properties panel is the right column (AP-SHELL-26): hidden in the Preview layout, which gives the editor
-        // the room, and otherwise as wide as the column is fitted, behind its hairline splitter.
-        // The panel is a cached view of its own (views.rs): a press in the dock or a frame of the preview reuses it.
-        let panel = panel_at.map(|(width, split)| (width, split, cached_grow(&self.panel_view)));
-        let (split, panel) = match panel {
-            Some((width, split, panel)) => (split, Some(titanium::prelude::SizedPane::new(width).child(Card::new().flat().grow().child(panel)))),
+        let switch = match body {
+            AnimBody::Switched(properties) => {
+                let (pick, add) = (cx.entity(), cx.entity());
+                let labels = SWITCH_LABELS.iter().map(|l| SharedString::from(*l)).collect();
+                let segmented = Segmented::new("anim-switch", SWITCH_NAME, labels, usize::from(properties))
+                    .compact()
+                    .on_pick(move |i, _, cx| pick.update(cx, |e, cx| e.set_anim_properties(i == 1, cx)));
+                // On the Properties side the notetracks' own Add is out of sight: it is here instead.
+                let add_note = properties.then(|| {
+                    Button::new("anim-add-note", ADD_NOTE).size(ControlSize::Compact).tooltip(ADD_NOTE_TIP).on_click(move |_, window, cx| {
+                        let dock = add.update(cx, |e, cx| {
+                            e.set_anim_properties(false, cx);
+                            e.anim.as_ref().map(|ui| ui.dock.clone())
+                        });
+                        if let Some(dock) = dock {
+                            dock.update(cx, |d, cx| d.add_at_playhead(window, cx));
+                        }
+                    })
+                });
+                Some(hstack().gap(Space::S2).pad_x(Space::S3).pad_y(Space::S1).align(Align::Center).child(segmented).child(spacer()).children(add_note))
+            }
+            AnimBody::Both | AnimBody::Notetracks => None,
+        };
+        let main = match body {
+            AnimBody::Switched(true) => Card::new().flat().grow().child(cached_grow(&self.panel_view)),
+            _ => Card::new().flat().grow().child(cached_grow(&dock)),
+        };
+        // The properties panel is the right column (AP-SHELL-26) while both fit: as wide as the column is fitted,
+        // behind its hairline splitter. A cached view of its own (views.rs): a press in the dock reuses it.
+        let (split, panel) = match panel_at {
+            Some((width, split)) => (split, Some(SizedPane::new(width).child(Card::new().flat().grow().child(cached_grow(&self.panel_view))))),
             None => (None, None),
         };
-        // The preview in the editor, the properties panel beside it, and the dock across the whole width under both,
-        // so the timeline and its list have the window's width. With the preview in its own window, the dock takes
-        // the centre column's height instead.
-        let layout = match crate::preview::compact(self.id, cx) {
-            Some(preview) => {
-                let this = cx.entity();
-                let (resize, release, double) = (this.clone(), this.clone(), this);
-                let splitter = RowSplitter::new("dock-split", if folded { DOCK_FOLDED } else { height })
-                    .hairline()
-                    .on_resize(move |h, _, cx| {
-                        resize.update(cx, |e, cx| {
-                            if let Some(ui) = &mut e.anim {
-                                ui.dragging = Some(h.max(DOCK_FOLDED));
-                                cx.notify();
-                            }
-                        })
-                    })
-                    .on_release(move |_, cx| {
-                        release.update(cx, |e, cx| {
-                            let Some(h) = e.anim.as_mut().and_then(|ui| ui.dragging.take()) else { return };
-                            // Dragged below its least: folded, as a double-click would.
-                            settings_update(cx, |u| {
-                                if h < DOCK_MIN {
-                                    if !u.docks_collapsed.iter().any(|t| t.eq_ignore_ascii_case(DOCK_KEY)) {
-                                        u.docks_collapsed.push(DOCK_KEY.to_owned());
-                                    }
-                                } else {
-                                    u.docks_collapsed.retain(|t| !t.eq_ignore_ascii_case(DOCK_KEY));
-                                    u.dock_heights.set(DOCK_KEY, f64::from(h.round()));
-                                }
-                            });
-                            cx.notify();
-                        })
-                    })
-                    .on_double_click(move |_, cx| double.update(cx, |e, cx| e.toggle_dock_folded(cx)));
-                let dock_height = if folded && ui.dragging.is_none() { DOCK_FOLDED } else { height };
-                let top = hstack()
-                    .fill()
-                    .child(vstack().grow().child(Card::new().flat().child(header)).child(Card::new().flat().holed().grow().child(preview)))
-                    .children(split)
-                    .children(panel);
-                // The preview keeps at least 140 px: a tall dock gives way (AP-ANIM-11).
-                KeepRoom::new(top, Card::new().flat().grow().child(cached_grow(&dock)), dock_height)
-                    .middle(splitter)
-                    .top_min(PREVIEW_MIN)
-                    .bottom_min(DOCK_FOLDED)
-                    .into_any_element()
-            }
-            None => {
-                let dock = if folded {
-                    vstack().grow().child(Card::new().flat().height(DOCK_FOLDED).child(cached_grow(&dock)))
-                } else {
-                    vstack().grow().child(Card::new().flat().grow().child(cached_grow(&dock)))
-                };
-                hstack()
-                    .fill()
-                    .child(vstack().grow().child(Card::new().flat().child(header)).child(dock))
-                    .children(split)
-                    .children(panel)
-                    .into_any_element()
-            }
-        };
-        Some(layout)
-    }
-
-    /// Double-click on the handle folds the dock to its transport row, or brings it back (AP-ANIM-11).
-    pub(super) fn toggle_dock_folded(&mut self, cx: &mut Context<Self>) {
-        settings_update(cx, |u| {
-            let before = u.docks_collapsed.len();
-            u.docks_collapsed.retain(|t| !t.eq_ignore_ascii_case(DOCK_KEY));
-            if u.docks_collapsed.len() == before {
-                u.docks_collapsed.push(DOCK_KEY.to_owned());
-            }
-        });
-        cx.notify();
-        if let Some(ui) = &self.anim {
-            ui.dock.update(cx, |_, cx| cx.notify());
-        }
+        let column = vstack()
+            .grow()
+            .child(Card::new().flat().child(header))
+            .children(banner.map(|b| Card::new().flat().child(b)))
+            .children(switch.map(|s| Card::new().flat().child(s)))
+            .child(main);
+        Some(hstack().fill().child(column).children(split).children(panel).children(measure).into_any_element())
     }
 
     // ── The panel ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -267,7 +296,7 @@ impl AssetEditor {
     }
 
     fn panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        // Focus in a card's row makes it the Inspector's subject (AP-ANIM-08).
+        // Focus in a card's row makes it the selected property (AP-ANIM-08).
         if let Some(p) = self.focused_prop(window, cx)
             && !ap_audio::notes::is_notetrack_key(&self.form.props[p].def.key.to_ascii_lowercase())
         {
@@ -295,13 +324,13 @@ impl AssetEditor {
         let problems_intent = if counts.problems > 0 { Intent::Danger } else { Intent::Accent };
         let filter_this = cx.entity();
         let tabs = hstack()
-            .gap(Space::S1_5)
-            .pad_x(Space::S3)
+            .gap(Space::S1)
+            .pad_x(Space::S2)
             .pad_y(Space::S1)
             .align(Align::Center)
-            .child(tab("panel-all", format!("All  {}", counts.shown), Intent::Accent, false, View::All, self.view, this.clone()))
-            .child(tab("panel-changed", format!("Changed  {}", counts.changed), Intent::Caution, false, View::Changed, self.view, this.clone()))
-            .child(tab("panel-problems", format!("Problems  {}", counts.problems), problems_intent, counts.problems == 0, View::Problems, self.view, this.clone()));
+            .child(tab("panel-all", format!("All {}", counts.shown), Intent::Accent, false, View::All, self.view, this.clone()))
+            .child(tab("panel-changed", format!("Changed {}", counts.changed), Intent::Caution, false, View::Changed, self.view, this.clone()))
+            .child(tab("panel-problems", format!("Problems {}", counts.problems), problems_intent, counts.problems == 0, View::Problems, self.view, this.clone()));
         let search = IconButton::new("panel-filter", Icon::Search, if empty_filter { "Filter properties (Ctrl+F)" } else { "Filter properties (Ctrl+F): filtering" })
             .on_click(move |_, window, cx| {
                 filter_this.update(cx, |e, cx| {
@@ -476,5 +505,20 @@ impl AssetEditor {
             )
             .child(editor)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_properties;
+
+    #[test]
+    fn the_switch_opens_on_notetracks_when_the_clip_has_notes_else_properties() {
+        // (gdt notes, exported notes, clip known)
+        assert_eq!(default_properties(true, false, false), Some(false), "GDT notes settle it before the clip loads");
+        assert_eq!(default_properties(false, true, true), Some(false));
+        assert_eq!(default_properties(false, false, true), Some(true));
+        // Not known yet: undecided, so nothing flips once it is (the notetracks show meanwhile).
+        assert_eq!(default_properties(false, false, false), None);
     }
 }

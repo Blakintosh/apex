@@ -13,6 +13,7 @@ use ap_model::plan::{EditTag, FileOutcome, FileStatus, SavePlan};
 use titanium::prelude::*;
 
 use super::alerts::AlertAction;
+use super::chip;
 use super::flow::{self, PlanVerdict, SaveStart};
 use super::save_text::{self, COULD_NOT_SAVE, NOT_SAVED};
 use super::{Persist, PersistEvent};
@@ -38,6 +39,9 @@ pub struct SaveState {
     /// Hash of each file as Apex last wrote it (lower-cased path), so the watcher can tell Apex's save from another
     /// program's (AP-SAVE-25).
     pub own_writes: HashMap<String, u128>,
+    /// A save just completed: the session chip says "Saved" until `saved_clear` fires (AP-SHELL-18).
+    pub saved_recently: bool,
+    saved_clear: Option<Task<()>>,
 }
 
 /// How the watcher and the own-writes set name a file.
@@ -128,6 +132,8 @@ impl Persist {
         match flow::plan_verdict(&plan) {
             PlanVerdict::Problem { text, detail } => return self.alert(text, detail, true, None, cx),
             PlanVerdict::Nothing => {
+                // The GDTs hold every change: an earlier Retry has nothing left to do.
+                self.clear_retry(cx);
                 let line = save_text::with_resolution(self.save.resolution.take(), None);
                 return self.note(line, cx);
             }
@@ -214,10 +220,39 @@ impl Persist {
             self.open_conflicts(plan.clone(), &result, &report.conflicts, window, cx);
             return;
         }
+        if chip::save_confirmed(report.alert.is_some(), !report.conflicts.is_empty()) {
+            self.show_saved(cx);
+        }
+        if flow::clears_retry(report.alert.is_some(), !report.conflicts.is_empty()) {
+            self.clear_retry(cx);
+        }
         if let Some(a) = report.alert {
             self.alert(a.text, a.detail, true, a.retry.then_some(AlertAction::RetrySave), cx);
         }
         self.after_save(cx);
+    }
+
+    /// Earlier "couldn't save" banners go once a save writes everything: their Retry has nothing left to do.
+    fn clear_retry(&mut self, cx: &mut Context<Self>) {
+        if self.alerts.dismiss_action(AlertAction::RetrySave) > 0 {
+            cx.notify();
+        }
+    }
+
+    /// The session chip says "Saved" for [`chip::SAVED_MILLIS`], then goes (AP-SHELL-18). Another save in the meantime
+    /// starts the time afresh; a change made meanwhile shows the unsaved chip instead, whatever this says.
+    fn show_saved(&mut self, cx: &mut Context<Self>) {
+        self.save.saved_recently = true;
+        self.save.saved_clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(chip::SAVED_MILLIS)).await;
+            this.update(cx, |p, cx| {
+                p.save.saved_recently = false;
+                p.save.saved_clear = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     // ── Restore the previous version of a GDT (AP-SAVE-19) ──────────────────────────────────────────────────────

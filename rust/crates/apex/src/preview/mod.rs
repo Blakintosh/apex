@@ -1,5 +1,5 @@
-//! The 3D preview (AP-PREV): the docked pane in the right column above the Inspector, the compact one in an xanim's
-//! editor, its own window, and the Preview layout. One [`Hub`] per main window holds what every preview shares — the
+//! The 3D preview (AP-PREV): the docked pane at the top of the left column (over the asset list, where APE has it) for
+//! every asset, an xanim's included, its own window, and the Preview layout. One [`Hub`] per main window holds what every preview shares — the
 //! install's render data, the lighting state, the session's first-person and playback choices, the one sound output —
 //! and what the dock shows: the active tab's subjects, the lock, the cached previews of referenced assets.
 //!
@@ -21,6 +21,8 @@ mod pane;
 mod pane_view;
 mod recoil;
 mod recoil_plan;
+pub mod rendering;
+mod saved;
 mod views;
 mod sims;
 mod slots;
@@ -58,11 +60,16 @@ use subjects::{Kind, Subject};
 /// Referenced-asset previews kept, oldest dropped (AP-PREV-52).
 const SUBJECT_CACHE: usize = 6;
 
+/// Why an xanim's own preview isn't showing: the preview is switched off.
+const ANIM_HIDDEN_OFF: &str = "Preview is off";
+/// The editor's way back to its own preview (beside why it isn't showing).
+pub const SHOW_THIS_ANIMATION: &str = "Show this animation";
+
 /// What the session remembers across previews (AP-PREV-34, -27): first person, its FOV, the joints, loop, the hands
 /// last chosen. Scripted-verification hooks set the first values (AP-PREV-71).
 #[derive(Clone, Debug)]
 pub struct Session {
-    pub first_person: bool,
+    pub initial_camera: ap_render::preview::setup::CameraMode,
     /// `cg_fov`, 65–120.
     pub fov: f64,
     pub joints: bool,
@@ -80,7 +87,11 @@ impl Default for Session {
         let fov = var("APEX_PREVIEW_ANIM_FOV").and_then(|v| v.trim().parse::<f64>().ok()).map_or(65.0, |v| v.clamp(65.0, 120.0));
         let hands = var("APEX_PREVIEW_ANIM_HANDS");
         Session {
-            first_person: var("APEX_PREVIEW_ANIM_FP").is_some_and(|v| v == "1"),
+            initial_camera: match var("APEX_PREVIEW_ANIM_FP").as_deref() {
+                Some("1") => ap_render::preview::setup::CameraMode::FirstPerson,
+                Some("0") => ap_render::preview::setup::CameraMode::Orbit,
+                _ => ap_render::preview::setup::CameraMode::Auto,
+            },
             fov,
             joints: var("APEX_PREVIEW_ANIM_JOINTS").is_some_and(|v| v == "1"),
             looping: true,
@@ -99,6 +110,16 @@ pub struct Shared {
     pub light: Light,
     /// What a material is previewed on, saved.
     pub shape: PreviewShape,
+    /// Every preview draws the sRGB picture, on an HDR display too (saved); off, each draws for its display.
+    pub sdr_output: bool,
+    /// What the HDR preview shows SDR white at, in nits (saved); `None` follows Windows.
+    pub hdr_white: Option<u32>,
+    /// How much the sky is blurred behind the model, 0 (off) to 1 (saved).
+    pub skybox_blur: f32,
+    /// What is behind the model: the sky, a studio or a solid grey (saved).
+    pub backdrop: rendering::Backdrop,
+    /// A slow load shows the animated loader (saved); off, only its words.
+    pub loader_animated: bool,
     pub session: Session,
 }
 
@@ -127,18 +148,17 @@ struct Locked {
     name: String,
 }
 
-/// What the editor's layout last worked out and measured, for the dock and its grip (AP-SHELL-26, -28): written as the
-/// editor draws, read by the pointer's handlers.
+/// What the window's layout last worked out and measured, for the preview's splitters (AP-SHELL-26, -28): written as
+/// the window draws, read by the pointer's handlers.
 #[derive(Default)]
 pub(crate) struct Frame {
-    /// What the right column holds now.
-    pub right: Cell<Option<crate::chrome::layout::Right>>,
-    /// The column's width as drawn (fitted to the window), 0 before the first frame.
+    /// The left column's width as drawn (fitted to the window), 0 before the first frame.
     pub width: Cell<f32>,
-    /// The window's size when the editor last drew.
+    /// The window's size when it last drew.
     pub window: Cell<(f32, f32)>,
-    /// The card body's and the right column's sizes, as last drawn.
+    /// The card body's size, as an xanim's editor last drew it (its properties panel is sized within it).
     pub body: titanium::workspace::Size,
+    /// The left column's size, as last drawn.
     pub column: titanium::workspace::Size,
 }
 
@@ -155,6 +175,8 @@ pub struct Hub {
     pub(crate) subjects: Vec<Subject>,
     subject: Option<usize>,
     chosen: HashMap<RecordId, RecordId>,
+    /// The preview may be off or pinned when the user follows an animation reference.
+    anim_openers: HashMap<RecordId, String>,
     own: HashMap<RecordId, Entity<Pane>>,
     cache: VecDeque<(RecordId, Entity<Pane>)>,
     pub(crate) current: Option<Entity<Pane>>,
@@ -162,14 +184,12 @@ pub struct Hub {
     /// The subject list's rebuild, 150 ms after the last reference edit (AP-PREV-51).
     subject_refresh: Option<Task<()>>,
     dock: Entity<DockView>,
-    /// The right column's dock (`titanium::dock`) holding the preview as a pane; its floating window is the pop-out
+    /// The left column's dock (`titanium::dock`) holding the preview as a pane; its floating window is the pop-out
     /// (AP-PREV-55).
     panes: Entity<titanium::dock::Dock>,
     panel: Arc<dyn titanium::dock::PanelView>,
     /// The window's extension preview modules (made on the first recoil preview).
     sims: Option<sims::Sims>,
-    /// The corner grip's drag: the column's width and the preview's height while the pointer moves (saved on release).
-    grip: Option<(f32, f32)>,
     pub(crate) frame: Frame,
     // ── Layout ──
     pub floating: bool,
@@ -177,7 +197,7 @@ pub struct Hub {
     popout: Option<AnyWindowHandle>,
     /// The app is closing: the pop-out closing with it doesn't dock the preview.
     exiting: bool,
-    /// Turned off (View › Show preview, Ctrl+Alt+P; saved): nothing loads, the dock folds to a line saying so.
+    /// Turned off (View › Show preview, Ctrl+Alt+P; saved): nothing loads, the pane folds to a line saying so.
     pub(crate) off: bool,
     _subs: Vec<Subscription>,
 }
@@ -229,13 +249,23 @@ impl Hub {
                 document: None,
                 data: DataState::Idle,
                 synced_revision: u64::MAX,
-                shared: Rc::new(RefCell::new(Shared { light, shape, session: Session::default() })),
+                shared: Rc::new(RefCell::new(Shared {
+                    light,
+                    shape,
+                    sdr_output: saved.preview_sdr_output,
+                    hdr_white: saved.preview_hdr_white,
+                    skybox_blur: rendering::blur_amount(saved.preview_skybox_blur),
+                    backdrop: rendering::Backdrop::from_saved(saved.preview_background.as_deref(), saved.preview_background_shade, saved.preview_studio_grid),
+                    loader_animated: saved.preview_loader_animated,
+                    session: Session::default(),
+                })),
                 sound: None,
                 aliases: None,
                 active: None,
                 subjects: Vec::new(),
                 subject: None,
                 chosen: HashMap::new(),
+                anim_openers: HashMap::new(),
                 own: HashMap::new(),
                 cache: VecDeque::new(),
                 current: None,
@@ -245,7 +275,6 @@ impl Hub {
                 panes,
                 panel,
                 sims: None,
-                grip: None,
                 frame: Frame::default(),
                 floating: false,
                 maximized: false,
@@ -285,6 +314,7 @@ impl Hub {
         let locked = self.locked.as_ref().map(|l| l.pane.entity_id());
         self.own.retain(|id, pane| open.contains(id) || Some(pane.entity_id()) == locked);
         self.chosen.retain(|id, _| open.contains(id));
+        self.anim_openers.retain(|id, _| open.contains(id));
         if active != self.active {
             self.active = active;
             self.refresh_subjects(window, cx);
@@ -329,7 +359,9 @@ impl Hub {
         let own = self.own_kind(active, cx);
         let now = subjects::subjects_in(d.read(cx), active, has, own.as_ref().map(|o| o.0));
         // A weapon whose preview module's extension went on or off gains or loses its recoil preview (AP-PREV-03).
-        let own_changed = self.own.get(&active).is_some_and(|p| Some(p.read(cx).kind) != own.as_ref().map(|o| o.0));
+        let own_changed = self.own.get(&active).is_some_and(|p| Some(p.read(cx).kind) != own.as_ref().map(|o| o.0))
+            // A stock asset whose fields just arrived previews at once, not after the settle (no stale "no helper").
+            || (own.is_some() && self.subjects.first().map(|s| s.record) != Some(active));
         if own_changed {
             self.refresh_subjects(window, cx);
         } else if now != self.subjects {
@@ -368,7 +400,7 @@ impl Hub {
         }
         if has && ap_model::store::is_weapon_type(&type_name) {
             let ext = ap_ext::AssetExtensions::read(store, id, d.extension_schemas(&type_name));
-            if !ext.simulator_requests().is_empty() {
+            if ext.recoil_request(None).is_some() {
                 return Some((Kind::Weapon, None));
             }
         }
@@ -387,107 +419,72 @@ impl Hub {
 
     // ── The docked size (AP-PREV-57) ──
 
-    /// The right column's width: the grip's drag, else the width as drawn (fitted to the window), else the saved width.
-    pub(crate) fn right_width(&self, cx: &App) -> f32 {
+    /// The left column's width: as drawn (fitted to the window), else the saved width.
+    pub(crate) fn column_width(&self, cx: &App) -> f32 {
         let drawn = self.frame.width.get();
-        self.grip.map_or_else(
-            || if drawn > 0.0 { drawn } else { crate::persist::settings::snapshot(cx).restored_right_column_width() as f32 },
-            |g| g.0,
-        )
+        if drawn > 0.0 { drawn } else { crate::persist::settings::snapshot(cx).restored_explorer_width() as f32 }
     }
 
-    /// The docked preview's height: a drag's, else the saved height, else 16:9 of the column as drawn.
+    /// Fit a material and one compact strip by default. Respect an explicit splitter position
+    /// and base the decision on the document, so inspecting a channel never resizes the dock.
     pub(crate) fn preview_height(&self, cx: &App) -> f32 {
-        if let Some((_, h)) = self.grip {
-            return h;
-        }
-        crate::persist::settings::snapshot(cx).restored_preview_height(f64::from(self.right_width(cx))) as f32
+        let settings = crate::persist::settings::snapshot(cx);
+        let requested = settings.restored_preview_height(f64::from(self.column_width(cx))) as f32;
+        let material = self.active.zip(self.document.as_ref()).is_some_and(|(id, doc)| {
+            doc.read(cx).store.record(id).type_name().eq_ignore_ascii_case("material")
+        });
+        if material && settings.preview_pane_height.is_none() { requested.max(slots::MATERIAL_HEIGHT) } else { requested }
     }
 
-    /// The card body's width and the right column's height as last drawn; a first frame's guess before that.
-    fn measured(&self) -> (f32, f32) {
-        let body = self.frame.body.get().0;
+    /// Allow the map strip to yield before the viewport in a short dock.
+    fn material_room(&self, window: &Window, cx: &App) -> f32 {
+        use crate::chrome::layout;
+        if self.floating || self.maximized {
+            return f32::from(window.bounds().size.height) - layout::TITLE_BAR;
+        }
         let column = self.frame.column.get().1;
-        let window = self.frame.window.get();
-        (if body > 0.0 { body } else { window.0 - 300.0 }, if column > 0.0 { column } else { window.1 - 140.0 })
+        let column = if column > 0. { column } else { self.frame.window.get().1 - layout::TITLE_BAR };
+        layout::preview_row(column, layout::FILTERS_HEIGHT, self.preview_height(cx))
+    }
+
+    /// The card body's width as last drawn; a first frame's guess before that.
+    fn body_width(&self) -> f32 {
+        let body = self.frame.body.get().0;
+        if body > 0.0 { body } else { self.frame.window.get().0 - 300.0 }
     }
 
     /// Whether a size dragged now is kept (AP-SET-10).
-    fn may_save(&self, splitter: crate::chrome::layout::Splitter, cx: &App) -> bool {
-        let explorer = crate::persist::settings::snapshot(cx).explorer_visible && !self.maximized;
-        crate::chrome::layout::may_save(splitter, !self.maximized, explorer, self.current.is_some())
+    fn may_save(&self, splitter: crate::chrome::layout::Splitter) -> bool {
+        crate::chrome::layout::may_save(splitter, !self.maximized)
     }
 
-    /// The corner grip moved: the width within `280..min(900, body - 421)` and the height within `120..column - 120`
-    /// (AP-SHELL-28).
-    fn drag_grip(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
-        let (body, column) = self.measured();
-        let (wmin, wmax) = crate::chrome::layout::right_limits(body);
-        let (hmin, hmax) = crate::chrome::layout::preview_limits(column);
-        self.grip = Some((width.clamp(wmin, wmax).round(), height.clamp(hmin, hmax).round()));
-        self.dock.update(cx, |_, cx| cx.notify());
-        self.notify_bench(cx);
-    }
-
-    /// The drag ended: each size is saved by the rules of its own splitter (the width in the Edit layout, the height
-    /// there with a preview to size, which is when the grip is drawn).
-    fn end_grip(&mut self, cx: &mut Context<Self>) {
-        use crate::chrome::layout::Splitter;
-        let Some((w, h)) = self.grip.take() else { return };
-        let (save_w, save_h) = (self.may_save(Splitter::Right, cx), self.may_save(Splitter::PreviewHeight, cx));
-        if let Some(s) = crate::persist::settings::get(cx) {
-            s.update(cx, |s, _| {
-                s.update(|u| {
-                    if save_w {
-                        u.right_column_width = f64::from(w);
-                    }
-                    if save_h {
-                        u.preview_pane_height = Some(f64::from(h));
-                    }
-                })
-            });
-        }
-        self.dock.update(cx, |_, cx| cx.notify());
-        self.notify_bench(cx);
-    }
-
-    /// The right column's splitter moved (AP-SHELL-27): the Edit layout's width, saved by this splitter alone.
+    /// The splitter of an xanim's properties panel moved (AP-SHELL-27): its width, saved by this splitter alone.
     pub(crate) fn drag_right(&mut self, width: f32, cx: &mut Context<Self>) {
         use crate::chrome::layout::Splitter;
-        if !self.may_save(Splitter::Right, cx) {
+        if !self.may_save(Splitter::Right) {
             return;
         }
-        let (body, _) = self.measured();
-        let (min, max) = crate::chrome::layout::right_limits(body);
+        let (min, max) = crate::chrome::layout::right_limits(self.body_width());
         let width = f64::from(width.clamp(min, max).round());
         if let Some(s) = crate::persist::settings::get(cx) {
             s.update(cx, |s, _| s.update(|u| u.right_column_width = width));
         }
-        self.dock.update(cx, |_, cx| cx.notify());
         self.notify_bench(cx);
     }
 
-    /// The preview/Inspector splitter moved: the preview's height, saved by this splitter alone.
+    /// The splitter under the preview moved: the preview's height, saved by this splitter alone. The asset list
+    /// under it keeps its minimum.
     pub(crate) fn drag_height(&mut self, height: f32, cx: &mut Context<Self>) {
         use crate::chrome::layout::Splitter;
-        if !self.may_save(Splitter::PreviewHeight, cx) {
+        if !self.may_save(Splitter::PreviewHeight) {
             return;
         }
-        let (_, column) = self.measured();
-        let (min, max) = crate::chrome::layout::preview_limits(column);
+        let column = self.frame.column.get().1;
+        let column = if column > 0.0 { column } else { self.frame.window.get().1 - crate::chrome::layout::TITLE_BAR - crate::chrome::layout::STATUS_BAR };
+        let (min, max) = crate::chrome::layout::preview_limits(column, crate::chrome::layout::FILTERS_HEIGHT);
         let height = f64::from(height.clamp(min, max).round());
         if let Some(s) = crate::persist::settings::get(cx) {
             s.update(cx, |s, _| s.update(|u| u.preview_pane_height = Some(height)));
-        }
-        self.dock.update(cx, |_, cx| cx.notify());
-        self.notify_bench(cx);
-    }
-
-    /// Double-click on the grip: the height follows the width at 16:9 again.
-    fn reset_preview_height(&mut self, cx: &mut Context<Self>) {
-        self.grip = None;
-        if let Some(s) = crate::persist::settings::get(cx) {
-            s.update(cx, |s, _| s.update(|u| u.preview_pane_height = None));
         }
         self.dock.update(cx, |_, cx| cx.notify());
         self.notify_bench(cx);
@@ -534,6 +531,17 @@ impl Hub {
         self.select(Some(i), window, cx);
     }
 
+    pub(crate) fn set_anim_opener(&mut self, id: RecordId, name: Option<String>, cx: &mut Context<Self>) {
+        if let Some(origin) = &name {
+            self.anim_openers.insert(id, origin.clone());
+        } else {
+            self.anim_openers.remove(&id);
+        }
+        if let Some(pane) = self.own.get(&id) {
+            pane.update(cx, |p, cx| p.set_opener(name, cx));
+        }
+    }
+
     fn select(&mut self, i: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.subject = i;
         if let Some(l) = &self.locked {
@@ -555,7 +563,11 @@ impl Hub {
                 Some(p) => p.clone(),
                 None => {
                     let waiter = if kind == Kind::Weapon { self.new_waiter() } else { 0 };
-                    let p = cx.new(|cx| Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, stock, waiter, window, cx));
+                    let p = cx.new(|cx| {
+                        let mut pane = Pane::new(me, self.shared.clone(), d.clone(), s.record, kind, stock, waiter, window, cx);
+                        pane.opener = self.anim_openers.get(&active).cloned();
+                        pane
+                    });
                     self.own.insert(active, p.clone());
                     p
                 }
@@ -593,16 +605,64 @@ impl Hub {
         cx.notify();
     }
 
-    /// The xanim whose editor holds the current preview compactly (AP-PREV-58): an anim tab's own preview, docked.
-    fn compact_record(&self, cx: &App) -> Option<RecordId> {
+    /// The xanim being edited whose own preview is the current one (AP-PREV-58): its editor's notetracks carry the
+    /// transport, so the preview draws no transport rows of its own, docked or popped out.
+    fn edited_record(&self, cx: &App) -> Option<RecordId> {
         let pane = self.current.as_ref()?;
         let p = pane.read(cx);
         let own = self.own.get(&p.record).is_some_and(|o| o.entity_id() == pane.entity_id());
-        (!self.floating && self.locked.is_none() && p.kind == Kind::Anim && Some(p.record) == self.active && own).then_some(p.record)
+        (p.kind == Kind::Anim && Some(p.record) == self.active && own).then_some(p.record)
+    }
+
+    /// `record`'s own anim preview is the one showing (docked, in the Preview layout or popped out).
+    fn anim_visible(&self, record: RecordId, cx: &App) -> bool {
+        let Some(pane) = &self.current else { return false };
+        let p = pane.read(cx);
+        let own = self.own.get(&record).is_some_and(|o| o.entity_id() == pane.entity_id());
+        !self.off && own && p.kind == Kind::Anim && p.record == record
+    }
+
+    /// Why `record`'s own anim preview isn't the one showing, when something else is in its place (the lock, the
+    /// subject picker, the preview off); `None` when it is showing or has nothing to show (no install).
+    fn anim_hidden(&self, record: RecordId, cx: &App) -> Option<String> {
+        if self.anim_visible(record, cx) || self.active != Some(record) {
+            return None;
+        }
+        if self.off {
+            return Some(ANIM_HIDDEN_OFF.to_owned());
+        }
+        if let Some(l) = &self.locked {
+            return Some(format!("Preview locked to {}", l.name));
+        }
+        let own = self.subjects.iter().any(|s| s.record == record);
+        let shown = self.subject.and_then(|i| self.subjects.get(i)).filter(|s| s.record != record);
+        match shown {
+            Some(s) if own => Some(format!("Preview shows {}", s.label)),
+            _ => None,
+        }
+    }
+
+    /// Show this animation (the editor's banner): the preview turned on, the lock let go, and `record`'s own preview
+    /// chosen over another subject.
+    pub(crate) fn show_anim(&mut self, record: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.off {
+            self.set_off(false, window, cx);
+        }
+        let locked_other = self.locked.as_ref().is_some_and(|l| self.own.get(&record).is_none_or(|o| o.entity_id() != l.pane.entity_id()));
+        if locked_other {
+            self.toggle_lock(window, cx);
+        }
+        if self.active == Some(record)
+            && let Some(i) = self.subjects.iter().position(|s| s.record == record)
+            && self.subject != Some(i)
+        {
+            self.choose(i, window, cx);
+        }
+        self.notify_bench(cx);
     }
 
     fn place(&mut self, cx: &mut Context<Self>) {
-        let compact = self.compact_record(cx).is_some();
+        let compact = self.edited_record(cx).is_some();
         if let Some(p) = &self.current {
             p.update(cx, |p, cx| {
                 if p.compact != compact {
@@ -666,7 +726,11 @@ impl Hub {
                 let host_error = ViewportHost::global(cx).and_then(|h| h.status().error);
                 let light = self.shared.borrow().light.clone();
                 let stock_root = self.stock_library(cx).and_then(|l| l.cache_root());
-                let work = cx.guarded_spawn(move || data::load(root, host_error, light, stock_root));
+                let work = cx.guarded_spawn(move || {
+                    let loaded = data::load(root, host_error, light, stock_root);
+                    crate::clock::mark("preview: data loaded");
+                    loaded
+                });
                 let task = cx.spawn(async move |hub, cx| {
                     let loaded = work.await.unwrap_or_else(|| Err(text::FAILED.to_owned()));
                     hub.update(cx, |h, cx| {
@@ -708,7 +772,11 @@ impl Hub {
             return;
         }
         self.synced_revision = store.revision();
-        ready.pd.lookup.set(data::overlay_entries(store));
+        let mut entries = data::overlay_entries(store);
+        // Each changed material's saved twin, for the Saved / Draft comparison (in memory only).
+        let twins = saved::twin_entries(store, &entries);
+        entries.extend(twins);
+        ready.pd.lookup.set(entries);
     }
 
     /// A handle on the app's one sound output (opened on the first sound).
@@ -745,7 +813,65 @@ impl Hub {
         for p in self.all_panes() {
             p.update(cx, |p, cx| p.light_changed(cx));
         }
+        self.options_changed(cx);
+    }
+
+    /// A rendering option changed: the hub's views draw again, and so does the header (its … panel shows them).
+    fn options_changed(&mut self, cx: &mut Context<Self>) {
+        self.dock.update(cx, |_, cx| cx.notify());
         cx.notify();
+    }
+
+    /// Sends every preview the options the renderer reads (the output, the white level, the blur, the loader).
+    fn push_options(&mut self, cx: &mut Context<Self>) {
+        for p in self.all_panes() {
+            p.update(cx, |p, cx| {
+                p.push_camera(cx);
+                cx.notify();
+            });
+        }
+        self.options_changed(cx);
+    }
+
+    /// How much the sky is blurred behind the model, 0 to 1, for every preview, saved. The slider calls this as it
+    /// is dragged: the file is written a second after the last change (AP-SET-04).
+    pub(crate) fn set_skybox_blur(&mut self, amount: f32, cx: &mut Context<Self>) {
+        let amount = rendering::blur_amount(amount);
+        if amount == self.shared.borrow().skybox_blur {
+            return;
+        }
+        self.shared.borrow_mut().skybox_blur = amount;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_skybox_blur = amount));
+        }
+        self.push_options(cx);
+    }
+
+    /// A slow load shows the animated loader, or only its words, for every preview, saved.
+    pub(crate) fn set_loader_animated(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().loader_animated = on;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_loader_animated = on));
+        }
+        self.push_options(cx);
+    }
+
+    /// HDR where the display has it, or the sRGB picture everywhere, for every preview, saved.
+    pub(crate) fn set_sdr_output(&mut self, sdr: bool, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().sdr_output = sdr;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_sdr_output = sdr));
+        }
+        self.push_options(cx);
+    }
+
+    /// How bright the HDR preview's SDR white is, in nits, for every preview, saved; `None` follows Windows.
+    pub(crate) fn set_hdr_white(&mut self, nits: Option<u32>, cx: &mut Context<Self>) {
+        self.shared.borrow_mut().hdr_white = nits;
+        if let Some(s) = crate::persist::settings::get(cx) {
+            s.update(cx, |s, _| s.update(|u| u.preview_hdr_white = nits));
+        }
+        self.push_options(cx);
     }
 
     /// What every material preview is drawn on, saved: each material preview loads again on it.
@@ -761,7 +887,7 @@ impl Hub {
                 p.update(cx, |p, cx| p.shape_changed(cx));
             }
         });
-        cx.notify();
+        self.options_changed(cx);
     }
 
     /// Scope lenses as in ADS, in every preview of the session.
@@ -865,7 +991,7 @@ impl Hub {
         self.notify_bench(cx);
     }
 
-    /// ⤢ / Ctrl+Shift+M: the Preview layout (Explorer and Inspector tucked away), docking a floating preview first.
+    /// ⤢ / Ctrl+Shift+M: the Preview layout (the left column all preview, and wide), docking a floating preview first.
     pub(crate) fn toggle_maximized(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.floating {
             self.set_floating(false, window, cx);
@@ -917,11 +1043,14 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) -> bool {
             h.set_off(off, window, cx);
         }),
         Command::MaximizePreview => hub.update(cx, |h, cx| h.toggle_maximized(window, cx)),
-        // Ctrl+B in the Preview layout returns to Edit (AP-PREV-56).
-        Command::ToggleExplorer if hub.read(cx).maximized => hub.update(cx, |h, cx| h.set_maximized(false, cx)),
         Command::FramePreview => {
             if let Some(p) = hub.read(cx).current.clone() {
                 p.update(cx, |p, cx| p.frame(cx));
+            }
+        }
+        Command::CompareSaved => {
+            if let Some(p) = hub.read(cx).current.clone() {
+                p.update(cx, |p, cx| p.toggle_saved(cx));
             }
         }
         // The recoil preview's commands, from the palette or a menu (AP-CMD-49): Fire is one round there.
@@ -958,6 +1087,7 @@ pub fn reason(command: Command, cx: &App) -> Option<&'static str> {
             hub.as_ref().and_then(|h| h.read(cx).current_anim(cx)).is_none().then_some("Needs an anim preview")
         }
         Command::FramePreview => current.is_none().then_some("Needs a preview"),
+        Command::CompareSaved => (!current.is_some_and(|p| p.read(cx).compares())).then_some("Needs a material preview with unsaved changes"),
         // Fire and Reset need a simulation to act on; aiming down sights moves the pose without one.
         Command::AimDownSights => {
             (!current.is_some_and(|p| p.read(cx).kind == Kind::Weapon)).then_some("Needs a recoil preview")
@@ -970,7 +1100,7 @@ pub fn reason(command: Command, cx: &App) -> Option<&'static str> {
     }
 }
 
-/// The Preview layout is on: the Explorer and the Inspector are tucked away.
+/// The Preview layout is on: the left column is all preview, the asset list and the Filters tucked away.
 pub fn maximized(cx: &App) -> bool {
     hub(cx).is_some_and(|h| h.read(cx).maximized)
 }
@@ -982,40 +1112,34 @@ pub fn checked(command: Command, cx: &App) -> Option<bool> {
         Command::MaximizePreview => Some(h.read(cx).maximized),
         Command::PreviewWindow => Some(h.read(cx).floating),
         Command::ShowPreview => Some(!h.read(cx).off),
+        Command::CompareSaved => h.read(cx).current.as_ref().map(|p| p.read(cx).shows_saved()),
         Command::AimDownSights => h.read(cx).current.as_ref().and_then(|p| p.read(cx).recoil.as_ref().map(|r| r.driver.aim_down_sights())),
         _ => None,
     }
 }
 
-/// The docked preview for the editor of `record`'s right column, above its Inspector: `None` while the preview is in
-/// its own window or the xanim editor holds it.
-pub fn docked(record: RecordId, cx: &App) -> Option<AnyElement> {
-    let h = hub(cx)?;
+/// What the left column's Preview row holds.
+pub enum Docked {
+    /// The preview's pane: its header over the render, or over a line saying why there is nothing to show.
+    Pane(AnyElement),
+    /// The preview is in its own window: the row is gone and the asset list has the room.
+    Floating,
+}
+
+/// The Preview row of the left column. It is there from the first frame, whatever has loaded.
+pub fn docked(cx: &App) -> Docked {
+    let Some(h) = hub(cx) else { return Docked::Pane(vstack().into_any_element()) };
     let hub = h.read(cx);
-    if hub.floating || hub.active != Some(record) || hub.compact_record(cx).is_some() {
-        return None;
+    if hub.floating {
+        return Docked::Floating;
     }
-    // The column's dock, as high as the preview draws itself (the dock fills whatever room it is given).
-    let area = hub.panes.read(cx).area().clone();
-    let slot = Card::new().flat().holed();
-    Some(match dock::docked_height(hub, cx) {
-        Some(height) => slot.height(height).child(area).into_any_element(),
-        None => slot.grow().child(area).into_any_element(),
-    })
+    // The column's dock draws the pane in whatever room the row gives it.
+    Docked::Pane(Card::new().flat().holed().grow().child(hub.panes.read(cx).area().clone()).into_any_element())
 }
 
-/// The preview is docked in the right column beside `record` (not in its own window, not in an xanim's editor).
-pub fn is_docked(record: RecordId, cx: &App) -> bool {
-    let Some(h) = hub(cx) else { return false };
-    let hub = h.read(cx);
-    !(hub.floating || hub.active != Some(record) || hub.compact_record(cx).is_some())
-}
-
-/// The docked preview is a weapon's recoil preview: it takes the right column, the Inspector gives way.
-pub fn docked_recoil(record: RecordId, cx: &App) -> bool {
-    let Some(h) = hub(cx) else { return false };
-    let hub = h.read(cx);
-    !hub.floating && hub.active == Some(record) && hub.current.as_ref().is_some_and(|p| p.read(cx).kind == Kind::Weapon)
+/// The preview is switched off: its row folds to the header that says so.
+pub fn is_off(cx: &App) -> bool {
+    hub(cx).is_some_and(|h| h.read(cx).off)
 }
 
 /// The viewhands an xanim's preview draws because its `previewModel` names none, and where they came from ("your
@@ -1026,38 +1150,51 @@ pub fn hands_in_use(record: RecordId, cx: &App) -> Option<(String, String)> {
     pane.read(cx).hands_in_use.clone()
 }
 
-/// The compact preview an xanim's editor shows (AP-PREV-58).
-pub fn compact(record: RecordId, cx: &App) -> Option<AnyElement> {
-    let h = hub(cx)?;
-    let hub = h.read(cx);
-    if hub.compact_record(cx) != Some(record) {
-        return None;
-    }
-    hub.current.clone().map(IntoElement::into_any_element)
+/// `record`'s own anim preview is actually showing: the current preview, docked, in the Preview layout or popped
+/// out, and not switched off. False while the lock holds another asset or the picker shows another subject (its
+/// playback is hidden then).
+pub fn anim_is_visible(record: RecordId, cx: &App) -> bool {
+    hub(cx).is_some_and(|h| h.read(cx).anim_visible(record, cx))
 }
 
-// ── The editor's layout, as the dock and the splitters need it (AP-SHELL-25 to -28) ─────────────────────────────
+/// Why an xanim's own preview isn't showing while its tab is active ("Preview locked to …", "Preview is off", "Preview
+/// shows …"), for the editor's Show this animation banner; `None` when it is showing, or there is nothing to show.
+pub fn anim_hidden(record: RecordId, cx: &App) -> Option<String> {
+    hub(cx).and_then(|h| h.read(cx).anim_hidden(record, cx))
+}
 
-/// The editor drew: what the right column holds, how wide it was drawn, and the window's size.
-pub fn note_layout(right: crate::chrome::layout::Right, width: f32, window: (f32, f32), cx: &App) {
+/// Show this animation: `record`'s own preview takes the preview's place (the preview on, the lock let go, the
+/// picker on it).
+pub fn show_anim(record: RecordId, window: &mut Window, cx: &mut App) {
+    if let Some(h) = hub(cx) {
+        h.update(cx, |h, cx| h.show_anim(record, window, cx));
+    }
+}
+
+// ── The window's layout, as the preview's splitters need it (AP-SHELL-25 to -28) ────────────────────────────────
+
+/// The window drew: how wide the left column was drawn, and the window's size.
+pub fn note_layout(width: f32, window: (f32, f32), cx: &App) {
     if let Some(h) = hub(cx) {
         let frame = &h.read(cx).frame;
-        frame.right.set(Some(right));
         frame.width.set(width);
         frame.window.set(window);
     }
 }
 
-/// The cells the editor measures the card body and the right column into.
-pub fn measure_cells(cx: &App) -> Option<(titanium::workspace::Size, titanium::workspace::Size)> {
-    let h = hub(cx)?;
-    let frame = &h.read(cx).frame;
-    Some((frame.body.clone(), frame.column.clone()))
+/// The cell an xanim's editor measures the card body into.
+pub fn body_cell(cx: &App) -> Option<titanium::workspace::Size> {
+    Some(hub(cx)?.read(cx).frame.body.clone())
 }
 
-/// The docked preview's height now (a drag's, the saved one, else 16:9 of the column).
+/// The cell the window measures the left column into.
+pub fn column_cell(cx: &App) -> Option<titanium::workspace::Size> {
+    Some(hub(cx)?.read(cx).frame.column.clone())
+}
+
+/// The docked preview's height as asked for (the saved one, else 16:9 of the column).
 pub fn preview_height(cx: &App) -> f32 {
-    hub(cx).map_or(236.0, |h| h.read(cx).preview_height(cx))
+    hub(cx).map_or(273.0, |h| h.read(cx).preview_height(cx))
 }
 
 /// Something is showing in the dock (so there is a preview to size).
@@ -1065,18 +1202,23 @@ pub fn has_preview(cx: &App) -> bool {
     hub(cx).is_some_and(|h| h.read(cx).current.is_some())
 }
 
-/// The right column's splitter moved to `width`.
+/// The splitter of an xanim's properties panel moved to `width`.
 pub fn drag_right(width: f32, cx: &mut App) {
     if let Some(h) = hub(cx) {
         h.update(cx, |h, cx| h.drag_right(width, cx));
     }
 }
 
-/// The preview/Inspector splitter moved to `height`.
+/// The splitter under the preview moved to `height`.
 pub fn drag_height(height: f32, cx: &mut App) {
     if let Some(h) = hub(cx) {
         h.update(cx, |h, cx| h.drag_height(height, cx));
     }
+}
+
+/// The install's GDTs are in: the preview's own scan of them starts (`data::warm_ahead`).
+pub fn warm_data_ahead(root: std::path::PathBuf) {
+    data::warm_ahead(root);
 }
 
 /// The install and the stock library are in: the preview's data loads in the background.

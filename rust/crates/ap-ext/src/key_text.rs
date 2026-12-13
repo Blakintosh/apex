@@ -1,5 +1,5 @@
 //! A module's or extension's sentence in the words of the form (C# `ExtensionKeyText`, AP-PREV-68): each key token in
-//! it (`wtFireTimeMs`, a list key `wtKick#` or `wtKick3`, a stem `wtKick*`) is replaced by the label the form shows for
+//! it (`myInterval`, a list key `wtKick#` or `wtKick3`, a stem `wtKick*`) is replaced by the label the form shows for
 //! the field or table that owns it, in quotes; anything else is left as written. Generic: Apex knows no extension's
 //! keys.
 //!

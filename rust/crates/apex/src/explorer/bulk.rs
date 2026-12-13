@@ -1,17 +1,27 @@
 //! Turn an extension on or off for many assets at once (AP-BRW-45): "Turn on <title> for N assets" in the palette, over
-//! the open table's ticked rows, else the Explorer's selection. Parents are switched first, an asset that would read the
+//! the asset list's selection. Parents are switched first, an asset that would read the
 //! wanted value from its parent follows it, and the whole switch is one placement step that Ctrl+Z takes back.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ap_ext::Manifest;
+use ap_model::history::BatchId;
 use ap_model::record::RecordId;
 use titanium::prelude::*;
 
 use crate::clock;
 use crate::commands::Command;
 use crate::workbench::Workbench;
+
+/// Batch ids of bulk switches: far above the ids an editor's own edits use, so the two never meet.
+static NEXT_BATCH: AtomicU64 = AtomicU64::new(1 << 40);
+
+/// A fresh batch id.
+fn new_batch() -> BatchId {
+    BatchId(NEXT_BATCH.fetch_add(1, Ordering::Relaxed))
+}
 
 /// One palette item: switch `manifest` on or off for `count` assets of the selection.
 #[derive(Clone, Debug)]
@@ -39,14 +49,8 @@ pub fn label(title: &str, on: bool, count: usize) -> String {
 }
 
 impl Workbench {
-    /// The assets a bulk switch acts on: the table's ticked rows, else the Explorer's selection.
+    /// The assets a bulk switch acts on: the asset list's selection.
     fn bulk_selection(&self, cx: &App) -> Vec<RecordId> {
-        if let Some((table, _)) = &self.overlays.table {
-            let ticked = table.read(cx).ticked();
-            if !ticked.is_empty() {
-                return ticked;
-            }
-        }
         self.explorer.read(cx).selected_assets(cx)
     }
 
@@ -79,9 +83,8 @@ impl Workbench {
             return;
         }
         let selection = self.bulk_selection(cx);
-        let table = self.overlays.table.as_ref().map(|(t, _)| t.clone());
         let undo = Command::Undo.gesture_text();
-        let batch = crate::table::new_batch();
+        let batch = new_batch();
         let now = clock::now();
         let status = doc.update(cx, |d, cx| {
             let manifest = d.extensions.manifest(manifest_id).cloned()?;
@@ -90,21 +93,11 @@ impl Workbench {
             let done = ap_ext::asset::set_on(&mut d.store, &selection, &manifest, on, &of, batch, now);
             let status = ap_ext::asset::set_on_status(&manifest, on, &done, &undo);
             let back = format!("Turned {} {}", if on { "off" } else { "on" }, manifest.display_title());
-            if table.is_none() {
-                d.store.record_switch(done.edited.clone(), batch, status.clone(), back, now);
-            }
+            d.store.record_switch(done.edited.clone(), batch, status.clone(), back, now);
             cx.notify();
-            Some((status, done))
+            Some(status)
         });
-        if let Some((status, done)) = status {
-            // With the table open the switch joins the table's own undo stack (AP-TBL-21), which Ctrl+Z reaches first.
-            if let Some(table) = &table {
-                let n = done.switching;
-                let verb = if on { "on" } else { "off" };
-                let title = doc.read(cx).extensions.manifest(manifest_id).map(|m| m.display_title().to_owned());
-                let text = format!("Turned {verb} {} for {n} asset{}", title.unwrap_or_default(), if n == 1 { "" } else { "s" });
-                table.update(cx, |t, cx| t.record_external(batch, done.edited.clone(), text, cx));
-            }
+        if let Some(status) = status {
             self.follow_store(cx);
             self.set_note(status.into(), cx);
         }

@@ -57,7 +57,7 @@ fn parse() -> Vec<Case> {
                 };
                 if m.sound_state == SoundState::Playable {
                     m.variants =
-                        vec![SoundVariant { path: format!("p/{}.wav", f[1]).into(), volume_min: 1.0, volume_max: 1.0 }];
+                        vec![SoundVariant::new(format!("p/{}.wav", f[1]), 1.0, 1.0)];
                 }
                 case.markers.push(m);
             }

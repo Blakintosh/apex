@@ -67,7 +67,7 @@ fn with_version(golden: &str) -> String {
 #[test]
 fn ap_set_01_defaults_are_0_4_4s() {
     let s = UiSettings::default();
-    assert_eq!((s.explorer_width, s.right_column_width, s.preview_pane_height), (322.0, 352.0, None));
+    assert_eq!((s.explorer_width, s.right_column_width, s.preview_pane_height), (420.0, 352.0, None));
     assert!(s.explorer_visible && s.inspector_visible && s.sync_with_radiant);
     assert_eq!((s.grouping.as_str(), s.theme.as_str(), s.preview_light_state.as_str()), ("Gdt", "System", "Morning"));
     assert!(!s.preview_floating && s.preview_window.is_none());
@@ -81,8 +81,8 @@ fn ap_set_01_defaults_are_0_4_4s() {
 
 #[test]
 fn ap_set_01_a_fresh_file_is_0_4_4s_text_plus_the_schema_version() {
-    // Apex's Explorer starts wider than 0.4.4's (EXPLORER_DEFAULT_WIDTH); the rest is 0.4.4's text.
-    let golden = DEFAULTS_044.replacen("\"ExplorerWidth\": 248,", "\"ExplorerWidth\": 322,", 1);
+    // Apex's left column starts wider than 0.4.4's Explorer (EXPLORER_DEFAULT_WIDTH); the rest is 0.4.4's text.
+    let golden = DEFAULTS_044.replacen("\"ExplorerWidth\": 248,", "\"ExplorerWidth\": 420,", 1);
     assert_eq!(to_json(&UiSettings::default()), with_version(&golden));
 }
 
@@ -95,6 +95,72 @@ fn grayscale_text_is_on_by_default_and_written_only_when_off() {
     let json = to_json(&s);
     assert!(json.contains("\"GrayscaleText\": false"), "{json}");
     assert!(!parse(&json).unwrap().grayscale_text);
+}
+
+#[test]
+fn the_previews_rendering_options_default_to_off_and_animated_and_are_written_only_when_changed() {
+    let d = UiSettings::default();
+    assert_eq!((d.preview_skybox_blur, d.preview_loader_animated), (0.0, true), "default: a sharp sky, the animated loader");
+    let fresh = to_json(&d);
+    assert!(!fresh.contains("PreviewSkyboxBlur") && !fresh.contains("PreviewLoaderAnimated"), "a default file stays 0.4.4's");
+    let s = UiSettings { preview_skybox_blur: 0.37, preview_loader_animated: false, ..UiSettings::default() };
+    let json = to_json(&s);
+    assert!(json.contains("\"PreviewSkyboxBlur\": 0.37,"), "whole percents, as short as a double is written: {json}");
+    assert!(json.contains("\"PreviewLoaderAnimated\": false"), "{json}");
+    let back = parse(&json).unwrap();
+    assert_eq!((back.preview_skybox_blur, back.preview_loader_animated), (0.37, false));
+    // The whole sky is `1`, not `1.0`.
+    assert!(to_json(&UiSettings { preview_skybox_blur: 1.0, ..UiSettings::default() }).contains("\"PreviewSkyboxBlur\": 1,"));
+    // A number that isn't one is "off", and isn't written.
+    assert!(!to_json(&UiSettings { preview_skybox_blur: f32::NAN, ..UiSettings::default() }).contains("PreviewSkyboxBlur"));
+}
+
+#[test]
+fn the_preview_background_defaults_to_the_skybox_and_is_written_only_when_changed() {
+    let d = UiSettings::default();
+    assert_eq!((d.preview_background.as_deref(), d.preview_background_shade, d.preview_studio_grid), (None, None, false), "default: the sky, no grid");
+    let fresh = to_json(&d);
+    assert!(!fresh.contains("PreviewBackground") && !fresh.contains("PreviewStudioGrid"), "a default file stays 0.4.4's");
+    let s = UiSettings { preview_background: Some("Solid".into()), preview_background_shade: Some(0.333), preview_studio_grid: true, ..UiSettings::default() };
+    let json = to_json(&s);
+    assert!(json.contains("\"PreviewBackground\": \"Solid\""), "{json}");
+    assert!(json.contains("\"PreviewBackgroundShade\": 0.33,"), "whole percents: {json}");
+    assert!(json.contains("\"PreviewStudioGrid\": true"), "{json}");
+    let back = parse(&json).unwrap();
+    assert_eq!((back.preview_background.as_deref(), back.preview_background_shade, back.preview_studio_grid), (Some("Solid"), Some(0.33), true));
+    // A shade that isn't a number isn't written; one from a file is taken as it is (the app clamps it).
+    assert!(!to_json(&UiSettings { preview_background_shade: Some(f32::NAN), ..UiSettings::default() }).contains("PreviewBackgroundShade"));
+    assert_eq!(parse(r#"{"PreviewBackground": "Mirror", "PreviewBackgroundShade": 7}"#).unwrap().preview_background_shade, Some(7.0));
+    // A file from before the option reads as the sky.
+    for old in [DEFAULTS_044, USED_044, r#"{"PreviewSkyboxBlur": 0.5, "SchemaVersion": 1}"#] {
+        let s = parse(old).unwrap();
+        assert_eq!((s.preview_background.as_deref(), s.preview_background_shade, s.preview_studio_grid), (None, None, false), "{old}");
+    }
+}
+
+#[test]
+fn a_file_from_before_the_rendering_options_reads_with_their_defaults() {
+    // 0.4.4's own files, and a file of this port from before the options: neither names them.
+    for old in [DEFAULTS_044, USED_044, r#"{"PreviewSdrOutput": true, "PreviewHdrWhite": 250, "PreviewShape": "Cube", "SchemaVersion": 1}"#] {
+        let s = parse(old).unwrap();
+        assert_eq!((s.preview_skybox_blur, s.preview_loader_animated), (0.0, true), "{old}");
+    }
+    // What such a file did say is kept beside them.
+    let s = parse(r#"{"PreviewSdrOutput": true, "PreviewHdrWhite": 250, "PreviewSkyboxBlur": 0.5}"#).unwrap();
+    assert_eq!((s.preview_sdr_output, s.preview_hdr_white, s.preview_skybox_blur), (true, Some(250), 0.5));
+    // A whole number is a fraction too, and an older version reading a newer file keeps the key it doesn't know.
+    assert_eq!(parse(r#"{"PreviewSkyboxBlur": 1}"#).unwrap().preview_skybox_blur, 1.0);
+    assert!(matches!(parse(r#"{"PreviewSkyboxBlur": "soft"}"#), Err(ParseError::Invalid(_))));
+}
+
+#[test]
+fn the_explorer_filters_are_written_only_once_set_and_come_back_as_left() {
+    assert!(UiSettings::default().explorer_filters.is_none(), "default: empty boxes, every row off");
+    assert!(!to_json(&UiSettings::default()).contains("ExplorerFilters"), "a default file stays 0.4.4's");
+    let mut s = UiSettings::default();
+    let filters = ExplorerFilters { name: "ak47".into(), types: "xanim, xmodel".into(), gdts: String::new(), values: "looping=1".into(), on: [true, false, false, true] };
+    s.explorer_filters = Some(filters.clone());
+    assert_eq!(parse(&to_json(&s)).unwrap().explorer_filters, Some(filters));
 }
 
 #[test]
@@ -286,14 +352,17 @@ fn ap_set_13_recent_moves_to_the_front_ignoring_case_and_caps_at_thirty() {
 #[test]
 fn ap_set_09_pane_sizes_are_restored_clamped() {
     let mut s = UiSettings { explorer_width: 100.0, right_column_width: 1000.0, ..UiSettings::default() };
-    assert_eq!((s.restored_explorer_width(), s.restored_right_column_width()), (220.0, 900.0));
-    s.explorer_width = 700.0;
+    assert_eq!((s.restored_explorer_width(), s.restored_right_column_width()), (320.0, 900.0));
+    // The left column has no cap of its own short of a damaged file's number: the window decides (layout::left_limits).
+    s.explorer_width = 1000.0;
     s.right_column_width = 100.0;
-    assert_eq!((s.restored_explorer_width(), s.restored_right_column_width()), (600.0, 280.0));
-    s.explorer_width = 300.0;
-    assert_eq!(s.restored_explorer_width(), 300.0);
+    assert_eq!((s.restored_explorer_width(), s.restored_right_column_width()), (1000.0, 280.0));
+    s.explorer_width = 1.0e9;
+    assert_eq!(s.restored_explorer_width(), 4000.0);
+    s.explorer_width = 400.0;
+    assert_eq!(s.restored_explorer_width(), 400.0);
     s.explorer_width = f64::NAN;
-    assert_eq!(s.restored_explorer_width(), 220.0);
+    assert_eq!(s.restored_explorer_width(), 320.0);
 }
 
 #[test]
@@ -705,4 +774,13 @@ fn ap_set_03_the_store_loads_from_and_writes_to_the_data_dir() {
         USED_044,
         "0.4.4's file is the first backup"
     );
+}
+
+#[test]
+fn extension_preferences_round_trip_by_id() {
+    let mut saved = UiSettings::default();
+    saved.disabled_extensions.insert("example".into());
+    saved.recoil_provider = Some("other".into());
+    let json = serde_json::to_string(&saved).unwrap();
+    assert_eq!(serde_json::from_str::<UiSettings>(&json).unwrap(), saved);
 }
