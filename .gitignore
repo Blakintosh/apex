@@ -12,3 +12,7 @@
 
 # Release output (publish.ps1)
 /artifacts/
+
+# Python bytecode
+__pycache__/
+*.pyc
