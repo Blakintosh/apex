@@ -28,7 +28,7 @@ fn ap_ext_19_the_fixture_modules_are_the_build_of_their_sources() {
         }
     }
     assert_eq!(recorded.len(), 13);
-    assert!(stale.is_empty(), "changed since the build: {stale:?}; run Apex.Shots\\Fixtures\\simulator\\build.ps1");
+    assert!(stale.is_empty(), "changed since the build: {stale:?}; run rust\\fixtures\\simulator\\build.ps1");
 }
 
 // ── The manifest ────────────────────────────────────────────────────────────

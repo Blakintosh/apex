@@ -238,7 +238,7 @@ pub fn recoil_dump() -> String {
 // ── Module images ───────────────────────────────────────────────────────
 
 pub fn built() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Apex.Shots/Fixtures/simulator/built")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/simulator/built")
 }
 
 pub fn image_dump() -> String {

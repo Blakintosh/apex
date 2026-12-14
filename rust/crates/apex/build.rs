@@ -1,4 +1,4 @@
-//! Embeds the C# app's `apex.ico` as icon resource 1: Explorer shows it for the exe, and GPUI loads that resource for
+//! Embeds `assets/apex.ico` as icon resource 1: Explorer shows it for the exe, and GPUI loads that resource for
 //! the window class, so the taskbar, Alt+Tab and the window menu show it too.
 
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ fn main() {
         return;
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let icon = manifest.join("../../../Apex.Editor/Assets/apex.ico");
+    let icon = manifest.join("assets/apex.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     let Some(out) = std::env::var_os("OUT_DIR").map(PathBuf::from) else {
         return;

@@ -26,7 +26,7 @@ fn ap_win_15_the_exe_declares_per_monitor_dpi_awareness() {
 /// image's bytes are in it.
 #[test]
 fn ap_win_11_the_exe_carries_the_apex_icon() {
-    let ico = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Apex.Editor/Assets/apex.ico")).expect("apex.ico");
+    let ico = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/apex.ico")).expect("apex.ico");
     let u32_at = |i: usize| u32::from_le_bytes([ico[i], ico[i + 1], ico[i + 2], ico[i + 3]]) as usize;
     // ICONDIR (6 bytes), then the first ICONDIRENTRY: its image's size at +8 and offset at +12.
     let (size, offset) = (u32_at(6 + 8), u32_at(6 + 12));

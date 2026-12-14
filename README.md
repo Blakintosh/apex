@@ -152,8 +152,7 @@ cargo xtask release --allow-dirty
 each file's size and SHA-256) inside. With gscode-installer checked out beside this repo it builds `apex-setup.exe`
 too. Without `--publish` it is a dry run: nothing is tagged or uploaded.
 
-`docs/rust/testing.md` says which checks belong in which tier. The C# app (`Apex.Editor`, `Apex.Shots`), which 0.4.4
-was built from, is still in the repo for reference.
+`docs/rust/testing.md` says which checks belong in which tier.
 
 ## Licence
 

@@ -23,7 +23,7 @@ use crate::manifest::{Diagnostic, Manifest, Problem};
 const SIM_ID: &str = "sim-fixture";
 
 fn built() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Apex.Shots/Fixtures/simulator/built")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/simulator/built")
 }
 
 fn sim_manifest(module: &str, simulator: Option<&str>) -> String {
