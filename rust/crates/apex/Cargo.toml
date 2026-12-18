@@ -1,0 +1,58 @@
+[package]
+name = "apex"
+description = "Apex, the BO3 asset editor: the GPUI app. Composes Titanium and the ap-* crates."
+edition.workspace = true
+# The release version (xtask release reads it, and the updater, About and What's new say it). It sorts after 0.4.4, the
+# C# app's last, so an installed 0.4.4 offers this one as an update.
+version = "1.0.0"
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "Apex"
+path = "src/main.rs"
+
+[dependencies]
+titanium.workspace = true
+winx.workspace = true
+# The app's self-update and What's new (updates.rs); chrono is the dates it takes and the crash log's local time.
+updates.workspace = true
+chrono.workspace = true
+ap-gdt.workspace = true
+ap-gdf.workspace = true
+ap-files.workspace = true
+ap-model.workspace = true
+# The stock library (stock/): the helper, its index, the sound copier.
+ap-stock.workspace = true
+serde_json.workspace = true
+# Schema extensions: extension sections and record tables in the editor, table and compare.
+ap-ext.workspace = true
+anyhow.workspace = true
+# The 3D preview (preview/): the renderer and its data, the viewport host it draws through, the notetrack sounds.
+ap-render.workspace = true
+ap-render-data.workspace = true
+ap-audio.workspace = true
+ap-timing.workspace = true
+viewport.workspace = true
+# Channels from the watcher's and the journal's threads to the UI thread.
+futures = { version = "0.3", default-features = false, features = ["std"] }
+chase = { workspace = true, optional = true, features = ["inspect"] }
+# The Text size setting's zoom (issue #1): the patched Windows platform (vendor/gpui_platform_windows), the version GPUI
+# uses.
+gpui_windows = { package = "gpui_platform_windows", version = "=0.3.0" }
+# `hot-reload`: GPUI's hot patching (Subsecond) in a debug build, run with `dx serve --hot-patch` (docs/rust/hot-patching.md). The
+# same gpui gpui-kit pins.
+gpui = { version = "=0.3.0", optional = true, default-features = false, features = ["hot-reload"] }
+
+[build-dependencies]
+# The exe's icon (resource 1), which GPUI also loads for the window's taskbar and title-bar icon.
+embed-resource = "3"
+
+[features]
+# Debug builds for agents: the Chase probe with tree, shots and input.
+chase = ["dep:chase", "titanium/test-support"]
+# Edit Apex's UI code and see it in the running app seconds later (debug builds only; docs/rust/hot-patching.md).
+hot-reload = ["dep:gpui"]
+
+[lints]
+workspace = true

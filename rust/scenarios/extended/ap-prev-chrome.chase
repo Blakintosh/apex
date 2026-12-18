@@ -1,0 +1,68 @@
+# AP-PREV-35, -42, -49, -58, -59. Auto uses the reload clip's camera.
+timeout 40000
+expect role:rowheader "ar_an94"
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+expect role:button "Auto · First person"
+expect #preview-setup
+expect #preview-joints
+expect no #preview-frame
+expect #preview-popout
+expect no #preview-popout-chip
+expect #preview-frame-events
+expect #preview-render-options
+
+# Lighting lives under the gear with the other renderer settings.
+click #preview-render-options
+click #preview-opt-lighting
+expect role:menuitem "Morning" | checked
+expect role:menuitem "Day" | not checked
+expect role:menuitem "Sunset" | not checked
+expect role:menuitem "Night" | not checked
+click role:menuitem "Night"
+expect no role:menuitem "Sunset"
+click #preview-render-options
+click #preview-opt-lighting
+expect role:menuitem "Night" | checked
+expect role:menuitem "Morning" | not checked
+click role:menuitem "Morning"
+key escape
+expect no #preview-opt-lighting
+
+# The default and temporary overrides are together with the camera settings.
+click #preview-setup
+expect role:slider "First-person field of view" | value = 65
+expect role:textinput "Viewhands"
+expect role:textinput "Weapon"
+expect #preview-setup-use
+expect #preview-setup-default
+expect #preview-setup-reset
+expect #preview-setup-settings
+click #preview-setup-settings
+expect #settings-prefer-default
+key escape
+expect no #settings-prefer-default
+key escape
+expect no #preview-fov
+click #preview-camera
+expect role:menuitem "Auto" | checked
+click role:menuitem "Orbit"
+expect #preview-frame
+click #preview-joints
+expect #preview-frame
+click #preview-joints
+click #preview-camera
+click role:menuitem "Auto"
+expect no #preview-frame
+
+# Focus the docked render. The editor and render share one clock.
+drag 0 0 210,170
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+key space
+expect #note-lanes | not value ~ Frame 0 of 79
+key space
+key home
+expect #note-lanes | value ~ Frame 0 of 79

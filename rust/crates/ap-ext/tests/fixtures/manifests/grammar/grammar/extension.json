@@ -1,0 +1,13 @@
+{ "apexSchema": 1, "id": "grammar", "version": "1", "targets": ["weapon"], "enabledBy": "grOn",
+  "export": { "format": "ini-section", "header": "[g:{asset}]", "command": "Copy" },
+  "sections": [ { "title": "Grammar",
+    "fields": [
+      { "key": "grOn", "kind": "toggle", "label": "On", "default": 1 },
+      { "key": "grBefore", "kind": "number", "label": "Before the table", "default": 0 },
+      { "key": "grAfter", "kind": "number", "label": "After the table", "default": 0 } ],
+    "records": [
+      { "key": "grTail#", "label": "Tail", "columns": [ { "name": "t", "kind": "text" } ] },
+      { "key": "grRow#", "label": "Rows", "max": 8, "after": "grBefore",
+        "columns": [ { "name": "a", "kind": "number", "label": "A", "default": 0, "integer": true },
+                     { "name": "b", "kind": "number", "label": "B", "default": 0, "integer": true },
+                     { "name": "scale", "kind": "number", "label": "Scale", "default": 1, "hidden": true } ] } ] } ] }

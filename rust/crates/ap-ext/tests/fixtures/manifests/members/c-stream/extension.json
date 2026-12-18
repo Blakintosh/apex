@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "c-stream", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "consumer": { "file": "bin/x.dll:stream", "contains": "a" }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

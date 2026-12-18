@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "s-exe", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "simulator": { "module": "sim.exe" }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

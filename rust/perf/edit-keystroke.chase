@@ -1,0 +1,17 @@
+# Tier-3 gate g_edit_keystroke: a keystroke in a property field with a weapon open (the editor with its docked
+# preview). Judged against baseline.toml by `cargo xtask perf`; more editor gates are in extended/editor.chase.
+
+timeout 90000
+expect #status-field-assets | value ~ /
+timeout 3000
+click role:button "Group by"
+click role:menuitem "Group by type"
+click role:rowheader "bulletweapon"
+click role:treeitem "ar_an94_zm"
+expect role:tab "ar_an94_zm" | selected
+
+click role:row "In-Game Name"
+gate g_edit_keystroke peak warmup 5 runs 30 "Property field: keystroke"
+  before every 10 key ctrl-a backspace
+  time type abcdefghij
+end

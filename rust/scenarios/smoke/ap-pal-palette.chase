@@ -1,0 +1,104 @@
+# AP-PAL-01..04, -08, -13, -14: the box's sentence and Tab stays in the dialog; the list keys clamp at both ends; Enter
+# runs the selection; a right click runs nothing; a name query with a type: word finds the asset; "@" lists the open
+# asset's properties; a GDT picker finds a GDT by its short name. (The scrim, the 600 px card and the 460 px cap are
+# checked by hand: Chase has no click on a point yet.)
+
+expect #status-field-assets | value ~ /
+
+# AP-PAL-02: the box says what it's for. AP-PAL-01: Tab cycles inside the card and Escape closes it.
+key ctrl-p
+expect role:dialog
+expect role:textinput "Go to asset, or type > for commands, @ for a property"
+key tab
+key tab
+key tab
+expect role:dialog
+key escape
+expect no role:dialog
+
+# AP-PAL-03: ↑ at the first row stays on it, ↓ at the last stops there (no wrap).
+key ctrl-shift-p
+expect role:listitem "Go to asset…" | selected
+key up
+expect role:listitem "Go to asset…" | selected
+key down
+key down
+key down
+key up
+key up
+key up
+key up
+key up
+expect role:listitem "Go to asset…" | selected
+key escape
+expect no role:dialog
+
+# AP-PAL-03: Enter runs the selected row (About Apex, typed as the one match).
+key ctrl-shift-p
+type about
+key enter
+expect role:dialog "Apex 0.5.0"
+key escape
+expect no role:dialog "Apex 0.5.0"
+
+# AP-PAL-04: a right click on a row runs nothing and the list stays open.
+key ctrl-shift-p
+type about
+right role:listitem "View: About Apex"
+expect role:listitem "View: About Apex"
+expect no role:dialog "Apex 0.5.0"
+key escape
+expect no role:dialog
+
+# AP-PAL-08: a name with a type: word finds only that type.
+key ctrl-p
+type ar_an94 type:bulletweapon
+expect role:listitem "ar_an94_zm"
+key escape
+expect no role:dialog
+
+# AP-PAL-13: "@" in the box lists the open asset's properties; typing narrows it.
+key ctrl-p
+type ar_an94_zm
+key enter
+expect role:tab "ar_an94_zm"
+key ctrl-p
+type @display
+expect role:listitem "Display Name"
+key escape
+key escape
+expect no role:dialog
+
+# AP-PAL-14: "Duplicate to…" opens a GDT picker; typing finds a GDT by its short name.
+key ctrl-shift-p
+type duplicate to
+key enter
+type melee
+expect role:listitem "melee_bowie"
+# AP-PAL-03: Esc closes the GDT picker that "Duplicate to…" opened from the palette.
+key escape
+expect no role:dialog
+
+# AP-PAL-03: and the one "Move to…" opens.
+key ctrl-shift-p
+type move to
+key enter
+expect role:textinput "Type a GDT name"
+key escape
+expect no role:dialog
+
+# AP-PAL-03: Esc closes the "@" list that "Go to property…" opens from the palette.
+key ctrl-shift-p
+type go to property
+key enter
+expect role:listitem "Display Name"
+key escape
+expect no role:dialog
+
+# AP-PAL-03: Esc closes a dialog a palette command opened.
+key ctrl-shift-p
+type rename
+key enter
+expect role:dialog
+key escape
+expect no role:dialog

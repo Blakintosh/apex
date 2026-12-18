@@ -1,0 +1,6 @@
+void GenerateUI( asset Asset )
+{
+	Asset.AddEntry_String( "first", "a" );
+	Asset.AddEntry_String( "second", "b" );
+	Asset.AddEntry_String( "third", "x".Left( -1 ) );
+}

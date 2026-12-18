@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "e-good", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "export": { "format": "ini-section", "header": "[weapon:{asset}]", "command": "Copy as cfg", "x": 1 }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

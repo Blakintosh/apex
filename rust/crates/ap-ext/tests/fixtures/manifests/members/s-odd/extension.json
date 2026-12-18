@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "s-odd", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "simulator": { "module": "sim.dll", "threads": 4 }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

@@ -1,0 +1,94 @@
+[workspace]
+resolver = "2"
+members = ["crates/apex", "crates/ap-timing", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render", "xtask"]
+default-members = ["crates/apex"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+# GPUI Kit pins the exact GPUI it was built against (official gpui =0.3.0, which its `gpui-pre` feature selects). Bump
+# them together, in one PR, with the titanium-kit pin.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["assets", "gpui-pre"] }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+encoding_rs = "0.8"
+xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
+# The design system, the harness and the Win32 helpers Apex shares with Blackbird live in titanium-kit. To work on
+# them alongside Apex, override these with a local checkout from a .cargo/config.toml outside the repo (see
+# titanium-kit's README); bump `rev` when the kit's change is committed.
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "7e4fb35a773c045d0a2b65517430356b76eb6bcf" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "7e4fb35a773c045d0a2b65517430356b76eb6bcf" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "7e4fb35a773c045d0a2b65517430356b76eb6bcf" }
+viewport = { git = "https://github.com/Blakintosh/titanium-kit", rev = "7e4fb35a773c045d0a2b65517430356b76eb6bcf" }
+updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "7e4fb35a773c045d0a2b65517430356b76eb6bcf" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ap-gdt = { path = "crates/ap-gdt" }
+ap-gdf = { path = "crates/ap-gdf" }
+ap-files = { path = "crates/ap-files" }
+ap-model = { path = "crates/ap-model" }
+ap-render-data = { path = "crates/ap-render-data" }
+ap-stock = { path = "crates/ap-stock" }
+ap-audio = { path = "crates/ap-audio" }
+ap-timing = { path = "crates/ap-timing" }
+ap-ext = { path = "crates/ap-ext" }
+ap-render = { path = "crates/ap-render" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+# GPUI signatures are written `Context<Self>` everywhere (Zed does the same).
+elided_lifetimes_in_paths = "allow"
+
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+disallowed_types = "deny"
+disallowed_macros = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+mem_forget = "deny"
+undocumented_unsafe_blocks = "deny"
+let_underscore_future = "deny"
+large_futures = "warn"
+needless_collect = "warn"
+too_many_lines = "warn"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# The crates edited all day build unoptimised: a one-line change rebuilds in seconds (Blackbird: 7.5 s → 2.8 s).
+# Dependencies stay at 2 so GPUI and the data crates run at speed.
+[profile.dev.package.apex]
+opt-level = 0
+
+[profile.dev.package.titanium]
+opt-level = 0
+
+[profile.release]
+debug = "line-tables-only"
+
+[patch.crates-io]
+# gpui_platform_windows 0.3.0 with an app-wide zoom on Windows' display scale (vendor/gpui_platform_windows/PATCH.md):
+# Apex's Text size setting (issue #1). Drop it when GPUI offers a zoom.
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+# gpui_renderer_d3d11 0.3.0 with CreateTargetForHwnd(hwnd, true) (vendor/gpui_renderer_d3d11/PATCH.md) so GPUI's
+# DirectComposition layer sits above titanium-kit's viewport non-topmost DComp target.
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

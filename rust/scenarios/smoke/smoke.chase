@@ -1,0 +1,23 @@
+# AP-SHOTS-75: the release build, launched on the fixture install: the window is up, the install is found and loaded,
+# an AN-94 xanim opens in a tab, and the preview's transport plays it. (The xtask then checks that no crash log was
+# written and prints SMOKE PASSED.) Ports smoke.ps1's UI Automation steps.
+
+# A cold release start can take longer than the default 3 s to load, and the first preview more again.
+timeout 20000
+expect #status-field-assets | value ~ /
+expect role:status "Status" | value ~ GDTs
+expect no role:button "Locate…"
+
+key ctrl-p
+type vm_an94_t7_ads_base_down
+key enter
+expect role:tab "vm_an94_t7_ads_base_down"
+
+expect role:button "Play or pause animation"
+
+# The transport runs: Play and Pause both take (the button stays), then the window is still answering. The frame is
+# not readable from the tree, so the run's crash-log check (xtask smoke) is what says playback did not fail.
+click role:button "Play or pause animation"
+wait 500
+click role:button "Play or pause animation"
+expect role:button "Play or pause animation"

@@ -1,0 +1,6 @@
+{ "apexSchema": 1, "id": "badg", "version": "1", "targets": ["weapon"],
+  "sections": [ { "title": "B", "fields": [ { "key": "bgA", "kind": "number" } ],
+    "records": [ { "key": "bgRow#", "after": "bgNope",
+      "columns": [ { "name": "a", "kind": "toggle" }, { "name": "b", "kind": "toggle", "hidden": true },
+                   { "name": "c", "kind": "toggle", "hidden": true, "default": 0 } ],
+      "combine": [ { "label": "AC", "columns": ["a", "c"], "choices": [ { "value": ["0", "0"], "label": "Off" } ] } ] } ] } ] }

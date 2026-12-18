@@ -1,0 +1,50 @@
+# Compare the fixture's ar_an94_zm with the other assets of its type (AP-CMP-01, AP-DOCK-01: the first column is the
+# first other of the type by name, and the parent when loaded).
+expect role:textinput "Name filter"
+click role:textinput "Name filter"
+key ctrl-a
+type ar_an94_zm
+expect role:treeitem "ar_an94_zm"
+# Compare works on the open asset: open it from its row (once the list has settled), then wait for its tab before Ctrl+D.
+wait 800
+click role:treeitem "ar_an94_zm"
+expect role:tab "ar_an94_zm"
+key ctrl-d
+expect #compare-grid
+expect role:checkbox "Differences only" | checked
+
+# AP-DOCK-05 fix: leaving the add box for anything but its list clears it.
+click role:textinput "Add an asset to compare"
+type dual
+click role:checkbox "Differences only"
+expect role:textinput "Add an asset to compare" | value =
+expect role:checkbox "Differences only" | not checked
+click role:checkbox "Differences only"
+expect role:checkbox "Differences only" | checked
+
+# AP-DOCK-05: Esc clears the search first and keeps compare open; the next Esc closes it.
+click role:textinput "Add an asset to compare"
+type dual
+key escape
+expect role:textinput "Add an asset to compare" | value =
+expect #compare-grid
+key escape
+expect no #compare-grid
+
+# AP-DOCK-06: ✕ on the only column closes compare.
+key ctrl-d
+expect #compare-grid
+click role:button "Remove from comparison"
+expect no #compare-grid
+
+# AP-DOCK-07: ◀ copies a differing value into the base, one undo step (row 0, the first compared column: its id is in code, view.rs).
+key ctrl-d
+expect #compare-grid
+click #compare-take-1
+key ctrl-z
+expect role:status "Status" | value ~ Undid
+
+# Esc closes compare from the empty add box (focus is on the Copy button after a click, so Esc goes to it).
+click role:textinput "Add an asset to compare"
+key escape
+expect no #compare-grid

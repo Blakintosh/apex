@@ -1,0 +1,45 @@
+[package]
+name = "ap-render-data"
+description = "The preview's data, no GPU: ToolsGfx caches (read and converted bit-exact with APE), shaders, techsets, materials, models, animation, lighting."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# Shaders and techsets (shaders.rs, techsets.rs): the material deffile's techsetdef trait, and the cache's LZ4 blocks.
+ap-gdf.workspace = true
+lz4_flex = { version = "0.13", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+thiserror.workspace = true
+ap-gdt.workspace = true
+serde_json.workspace = true
+# The cache pipeline (io.rs, hashing.rs, conversion.rs): converters run surfaces, mip rows and blocks in parallel.
+rayon = "1"
+# Source images for the image converter (conversion/images/decode.rs): half floats.
+half = "2"
+
+# Source images are decoded as APE does: WIC for TIFF/PNG, the install's OpenEXR DLL for EXR.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Imaging",
+  "Win32_System_Com",
+  "Win32_Security",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Kernel",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+# Fixture EXRs for the source-image tests (tests/source_images.rs).
+exr = { version = "1.74", default-features = false }
+smallvec = "1"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_Com_StructuredStorage", "Win32_System_Ole"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,4 @@
+void GenerateUI( asset Asset )
+{
+	Asset.AddEntry_String( "backup", "" );
+}

@@ -1,0 +1,34 @@
+#apextest
+notes	
+speed	1
+#broken_runtime
+#crlf_bom
+café	crème
+pick	b
+#fieldtest
+anglePitch	0
+angleRoll	0
+angleYaw	0
+fogcolor	0 0 0 1
+offsetX	0
+offsetY	0
+offsetZ	0
+spreadA	0
+spreadB	0
+startColor	1 1 1 1
+#gridtest
+notes	
+#linetest
+#nogen
+#parse_error
+#showcase
+	2
+advancedValue	1
+bigRange	5
+blendMode	add
+count	3
+enabled	1
+hidden	x
+notSaved	x
+uvX	1
+#showcase_old

@@ -1,0 +1,54 @@
+# AP-SHELL-34, AP-SHELL-35, AP-SHELL-33: a dialog holds the window's shortcuts, focus goes back to where it was when
+# the overlay closes, and the dialog's own Esc and Cancel work.
+
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
+expect #status-field-assets | value ~ /
+click role:rowheader "wpn_t7_camo"
+key right
+key enter
+expect role:tab "camo_t7_base" | selected
+
+# Ctrl+N asks for a name; Ctrl+W must not close the tab behind the dialog.
+click role:textinput "Name filter"
+key ctrl-n
+expect role:dialog
+key ctrl-w
+expect role:dialog
+expect role:tab "camo_t7_base"
+key ctrl-tab
+expect role:dialog
+
+# Esc closes the dialog, and the keyboard is back in the Explorer's search where it was.
+key escape
+expect no role:dialog
+expect role:tab "camo_t7_base"
+expect role:textinput "Name filter" | focused
+
+# A click on the scrim cancels, never confirms (AP-SHELL-33).
+key ctrl-n
+expect role:dialog
+click role:rowheader "wpn_t7_camo"
+expect no role:dialog
+expect role:tab "camo_t7_base"
+
+# The palette is an overlay too: Esc out of it lands back in the search.
+key ctrl-p
+expect role:dialog
+key escape
+expect no role:dialog
+expect role:textinput "Name filter" | focused
+
+# AP-SHELL-35: a chain (the palette, then the next palette a command of it opens) restores to where the chain began.
+click role:textinput "Name filter"
+key ctrl-shift-p
+type go to asset
+key enter
+expect role:dialog
+key escape
+expect no role:dialog
+expect role:textinput "Name filter" | focused
+
+# Window shortcuts work again once the last layer is gone.
+key ctrl-w
+expect no role:tab "camo_t7_base"

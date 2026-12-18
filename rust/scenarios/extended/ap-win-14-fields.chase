@@ -1,0 +1,23 @@
+# AP-WIN-14: text fields edit as any Windows field does. (Copy, cut and paste aren't scripted: they would replace
+# whatever is on the clipboard.) Escape clears a search box, then goes on as usual.
+
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
+type sig55
+expect role:textinput "Name filter" | value = sig55
+key ctrl-a
+type ads
+expect role:textinput "Name filter" | value = ads
+key home
+type x
+expect role:textinput "Name filter" | value = xads
+key end
+key shift-left shift-left
+key backspace
+expect role:textinput "Name filter" | value = xa
+key ctrl-z
+expect role:textinput "Name filter" | not value = xa
+key escape
+expect role:textinput "Name filter" | value =

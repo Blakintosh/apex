@@ -1,0 +1,2 @@
+# Fixtures are byte-exact deffiles: their line endings and encodings are part of what the tests read.
+* binary

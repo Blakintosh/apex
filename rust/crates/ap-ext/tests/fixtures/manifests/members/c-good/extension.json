@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "c-good", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "consumer": { "file": "bin/hook.dll", "contains": "generated:apex-gdtx" }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

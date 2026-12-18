@@ -1,0 +1,15 @@
+// A synthetic unlit material type.
+#include "color_base"
+
+Globals()
+{
+	category = "Geometry"
+	renderFlags = "opaque"
+}
+
+Technique( "unlit" )
+{
+	source = "test_unlit.hlsl"
+	vs = "vs_test"
+	ps = "ps_test"
+}

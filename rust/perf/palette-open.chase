@@ -1,0 +1,11 @@
+# Tier-3 gate g_palette_open: Ctrl+P opens Quick Open. Judged against baseline.toml by `cargo xtask perf`; the letters
+# and the other palettes are in extended/palette.chase.
+
+timeout 90000
+expect #status-field-assets | value ~ /
+timeout 3000
+
+gate g_palette_open peak warmup 5 runs 30 "Ctrl+P opens Quick Open"
+  time key ctrl-p
+  after key escape
+end

@@ -4,166 +4,141 @@
 
 <h1 align="center">Apex</h1>
 
-Apex replaces Treyarch's Asset Property Editor (APE) for Black Ops III. It edits the same GDTs with the same
-deffiles, shows the same renderer's preview, and is quicker and calmer to work in: one window, a keyboard shortcut
-for the things you do daily, and your unsaved work kept safe if anything goes wrong.
+Apex replaces Treyarch's Asset Property Editor (APE) for Black Ops III. It edits the same GDTs using your install's deffiles and renders previews with APE's own shaders, in a faster single-window app with real undo, keyboard shortcuts, and unsaved work kept on disk if anything crashes.
 
-It installs into the Mod Tools' `bin` folder, either in place of APE (APE is kept, and uninstalling puts it back) or
-beside it as `Apex.exe`, which [Blackbird](https://github.com/Blakintosh/blackbird) opens.
-
-> **Apex is in preview.** It does most of what APE does, but not all of it yet (see [Known gaps](#known-gaps)), and
-> it will have bugs. Please [report them](https://github.com/Blakintosh/apex/issues): [how](#crashes-and-bug-reports).
+You can install it in place of APE (your original APE is backed up and put back if you uninstall) or alongside it as `Apex.exe`, which [Blackbird](https://github.com/Blakintosh/blackbird) opens automatically.
 
 <p align="center">
-  <img src="docs/screenshots/editor-dark.png" alt="Apex editing a weapon derived from another, with its changes marked and its references listed" width="860">
+  <img src="docs/screenshots/editor-dark.png" alt="Apex editing an xmodel with a live 3D studio preview" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/editor-light.png" alt="The same asset in the light theme" width="425">
-  <img src="docs/screenshots/command-palette.png" alt="The command palette, opened with Ctrl+P" width="425">
+  <img src="docs/screenshots/animation.png" alt="Xanim preview with viewhands and the notetracks timeline" width="425">
+  <img src="docs/screenshots/material.png" alt="Live PBR material preview with texture map thumbnails" width="425">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/matrix.png" alt="An entity's impact effects shown as a grid of surface by hit type" width="640">
+  <img src="docs/screenshots/editor-light.png" alt="The same xmodel in the light theme" width="425">
+  <img src="docs/screenshots/command-palette.png" alt="Quick Open and command palette, opened with Ctrl+P" width="425">
 </p>
 
-<p align="center"><sub>The screenshots show Apex's sample data, made-up assets with no game files behind them: the dark and light themes, the palette, and a section shown as a grid.</sub></p>
-
+<p align="center"><sub>Live 3D xmodel, animation notetracks, PBR material previews, light theme, and Quick Open in Apex 1.0.0.</sub></p>
 
 ## What it does
 
-- Opens any asset by name with **Ctrl+P**, or by filters such as `type:weapon prop:damage>=100`. Type `>` for
-  commands and `@` for a property of the open asset.
-- Edits the same GDTs APE does, through the same deffiles, and saves them only when you ask (**Ctrl+S**). Before a GDT
-  is overwritten Apex keeps a copy of the old one, and it asks rather than overwriting a file that changed on disk
-  since it loaded.
-- Keeps your work through a crash or restart: unsaved changes are on disk until you save or discard them.
-- Shows what an asset inherits and what it overrides, what changed this session and what has problems, each as a view
-  of the form. **Set** lists only the properties an asset holds a value for, with **Add property** to bring in another.
-- Shows a section whose keys are a grid of two names (an entity's impact effects by surface and hit type, say) as the
-  grid it is, with a switch back to the list.
-- Lines assets up side by side with **Compare** (Ctrl+D), and edits many at once by opening search results as a table.
-- Shows what references an asset and what it references, in the Inspector, and follows a reference with **F12**.
-- Previews models, materials and xanims, with notetracks, through APE's own renderer, so they look the same.
-- Follows the Windows light or dark setting, with three fixed themes (Graphite, Slate and Light) if you'd rather pick.
-- Takes extensions, which add fields, tables and sections to the asset types it edits: see [Extensions](#extensions).
+- **Quick Open (`Ctrl+P`):** Jump to any asset by name, or filter with queries like `type:weapon prop:damage>=100`. Type `>` for commands or `@` to jump to a property on the open asset.
+- **Live 3D previews:** Models, materials, and xanims render live in D3D11 using APE's own shaders from your install, redrawing as you edit before you save. Keep the preview docked, maximise it (`Ctrl+Shift+M`), hide it (`Ctrl+Alt+P`), or pop it out into its own window (`Ctrl+Shift+O`).
+- **Animations and sound:** Xanims open with a notetracks dock underneath, with a zoomable timeline and inline note editing. Sound notes play their aliases through one shared audio output as the playhead passes them.
+- **Inheritance and change views:** Switch any form between All, **Set** (only properties with values, plus **Add property**), Changed, Problems, and Overrides to see what an asset inherits and what you changed.
+- **Grid view for matrix sections:** Two-dimensional sections (like impact effects by surface and hit type) open as a grid, with a toggle back to the plain list whenever you want.
+- **Side-by-side Compare (`Ctrl+D`):** Line up two or more assets of the same type to compare properties and copy values across.
+- **References and navigation:** View an asset's **Uses**, **Used by**, and **Family** (parent and derived assets) from the header's More actions menu, or hit **F12** on a reference field to open it.
+- **Safe saving and crash recovery:** Nothing writes to disk until you hit save (`Ctrl+S`). Apex stages writes and swaps files atomically, keeps the last 10 backups of every file, asks before overwriting a GDT that changed on disk, and keeps unsaved edits across crashes or restarts.
+- **Themes and display:** Follows Windows light/dark mode (and Windows High Contrast), or pick from Graphite, Slate, High contrast, Treyarch, Treyarch Light, and Light. Adjust UI **Text size** (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`) and toggle OLED-friendly grayscale text smoothing in **Tools → Settings…**.
+- **Extensions:** Supports external extensions that add custom fields, tables, sections, and optional preview simulators. See [Extensions](#extensions).
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit.
-- Call of Duty: Black Ops III with the mod tools installed.
+- Windows 10 or 11 (64-bit)
+- Call of Duty: Black Ops III with the Mod Tools installed
 
-The release carries its own .NET runtime. For texture conversion Apex uses the Visual C++ 2012 runtime, which Steam
-installs with Black Ops III (`_CommonRedist\vcredist\2012` in the game folder). Without it Apex still works, but
-textures it converts can differ very slightly from APE's.
+Apex is a single `Apex.exe` with nothing else to install: no .NET runtime and no Visual C++ redistributable.
 
-## Installing
+## Installing and updating
 
-Download `apex-setup.exe` from the Releases page and choose Install. It puts Apex into the game's `bin` folder, either
-in place of APE (APE is kept) or beside it as `bin\Apex.exe`. To install by hand, unzip `apex-<version>-win-x64.zip`
-into the `Call of Duty Black Ops III` folder.
+Grab `apex-setup.exe` from the [Releases](https://github.com/Blakintosh/apex/releases) page and run it. Pick **Replace** to install in place of APE (your original APE is backed up), or **Alongside** to install `bin\Apex.exe` next to it, which Blackbird picks up automatically. For a manual install, unzip `apex-<version>-win-x64.zip` into your `Call of Duty Black Ops III` folder.
 
-Apex finds the install through Steam. If it can't, it says so and offers **Locate…**: pick the
-`Call of Duty Black Ops III` folder (the one holding `deffiles` and `source_data`). Apex remembers that folder.
+Apex finds your BO3 install through Steam. If it's somewhere else, click **Locate…** and point it at your `Call of Duty Black Ops III` folder (the one with `deffiles` and `source_data`), and it will remember that folder next time.
 
-Apex updates itself: when a release is out it downloads it in the background and offers to install it, now or when
-you close Apex. **Updates** in the Apex menu (the mark, top left) checks straight away.
+Apex checks for updates in the background and offers to install them right away or when you close the window. To check manually, use **Help → Updates**, **Tools → Check for updates**, or click the version number in the title bar.
 
 ## Uninstalling
 
-Open the installer and choose Uninstall. If Apex replaced APE, this puts APE back; either way it removes what it added.
+Run `apex-setup.exe` and pick **Uninstall**. If Apex replaced APE, the installer puts APE back and cleans up what it installed.
 
-Apex's own files are in `%AppData%\Apex` (settings and extensions) and `%LocalAppData%\Apex` (backups, the session,
-logs). Delete those folders to remove them.
+Apex keeps its own data in `%AppData%\Apex` (settings and manual extensions) and `%LocalAppData%\Apex` (backups, session journal, caches, and logs). Delete those two folders if you want everything removed.
 
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+P | Go to an asset, or `>` for commands, `@` for a property |
-| Ctrl+Shift+P | Show all commands |
-| Ctrl+E | Recent assets |
-| Ctrl+N / Ctrl+Shift+N | New asset / new GDT |
-| Ctrl+S | Save all |
-| Ctrl+Z / Ctrl+Y | Undo / redo |
-| Ctrl+F | Filter the open asset's properties |
-| Ctrl+Shift+F | Search assets |
-| Ctrl+D | Compare |
-| F12 | Go to a reference |
-| F2 | Rename |
-| Alt+Left / Alt+Right | Back / forward (the mouse's side buttons do too) |
-| Ctrl+T / Ctrl+W / Ctrl+Tab | New tab / close tab / next tab |
-| Ctrl+B / Ctrl+Shift+B | Show or hide the Explorer / the Inspector |
-| F6 | Move to the next pane |
+| `Ctrl+P` | Go to asset (`>` for commands, `@` for a property) |
+| `Ctrl+Shift+P` | Show all commands |
+| `Ctrl+E` | Recent assets |
+| `Ctrl+N` / `Ctrl+Shift+N` | New asset / new GDT |
+| `Ctrl+S` | Save all |
+| `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / redo |
+| `Ctrl+F` | Filter properties on the open asset |
+| `Ctrl+Shift+F` | Search assets in the Explorer |
+| `Ctrl+D` | Compare assets |
+| `F12` | Go to referenced asset |
+| `F2` | Rename |
+| `Alt+Left` / `Alt+Right` | Back / forward (mouse side buttons work too) |
+| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New tab / close tab / next tab |
+| `Ctrl+Shift+B` | Show or hide xanim properties |
+| `Ctrl+Shift+M` | Maximise or restore the preview layout |
+| `Ctrl+Alt+P` | Show or hide the 3D preview |
+| `Ctrl+Shift+O` | Pop out or dock the preview window |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Bigger text / smaller text / default text size |
+| `F6` / `Shift+F6` | Move focus to the next / previous pane |
 
 ## Extensions
 
-An extension is a folder in `%AppData%\Apex\extensions` that adds fields, tables and sections to asset types Apex
-already edits, such as a weapon's recoil settings. Apex ships none. Their values are kept in a `<name>.gdtx` file
-beside each GDT, because APE drops keys its deffiles don't declare. An extension may also bring one native module that
-moves the weapon preview (kick, springs, the spray overlay). Apex asks in the preview before it loads one, since it runs
-with your permissions; say Load only if you trust where the extension came from. Writing one:
-[docs/extensions.md](docs/extensions.md).
+Extensions add fields, record tables, and sections to asset types Apex already edits (like custom weapon recoil settings). Apex doesn't ship any extensions of its own.
 
-## Saving
+Extensions installed via a `bo3mt.components/1` setup (such as Weapon Tech) are detected automatically, or you can drop an extension folder into `%AppData%\Apex\extensions`. You can toggle discovered extensions under **Tools → Settings…**.
 
-Nothing is written to a GDT until you save (**Ctrl+S**). Before Apex overwrites a GDT (or its `.gdtx`) it keeps a copy
-of the old one in `%LocalAppData%\Apex\backups` (the last 10 per file). To go back, use **Restore previous version of
-this GDT** from the command palette. If a GDT changed on disk since Apex loaded it, saving asks what to do rather than overwriting it.
+Because APE drops keys its deffiles don't declare, Apex keeps extension data in a `<name>.gdtx` sidecar beside each GDT. An extension can also bring a native preview `simulator` DLL to drive weapon preview motion (kick, springs, and spray overlay). Native DLLs run with your Windows permissions, so Apex prompts inside the preview before loading one and remembers your choice for that exact file hash. Only load modules you trust.
 
-Unsaved changes are kept in `%LocalAppData%\Apex\session` until you save or discard them.
+If you want to write an extension, see [docs/extensions.md](docs/extensions.md).
+
+## Saving and recovery
+
+Nothing touches your GDTs until you save (`Ctrl+S`). When you do:
+
+- Each file is written to a temporary copy and swapped in whole, so a failed save leaves the original GDT intact.
+- Before overwriting a GDT or `.gdtx`, Apex copies the old version into `%LocalAppData%\Apex\backups` (keeping the last 10 per file). Run **Restore previous version of this GDT** from the command palette to roll back.
+- If a file changed on disk since Apex loaded it, saving asks what you want to do instead of overwriting it.
+- Unsaved edits are written to `%LocalAppData%\Apex\session` until you save or discard them, so your changes survive a crash or restart.
 
 ## Crashes and bug reports
 
-If something goes wrong, Apex writes a log to `%LocalAppData%\Apex\logs` and keeps your changes.
+If something goes wrong, Apex writes a log to `%LocalAppData%\Apex\logs` and keeps your unsaved changes.
 
-Report bugs at <https://github.com/Blakintosh/apex/issues>. Say what you did, what you expected and what happened,
-and attach the newest log from that folder. The asset name and its GDT help too.
+Report bugs on [GitHub Issues](https://github.com/Blakintosh/apex/issues). Say what you were doing, what you expected, and what actually happened, and attach the newest log from `%LocalAppData%\Apex\logs` (the asset name and GDT help too).
 
 ## Known gaps
 
-These work in APE but not in Apex yet:
+A few things from APE aren't in Apex yet:
 
-- Image composites are not supported.
-- Warning labels the deffiles add, such as INVALID MATERIAL TYPE, are not shown.
-- There is no Undelete.
-- There is no Reset to deffile default for a field.
-- The preview has no LOD switch.
-- File fields have no Open, Show in Explorer or Copy path.
-- Table mode shows the schema default for fields a derived asset inherits, not its parent's value.
-- Rows a deffile button creates outside the schema appear only after you reopen the asset.
-- Fields that a material type change adds appear under "Material" until you reopen the asset.
+- Image composites aren't supported.
+- Deffile warning labels (such as `INVALID MATERIAL TYPE`) aren't shown.
+- No Undelete for deleted assets.
+- No per-field "Reset to deffile default" (whole-asset reset works).
+- No manual LOD switcher in the 3D preview.
+- File fields don't have Open, Show in Explorer, or Copy path actions yet.
+- Bulk table-mode editing from search results isn't implemented yet.
+- Rows added by a deffile button outside the schema only show up after reopening the asset.
 
 ## Building from source
 
-You need the .NET 10 SDK.
+Install Rust via `rustup`. [rust/rust-toolchain.toml](rust/rust-toolchain.toml) pins the exact version and rustup fetches it automatically.
 
-```
-dotnet build Apex.slnx -c Release
-.\release.ps1 -AllowDirty
-```
-
-`release.ps1` builds the single-file `Apex.exe`, the bundle and `apex-setup.exe` into `artifacts\`; the setup is built
-from gscode-installer, checked out beside this repo (`-Installer` says where).
-
-`Apex.Shots` drives the whole app headlessly over sample data, with real keyboard and mouse input, and writes
-screenshots of what it checks. It never touches your install or your GDTs:
-
-```
-dotnet run -c Release --project Apex.Shots -- --fast
+```powershell
+cd rust
+cargo build --release --locked
+cargo test --workspace --locked
+cargo xtask release --allow-dirty
 ```
 
-Screenshots land in `Apex.Shots/shots/`. `docs/testing.md` says which checks belong in which tier.
+`cargo xtask release` builds `Apex.exe` with a static C runtime, checks that no paths from your machine leaked into the binary, and packs `artifacts\apex-<version>-win-x64.zip` with `apex.json` (generated from `components.json` with the version, sizes, and SHA-256 hashes). If `gscode-installer` is checked out beside this repo, it builds `apex-setup.exe` as well. Without `--publish`, it's a dry run: nothing is tagged or uploaded.
+
+See [docs/rust/testing.md](docs/rust/testing.md) for the test tiers and pre-release checklist.
 
 ## Licence
 
-Apex is free software under the [GNU General Public License, version 3](LICENSE): you may use, change and share it,
-and what you share has to stay under the same licence, with its source.
+Apex is free software under the [GNU General Public License, version 3](LICENSE): you may use, modify, and share it, as long as anything you distribute stays under the same licence with source available.
 
-It includes work that is not covered by it: `ThirdParty/CallOfFile` (MIT, in its folder), the Geist and IBM Plex Mono
-fonts (SIL Open Font License; the licence texts sit beside them in `Apex.Editor/Assets/Fonts`), and the NuGet
-packages listed in the projects, each under its own licence (Avalonia, CommunityToolkit.Mvvm, NAudio, Vortice and
-LZ4 are MIT; ImageSharp is used under the Six Labors Split License, as an open source work). No Treyarch shaders, bytecode or
-textures are in this repository: Apex reads them from your own game folder at run time.
+Apex uses third-party Rust crates listed in [rust/Cargo.toml](rust/Cargo.toml) and [rust/Cargo.lock](rust/Cargo.lock) (including GPUI, GPUI Kit, and Titanium Kit) along with the Public Sans and Source Code Pro fonts (SIL Open Font License). No Treyarch shaders, bytecode, or textures are included in this repo; Apex reads them from your local Black Ops III install at runtime.
 
 Apex is not made by or affiliated with Treyarch or Activision. Call of Duty and Black Ops are their trademarks.

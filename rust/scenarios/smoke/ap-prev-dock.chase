@@ -1,0 +1,78 @@
+# AP-PREV-35, -40, -49, -53, -54, -56, -57: the docked preview of a model (the AN-94 view model), at the top of the left
+# column: its header and overlay, the splitter under it, Lock and Unlock, and Maximize to the Preview layout and back.
+# The saved sizes are in ap-prev-state.sh; the pop-out and its dock-back are ap-anim-popout.chase.
+
+timeout 90000
+expect #status-field-assets | value ~ /
+key ctrl-p
+type wpn_t7_loot_ar_an94_view_meme
+key enter
+expect role:tab "wpn_t7_loot_ar_an94_view_meme"
+
+# The header's buttons and the overlay a model's render has: lighting and Frame (no First person or Joints: those are
+# an anim's), no pop-out chip (that is for the compact preview). The render carries no stats line or caption: they go
+# to the log, and only a real problem shows (one amber chip, #preview-problem).
+expect #preview-lock
+expect #preview-maximize
+expect #preview-popout
+expect #preview-lighting
+expect #preview-frame
+expect no #preview-stats
+expect no #preview-caption
+expect no #preview-fp-toggle
+expect no #preview-joints
+expect no #preview-popout-chip
+expect role:button "Maximize preview"
+
+# The splitter under the preview sizes it against the asset list (AP-PREV-57); the saved sizes: ap-prev-state.sh.
+expect role:splitter "Resize the preview and the asset list"
+mark role:splitter "Resize the preview and the asset list"
+drag 0 40 #preview-split
+expect role:splitter "Resize the preview and the asset list" | moved 0 40
+drag 0 -40 #preview-split
+expect role:splitter "Resize the preview and the asset list" | moved 0 0
+
+# Lock: the preview stays on this model while another opens, and Unlock follows the active asset again (AP-PREV-54).
+expect role:button "Lock the preview to what it shows now, even when you change assets"
+click #preview-lock
+expect role:button "Locked to wpn_t7_loot_ar_an94_view_meme. Click to follow the active asset again"
+key ctrl-p
+type mtl_fan_palm_tree_bark_01
+key enter
+expect role:tab "mtl_fan_palm_tree_bark_01"
+expect role:button "Locked to wpn_t7_loot_ar_an94_view_meme. Click to follow the active asset again"
+# The render is still the model's: no stats line sits over it.
+expect #preview-lighting
+expect no #preview-stats
+click #preview-lock
+expect role:button "Lock the preview to what it shows now, even when you change assets"
+expect #preview-lighting
+
+# Unlocked, the preview shows the material: its Shape chip loads it again on APE's cube (once a crash: the hub was
+# updated inside its own update) and back on the sphere (AP-PREV-13).
+expect role:button "Sphere"
+click #preview-shape
+click role:menuitem "Cube"
+expect role:button "Cube"
+click #preview-shape
+expect role:menuitem "Cube" | checked
+click role:menuitem "Sphere"
+expect role:button "Sphere"
+
+# Maximize: the Preview layout gives the left column to the preview (the asset list and the Filters are tucked away),
+# and the button says what it will do now (AP-PREV-56).
+expect role:tree "Assets"
+click #preview-maximize
+# The workbench takes the keyboard back on the next frame; a key sent at once would land nowhere.
+wait 300
+expect no role:tree "Assets"
+expect no role:textinput "Name filter"
+expect role:button "Restore preview"
+expect #preview-frame
+click #preview-maximize
+expect role:tree "Assets"
+expect role:button "Maximize preview"
+key ctrl-shift-m
+expect no role:tree "Assets"
+key ctrl-shift-m
+expect role:tree "Assets"

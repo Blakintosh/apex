@@ -1,0 +1,38 @@
+{
+	"synthetic_morning" ( "ssi.gdf" )
+	{
+		"pitch" "37.5"
+		"yaw" "-120.25"
+		"colorSRGB" "1 0.8 0.55 1"
+		"stops" "1.75"
+		"spec_comp" "-0.5"
+		"penumbra_inches" "4"
+		"skyboxmodel" "skybox_synth"
+		"enablesun" "1"
+		"dynamicShadow" "1"
+		"evcmp" "0.5"
+		"evmin" "-3"
+		"evmax" "6"
+		"bounceCount" "4"
+	}
+	"synthetic_day" ( "ssi.gdf" )
+	{
+		"pitch" "80"
+		"yaw" "15"
+		"colorSRGB" "0.04 0.5 1"
+		"stops" "-2"
+		"spec_comp" "90"
+		"enablesun" "0"
+		"evmin" "5"
+		"evmax" "-5"
+		"bounceCount" "99"
+	}
+	"synthetic_night" ( "ssi.gdf" )
+	{
+		"colorSRGB" "x y"
+		"stops" "nope"
+		"evmin" "-1"
+		"evmax" "1"
+		"bounceCount" "0"
+	}
+}

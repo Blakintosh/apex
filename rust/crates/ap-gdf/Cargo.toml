@@ -1,0 +1,13 @@
+[package]
+name = "ap-gdf"
+description = "BO3 deffiles (.gdf), pure: the lexer, parser and interpreter that turn a deffile into an asset schema."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

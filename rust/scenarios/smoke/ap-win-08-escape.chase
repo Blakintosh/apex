@@ -1,0 +1,30 @@
+# AP-WIN-08: Escape closes the top layer only, Enter runs a dialog's default action, and the window's keys work again
+# once the last layer is gone.
+
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
+expect #status-field-assets | value ~ /
+key ctrl-p
+expect role:dialog
+key escape
+expect no role:dialog
+
+# About is a popup under the mark (AP-SHELL-08): Esc closes it, and so does a click anywhere else.
+key alt-h
+click role:menuitem "About Apex"
+expect role:dialog "Apex 0.5.0"
+key escape
+expect no role:dialog "Apex 0.5.0"
+
+# A dialog opened from the palette: Escape closes the dialog, not something under it.
+key ctrl-shift-p
+expect role:dialog
+type New asset
+key enter
+expect role:dialog
+key escape
+expect no role:dialog
+key ctrl-p
+expect role:dialog
+key escape
+expect no role:dialog

@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "c-none", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

@@ -1,0 +1,3 @@
+{ "apexSchema": 1, "id": "zz-other", "version": "1", "targets": ["weapon", "testweapon"], "sections": [ { "title": "O", "records": [
+  { "key": "wtKick#", "columns": [ { "name": "a", "kind": "text" } ] },
+  { "key": "tsSlot#", "columns": [ { "name": "a", "kind": "text" } ] } ] } ] }

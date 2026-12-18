@@ -1,0 +1,15 @@
+{ "apexSchema": 1, "id": "rec", "version": "1", "targets": ["weapon"], "sections": [
+  { "title": "A", "fields": [ { "key": "rcFlat1", "kind": "text" }, { "key": "rcOk", "kind": "text" } ],
+    "records": [
+      { "key": "rcList#", "plot": true, "max": -2, "columns": [ { "name": "a", "kind": "number", "unit": "ms" }, { "name": "b", "kind": "slider" },
+        { "name": "a", "kind": "text" }, { "name": "c", "kind": "choice", "named": true }, { "name": "d", "kind": "text", "optional": true },
+        { "name": "e", "kind": "text" } ],
+        "checks": [ { "when": "a ==", "message": "x" }, { "when": "zz > 1", "message": "reads zz" }, { "message": "no rule" } ],
+        "unique": ["a", "nope"] },
+      { "key": "rcNoHash", "columns": [ { "name": "a", "kind": "text" } ] },
+      { "key": "rcFlat#", "columns": [ { "name": "a", "kind": "text" } ] },
+      { "key": "rcEmpty#", "columns": [] },
+      { "key": "rcList1#", "columns": [ { "name": "a", "kind": "text" } ] }
+    ] },
+  { "title": "B", "fields": [ { "key": "rcList7", "kind": "text" }, { "key": "rcB", "kind": "text", "visibleWhen": "rcList2 != ''" } ], "records": 5 }
+] }

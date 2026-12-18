@@ -1,0 +1,43 @@
+# How Chase (from titanium-kit) builds and starts Apex. From rust/:
+#   cargo build -p apex -p chase --features apex/chase
+#   target/debug/chase launch app      then click, key, shot, capture (the window with its 3D preview)
+
+[app]
+exe = "Apex"
+build = ["cargo", "build", "-q", "-p", "apex", "-p", "chase", "--features", "apex/chase"]
+
+# Apex never runs under Chase against a real install: every run gets a scratch copy of one (deffiles, the GDT
+# folder list and a few GDTs, copied from $env:APEX_TEST_BO3 by xtask/fake-install/make.ps1), and every folder Apex
+# writes is inside it. APEX_WRITE_ROOT makes the save path refuse anything outside it. `chase launch app` makes the
+# copy when it isn't there yet (`--fresh` remakes it); `chase check` makes a fresh one per scenario.
+[data]
+env = "APEX_FIXTURE_DIR"
+fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "xtask/fake-install/make.ps1", "-Data", "{dir}"]
+
+[env]
+# The Stock Library's helper and database copies that make.ps1 makes (xtask/fake-install/assets.md, "Stock library").
+STOCKLIB_PATH = '{data}\stocklib'
+BO3MODTOOLS_STOCK_DIR = '{data}\stock'
+APEX_BO3_ROOT = '{data}\install'
+APEX_WRITE_ROOT = '{data}'
+APEX_DATA_DIR = '{data}\data'
+APEX_SETTINGS_DIR = '{data}\settings'
+APEX_SESSION_DIR = '{data}\session'
+APEX_BACKUP_DIR = '{data}\backups'
+# Apex's own ToolsGfx conversions and compiles go to a scratch folder, never the user's %LOCALAPPDATA%\Apex.
+APEX_TOOLSGFX_CACHE_DIR = '{data}\toolsgfx'
+# A harness run listens for links on its own pipe: it never meets the Apex the user is running.
+APEX_LINK_PIPE = 'Apex.Links.chase'
+# The weapon-tech test manifest (extension fields, the wtKick# record table), copied in by the fixture.
+APEX_EXTENSIONS_DIR = '{data}\extensions'
+# A harness run never reaches GitHub: the update check reads this file (absent: "couldn't be reached"); What's new
+# reads the same name with .notes.json in place of the version.
+GSCODE_UPDATE_FEED = '{data}\update-feed.json'
+
+# `chase perf run` (cargo xtask perf): the gate blocks in perf/*.chase. `cargo xtask perf` writes perf/.limits.toml (git-ignored)
+# from perf/baseline.toml before each run, so a gate fails only on a regression; budgets.toml is reference documentation
+# (0.4.4's numbers) and is what `cargo xtask perf --extended` copies there. Run Chase's perf through xtask.
+[perf]
+budgets = "perf/.limits.toml"
+section = "apex"
+dir = "perf"

@@ -1,0 +1,23 @@
+# AP-WIN-18: the mouse's back and forward buttons walk the active-asset history from anywhere in the window, and a
+# middle-click closes a tab.
+
+timeout 40000
+expect #status-field-assets | value ~ /
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload" | selected
+key ctrl-p
+type mtl_fan_palm_tree_bark_01
+key enter
+expect role:tab "mtl_fan_palm_tree_bark_01" | selected
+
+# Back goes to the asset before, Forward to the one after; the pointer can be anywhere (here the status bar).
+mouse-back role:status
+expect role:tab "vm_an94_t7_reload" | selected
+mouse-forward role:status
+expect role:tab "mtl_fan_palm_tree_bark_01" | selected
+
+# A middle-click closes the tab it is on (a second open replaced the first, as a preview tab does, so it was the only one).
+middle role:tab "mtl_fan_palm_tree_bark_01"
+expect no role:tab "mtl_fan_palm_tree_bark_01"

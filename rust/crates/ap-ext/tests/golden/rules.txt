@@ -1,0 +1,110 @@
+R	on1	ok	1	on1
+R	off0	ok	0	off0
+R	empty	ok	0	empty
+R	word	ok	1	word
+R	no	ok	0	no
+R	text	ok	1	text
+R	missing	ok	0	missing
+R	!off0	ok	1	off0
+R	!!on1	ok	1	on1
+R	on1 && off0	ok	0	on1off0
+R	on1 || off0	ok	1	on1off0
+R	off0 || empty || word	ok	1	off0emptyword
+R	on1 && (off0 || n5 > 4)	ok	1	on1off0n5
+R	!(on1 && off0)	ok	1	on1off0
+R	!on1 == false	ok	1	on1
+R	!off0 && on1	ok	1	off0on1
+R	n5 == 5	ok	1	n5
+R	n5 == 5.0	ok	1	n5
+R	n05 < 1	ok	1	n05
+R	n05 <= 0.5	ok	1	n05
+R	neg >= -2	ok	1	neg
+R	neg > -2	ok	0	neg
+R	n5 != 4	ok	1	n5
+R	text == "ABC"	ok	1	text
+R	text != 'abc'	ok	0	text
+R	upper == "hold"	ok	1	upper
+R	path == "a\\b\\c"	ok	1	path
+R	empty == ""	ok	1	empty
+R	missing == ""	ok	1	missing
+R	empty > 0	ok	0	empty
+R	text > 0	ok	0	text
+R	text < 0	ok	0	text
+R	word == true	ok	1	word
+R	no == false	ok	1	no
+R	on1 == true	ok	1	on1
+R	true	ok	1	
+R	false	ok	0	
+R	1	ok	1	
+R	0	ok	0	
+R	  on1   ==1 	ok	1	on1
+R	off0 || on1 && off0	ok	0	off0on1
+R	-.5 < 0	ok	1	
+R	.5 == 0.50	ok	1	
+R	n5 >= 5 && n5 <= 5	ok	1	n5
+R	nan	ok	1	nan
+R	nan == nan	ok	0	nan
+R	inf > 1	ok	1	inf
+R	INF	ok	1	INF
+R	spaced == 2	ok	1	spaced
+R	spaced	ok	1	spaced
+R	"0"	ok	0	
+R	'off'	ok	0	
+R	"false" == false	ok	1	
+R	upper == HOLD	ok	0	upperHOLD
+R	(((on1)))	ok	1	on1
+R	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!wtA	ok	1	wtA
+R	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!wtA	ok	0	wtA
+R	(((((((((((((((((((((((((((((((((wtA)))))))))))))))))))))))))))))))))	err	it nests too deeply (at character 34)
+R	((((((((((((((((((((((((((((((((wtA))))))))))))))))))))))))))))))))	ok	1	wtA
+R	café	err	'é' isn't part of a rule (at character 4)
+R	wtA == "x" || wtB	ok	1	wtAwtB
+R	_k1 && K2_	ok	0	_k1K2_
+R	 	err	it is empty (at character 2)
+R	   	err	it is empty (at character 4)
+R	wtA ==	err	it ends where a value should be (at character 7)
+R	(wtA	err	a '(' is never closed (at character 5)
+R	wtA)	err	unexpected ')' (at character 4)
+R	wtA = 1	err	'=' compares as '==' (at character 5)
+R	wtA & wtB	err	'&' combines as '&&' (at character 5)
+R	wtA | wtB	err	'|' combines as '||' (at character 5)
+R	"open	err	a string is never closed (at character 1)
+R	wtA @ 1	err	'@' isn't part of a rule (at character 5)
+R	1.2.3	err	'1.2.3' isn't a number (at character 1)
+R	wtA wtB	err	unexpected 'wtB' (at character 5)
+R	== 1	err	expected a value but found '==' (at character 1)
+R	wtA == 1 == 1	err	unexpected '==' (at character 10)
+R	()	err	expected a value but found ')' (at character 2)
+R	!	err	it ends where a value should be (at character 2)
+R	wtA &&	err	it ends where a value should be (at character 7)
+R	wtA()	err	unexpected '(' (at character 4)
+R	1e5	err	unexpected 'e5' (at character 2)
+R	..	err	'..' isn't a number (at character 1)
+R	-	err	'-' isn't part of a rule (at character 1)
+R	- 1	err	'-' isn't part of a rule (at character 1)
+R	wtA <> 1	err	expected a value but found '>' (at character 6)
+R	wtA != 	err	it ends where a value should be (at character 8)
+R	"a" "b"	err	unexpected 'b' (at character 5)
+R	'it''s'	err	unexpected 's' (at character 5)
+R	((((((((((((((((((((((((((((((((((((((((wtA))))))))))))))))))))))))))))))))))))))))	err	it nests too deeply (at character 34)
+R	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!wtA	err	it nests too deeply (at character 34)
+R	wtA == 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111	err	it is longer than 1000 characters
+R	wtA == 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111	ok	0	wtA
+T		0
+T	 	0
+T	0	0
+T	0.0	0
+T	-0	0
+T	1	1
+T	on	1
+T	OFF	0
+T	No	0
+T	false	0
+T	FALSE 	0
+T	x	1
+T	NaN	1
+T	Infinity	1
+T	1e5	1
+T	 0 	0
+T	0x1	1
+T	 0 	0

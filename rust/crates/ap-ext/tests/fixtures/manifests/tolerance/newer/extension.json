@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "newer", "version": "1", "targets": ["weapon"], "groups": [], "sections": [ { "title": "S", "fields": [ { "key": "nwA", "kind": "number", "unit": "ms" } ] } ] }

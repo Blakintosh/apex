@@ -1,0 +1,11 @@
+void GenerateUI( asset Asset )
+{
+	Asset.BeginCategory( "Lists" );
+	{
+		Asset.AddEntry_AssetCombo( "gunModel", "xmodel" ).SetTitle( "View Gun" );
+		Asset.AddEntry_Text( "hideTags", "" ).SetTitle( "Hide Tags" ).SetToolTip( "name of tags to hide on this model.  one per line" );
+		Asset.AddEntry_Text( "materials", "" ).SetTitle( "Materials" );
+		Asset.AddEntry_Text( "skinOverride", "" ).SetTitle( "Skin Override" );
+		Asset.AddEntry_Text( "comments", "" ).SetTitle( "Comments" );
+	}
+}

@@ -1,0 +1,44 @@
+# AP-WIN-01: the menu bar behaves like a Windows menu bar. One menu open at a time; pointing at a neighbour while one
+# is open opens it; clicking the open menu's name, Escape, a click elsewhere or choosing an item closes it, and the
+# window's keys work again afterwards.
+
+expect #status-field-assets | value ~ /
+click role:button "File"
+expect role:menuitem "Save all"
+expect role:menu | focused
+
+hover role:button "Edit"
+expect role:menuitem "Undo"
+expect no role:menuitem "Save all"
+
+# Clicking the open menu's name closes it; with nothing open, pointing opens nothing.
+click role:button "Edit"
+expect no role:menuitem "Undo"
+hover role:button "View"
+expect no role:menuitem "Show Explorer"
+
+click role:button "View"
+expect role:menuitem "Show Explorer"
+key escape
+expect no role:menuitem "Show Explorer"
+
+click role:button "Help"
+expect role:menuitem "About Apex"
+click role:status
+expect no role:menuitem "About Apex"
+
+# Choosing an item runs it and closes the menu.
+click role:button "Help"
+click role:menuitem "About Apex"
+expect no role:menuitem "About Apex"
+# About is a popup under the mark (AP-SHELL-08), not a dialog.
+expect role:dialog "Apex 0.5.0"
+expect no role:dialog
+key escape
+expect no role:dialog "Apex 0.5.0"
+
+# Keys reach the window again.
+key ctrl-shift-p
+expect role:dialog
+key escape
+expect no role:dialog

@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "clash", "version": "1", "targets": ["weapon"], "sections": [ { "title": "S", "fields": [ { "key": "damage", "kind": "number" }, { "key": "clOwn", "kind": "text" }, { "key": "wtFireTimeMs", "kind": "number" } ] } ] }

@@ -1,0 +1,11 @@
+# rust/perf/baseline.toml: each gate's median (ms, the gated measure) from `cargo xtask perf --record`.
+# Recorded on MALLARD at 8cf0fec, release build, idle machine. Rewrite it with --record after a change that is
+# meant to move a gate (or on a new machine); `cargo xtask perf` fails a gate whose median is over baseline x1.25
+# AND over baseline + 5 ms. budgets.toml (0.4.4's numbers) is reference only.
+
+[gates]
+g_explorer_key = { median_ms = 4.46, what = "Explorer: an arrow step" }
+g_open_asset = { median_ms = 16.35, what = "open a weapon (arrow onto it, warm)" }
+g_palette_open = { median_ms = 12.74, what = "Ctrl+P opens Quick Open" }
+g_edit_keystroke = { median_ms = 12.37, what = "a keystroke in a property field, weapon open" }
+g_preview_open = { median_ms = 11.28, what = "arrive at a model that was just previewed" }

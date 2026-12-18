@@ -1,0 +1,155 @@
+# AP-ANIM-01, -05, -06, -10, -11; AP-NOTE-08, -13, -14, -21, -22, -25..28.
+# The shared transport and left preview while editing a stack of three actions.
+
+timeout 40000
+expect role:rowheader "ar_an94"
+mark #preview-split
+mark #explorer-split
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+
+# The active clip has a single transport and never moves Preview.
+expect role:button "Previous frame (← or ,)"
+expect role:button "Play or pause animation"
+expect role:button "Next frame (→ or .)"
+expect role:checkbox "Loop" | checked
+expect role:button "+ Add note"
+expect role:list "Properties"
+expect #note-filter-problems
+expect #preview-render-options
+expect #preview-split | moved 0 0
+expect #explorer-split | moved 0 0
+expect no #dock-split
+expect no #preview-frame-slider
+expect #note-lanes | value ~ 12 notes.
+expect role:row "Sound · fly_an94_mag_out"
+
+# Pause on a row. Only one of the three actions at 23 should move.
+click role:row "Sound · fly_an94_mag_out"
+expect role:row "Sound · fly_an94_mag_out" | selected
+expect #note-lanes | value ~ Frame 23 of 79
+expect role:label "F23 / 79 · fly_an94_mag_out +2 more"
+# The filter can hide a selection. Clearing it restores the rows without arming Delete.
+click role:textinput "Filter actions, aliases, tags"
+type rumble
+expect no role:row "Sound · fly_an94_mag_out"
+expect #note-lanes | not value ~ Selected
+click #note-filter-clear
+# A cue is read-only. Link it, detach it at its effective frame, then undo both edits.
+click #note-filter-actions
+click role:row "clip_out"
+expect no #note-remove
+click #note-close
+expect #note-lanes | not value ~ Selected
+expect #note-lanes | value ~ 12 notes.
+click role:row "clip_out"
+click #note-add-linked
+expect #note-lanes | value ~ 13 notes. Frame 23
+click #note-detach
+expect no #note-detach
+expect #note-lanes | value ~ frame 23
+key ctrl-z
+expect #note-detach
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.
+click #note-filter-cues
+click role:row "Sound · fly_an94_mag_out"
+# The middle cell is always the selected note. At the fixture width two cells are 97px.
+drag 97 0 #note-cells then key escape
+expect #note-lanes | value ~ frame 23
+drag 97 0 #note-cells
+expect #note-lanes | value ~ Frame 25 of 79
+expect role:row "Sound · fly_an94_mag_out" | selected
+click role:button "Play around"
+expect #note-lanes | not value ~ Frame 25 of 79
+expect #note-lanes | value ~ Frame 25 of 79
+click role:row "Sound · clip_out"
+expect #note-lanes | value ~ Frame 23 of 79
+click role:row "Sound · fly_an94_mag_out"
+expect #note-lanes | value ~ Frame 25 of 79
+key ctrl-z
+expect #note-lanes | value ~ frame 23
+click role:row "Sound · clip_out"
+click role:row "Sound · fly_an94_mag_out"
+expect #note-lanes | value ~ Frame 23 of 79
+key shift-right
+expect #note-lanes | value ~ Frame 24 of 79
+key ctrl-z
+expect #note-lanes | value ~ frame 23
+
+# The overview spans the clip. Home and End use the same indices as the readout.
+click #note-lanes
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+# The transport keys run the preview's own commands wherever the focus is in the dock (AP-NOTE-22).
+key right
+expect #note-lanes | value ~ Frame 1 of 79
+key left
+expect #note-lanes | value ~ Frame 0 of 79
+key .
+expect #note-lanes | value ~ Frame 1 of 79
+key ,
+expect #note-lanes | value ~ Frame 0 of 79
+key end
+expect #note-lanes | value ~ Frame 79 of 79
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+click role:button "Next frame (→ or .)"
+expect #note-lanes | value ~ Frame 1 of 79
+click role:button "Previous frame (← or ,)"
+expect #note-lanes | value ~ Frame 0 of 79
+# Space plays; the playhead leaves frame 0 and Space again stops it.
+key space
+expect #note-lanes | not value ~ Frame 0 of 79
+key space
+key home
+expect #note-lanes | value ~ Frame 0 of 79
+
+click #note-lanes
+key home
+key insert
+expect #note-lanes | value ~ 13 notes.
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.
+click role:button "+ Add note"
+expect #note-lanes | value ~ 13 notes.
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.
+
+# The card panel: ⌕ opens the filter, Ctrl+F focuses it, Esc clears then closes it, View all restores (AP-ANIM-06, -10).
+click role:button "Filter properties (Ctrl+F)"
+expect role:textinput "Filter properties" | focused
+type zzzz
+expect role:button "View all"
+click role:button "View all"
+expect no role:button "View all"
+expect no role:textinput "Filter properties"
+click role:list "Properties"
+key ctrl-f
+expect role:textinput "Filter properties" | focused
+type loop
+expect role:checkbox "Looping"
+expect no role:checkbox "Use Bones (Not viewmodel)"
+key escape
+expect role:textinput "Filter properties" | value =
+key escape
+expect no role:textinput "Filter properties"
+expect role:checkbox "Use Bones (Not viewmodel)"
+
+# A locked model stays visible until the user requests this clip.
+key ctrl-p
+type wpn_t7_loot_ar_an94_view_meme
+key enter
+expect role:tab "wpn_t7_loot_ar_an94_view_meme"
+expect #preview-frame
+click #preview-lock
+click role:tab "vm_an94_t7_reload"
+expect role:tab "vm_an94_t7_reload" | selected
+expect #anim-show-this
+expect #dock-play | disabled
+click #anim-show-this
+expect no #anim-show-this
+expect #note-lanes | value ~ 12 notes.
+expect #dock-play | not disabled

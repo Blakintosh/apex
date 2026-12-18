@@ -1,0 +1,6 @@
+// A synthetic compute shader definition.
+Technique( "blur" )
+{
+	source = "test_blur.hlsl"
+	cs = ComputeShader() {}
+}

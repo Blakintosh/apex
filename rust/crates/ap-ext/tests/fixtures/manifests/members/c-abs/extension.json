@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "c-abs", "version": "1", "targets": ["weapon"], "notice": "Not installed.", "consumer": { "file": "C:/Windows/x.dll", "contains": "a" }, "sections": [ { "title": "S", "fields": [ { "key": "cNum", "kind": "number" } ] } ] }

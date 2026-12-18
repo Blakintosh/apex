@@ -1,0 +1,33 @@
+# The smoke run: Chase over the RELEASE build of Apex (optimised, with only the probe added), on the scratch fixture
+# copy of an install. `cargo xtask smoke` builds it, runs `chase check` here and then checks no crash log was written.
+# Run by hand from this folder: `cargo build --release -p apex -p chase --features apex/chase`, then
+# `target/release/chase check`. Same environment as ../../chase.toml, and every folder Apex writes is inside {data}.
+
+scenarios = "."
+
+[app]
+exe = "Apex"
+build = ["cargo", "build", "--release", "-q", "-p", "apex", "-p", "chase", "--features", "apex/chase"]
+
+[data]
+env = "APEX_FIXTURE_DIR"
+fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "../../xtask/fake-install/make.ps1", "-Data", "{dir}"]
+
+[env]
+# A release build has no dev-folder fallback, so the env below is all that keeps it off the real %APPDATA%\Apex, %LOCALAPPDATA%\Apex
+# and %LOCALAPPDATA%\BO3ModTools (docs/rust/dev-data-folders.md). Same stock copies as ../../chase.toml.
+STOCKLIB_PATH = '{data}\stocklib'
+BO3MODTOOLS_STOCK_DIR = '{data}\stock'
+APEX_BO3_ROOT = '{data}\install'
+APEX_WRITE_ROOT = '{data}'
+APEX_DATA_DIR = '{data}\data'
+APEX_SETTINGS_DIR = '{data}\settings'
+APEX_SESSION_DIR = '{data}\session'
+APEX_BACKUP_DIR = '{data}\backups'
+# Crash logs go here, and the run fails if any appears.
+APEX_LOG_DIR = '{data}\logs'
+APEX_TOOLSGFX_CACHE_DIR = '{data}\toolsgfx'
+APEX_LINK_PIPE = 'Apex.Links.smoke'
+APEX_EXTENSIONS_DIR = '{data}\extensions'
+GSCODE_UPDATE_FEED = '{data}\update-feed.json'
+

@@ -1,0 +1,35 @@
+# Key-only gates: they use no selectors, so they run on a probe-only Apex (cargo build --release -p apex -p chase with the
+# chase dependency's `probe` feature instead of `inspect`, which is what ships) as well as on the inspect build the other
+# scenarios need. Run both and compare to see what the observation registry (GPUI's test-support) adds to a frame:
+#   chase perf run perf/keys/overhead.chase
+# The app has no way to say it has loaded without the tree, so this waits.
+
+wait 12000
+
+gate palette_letter peak warmup 5 runs 30 "Ctrl+P opens Quick Open"
+  time key ctrl-p
+  after key escape
+end
+key ctrl-p
+gate palette_letter peak warmup 5 runs 30 "Quick Open: letter"
+  before every 10 key ctrl-a
+  time type ar_an94_zm
+end
+key escape
+gate palette_letter peak warmup 5 runs 30 "Ctrl+Shift+P opens the command palette"
+  time key ctrl-shift-p
+  after key escape
+end
+
+# A weapon, opened through Quick Open: the editor's own keystroke cost with it open. (Closing the tab to time the open again
+# loses the keyboard on this head, so only the keystroke is gated here; the open is in editor.chase.)
+key ctrl-p
+type ar_an94_zm
+key enter
+wait 3000
+wait 1000
+key ctrl-f
+gate frame peak warmup 5 runs 30 "Weapon open: keystroke in the property filter"
+  before every 10 key ctrl-a backspace
+  time type damage_xyz
+end

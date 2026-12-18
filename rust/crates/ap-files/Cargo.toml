@@ -1,0 +1,32 @@
+[package]
+name = "ap-files"
+description = "Apex's file effects: finding the install and its GDTs, loading, watching, and the staged, verified save."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+ap-gdt.workspace = true
+ap-gdf.workspace = true
+ap-model.workspace = true
+# A model's surfaces and bones, for the editor's material slots and bone suggestions (field_files).
+ap-render-data.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+crc32fast = "1"
+notify = "8"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+xxhash-rust.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+winx.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

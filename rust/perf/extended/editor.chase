@@ -1,0 +1,68 @@
+# AP-SHOTS-10: opening assets, switching tabs and editing a property (Apex.Shots/PerfGates.cs). The weapons are the
+# fixture's five bulletweapons, the heaviest type; the Explorer is grouped by type so they sit under one header.
+
+timeout 90000
+expect #status-field-assets | value ~ /
+timeout 3000
+click role:button "Group by"
+click role:menuitem "Group by type"
+click role:rowheader "bulletweapon"
+click role:treeitem "ar_an94_zm"
+expect role:tab "ar_an94_zm" | selected
+
+# Arrowing onto a weapon opens it into the preview tab. The first four are cold: each weapon's properties are read
+# from its GDT for the first time. Then the same weapons again.
+gate open_asset warmup 0 runs 4 "Open asset: a weapon's first open (arrow onto it)"
+  time key down
+end
+gate open_asset warmup 5 runs 30 "Open asset: a weapon again (arrow onto it)"
+  time key up down
+end
+
+# Two kept tabs, switched by a click on the other one.
+click role:treeitem "ar_an94_zm"
+key enter
+click role:treeitem "dualoptic_ar_an94_zm"
+key enter
+expect role:tab "ar_an94_zm"
+expect role:tab "dualoptic_ar_an94_zm" | selected
+gate reopen warmup 5 runs 30 "Switch tabs (click)"
+  time click role:tab "ar_an94_zm"
+  after click role:tab "dualoptic_ar_an94_zm"
+end
+
+# A text field: a keystroke, then Enter committing it.
+click role:row "In-Game Name"
+gate frame peak warmup 5 runs 30 "Property field: keystroke"
+  before every 10 key ctrl-a backspace
+  time type abcdefghij
+end
+gate frame peak warmup 5 runs 30 "Property field: Enter commits"
+  before type x
+  time key enter
+end
+
+# A number field stepped with Ctrl+arrow (Escape leaves typing; typing mode's own arrows commit and step instead).
+# The setup is also proof that an arrow steps at all: a gate whose input did nothing would pass at 0 ms.
+key ctrl-f
+type damage
+wait 400
+click role:spinbutton "Damage 1 (MAX)"
+expect role:textinput "Damage 1 (MAX)" | focused
+key ctrl-a
+type 100
+key enter
+key escape
+key ctrl-up
+expect role:spinbutton "Damage 1 (MAX)" | value = 101
+gate frame peak warmup 5 runs 30 "Number field: Ctrl+arrow step"
+  time key ctrl-up ctrl-down
+end
+# The row's click flips the switch (proved here, so the gate below is not a click on nothing).
+click role:row "Do Not Damage Owner"
+expect role:checkbox "Do Not Damage Owner" | checked
+click role:row "Do Not Damage Owner"
+expect role:checkbox "Do Not Damage Owner" | not checked
+gate frame peak warmup 5 runs 30 "Toggle (click)"
+  time click role:row "Do Not Damage Owner"
+end

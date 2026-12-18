@@ -1,0 +1,1 @@
+{ "apexSchema": 1, "id": "switchless", "targets": ["xmodel"], "enabledBy": "slOn", "sections": [ { "title": "Model extras", "fields": [ { "key": "slA", "kind": "text" } ] } ] }

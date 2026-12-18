@@ -1,0 +1,46 @@
+# Smoke for the notetracks: the AN-94 reload anim opens its editor, a note row selects, + Add note adds one and Ctrl+Z
+# takes it away. Selects by names only (the full set, with pixel drags, is extended/ap-anim-xanim-editor.chase).
+# AP-NOTE-13, -14, -21.
+
+timeout 40000
+expect role:rowheader "ar_an94"
+key ctrl-p
+type vm_an94_t7_reload
+key enter
+expect role:tab "vm_an94_t7_reload"
+expect role:button "+ Add note"
+expect #note-lanes | value ~ 12 notes.
+expect role:row "Sound · fly_an94_mag_out"
+
+click role:row "Sound · clip_out"
+expect role:row "Sound · clip_out" | selected
+expect #note-lanes | value ~ Selected: Sound · clip_out
+expect #note-lanes | value ~ Frame 23 of 79
+
+# Closing the editor keeps the note and the playhead, and disarms Delete.
+expect role:button "Delete note"
+click #note-close
+expect no #note-remove
+expect #note-lanes | not value ~ Selected
+expect #note-lanes | value ~ 12 notes. Frame 23 of 79
+expect role:row "Sound · clip_out"
+
+# Delete is explicit and undoable.
+click role:row "Sound · clip_out"
+click role:button "Delete note"
+expect #note-lanes | value ~ 11 notes.
+expect no role:row "Sound · clip_out"
+key ctrl-z
+expect role:row "Sound · clip_out"
+expect #note-lanes | value ~ 12 notes.
+
+# The add button opens a focused field. Closing it must not reselect the row
+# or create a second undo step.
+click #add-note
+expect #note-lanes | value ~ 13 notes.
+click #note-close
+expect no #note-close
+expect #note-lanes | not value ~ Selected
+expect #note-lanes | value ~ 13 notes.
+key ctrl-z
+expect #note-lanes | value ~ 12 notes.

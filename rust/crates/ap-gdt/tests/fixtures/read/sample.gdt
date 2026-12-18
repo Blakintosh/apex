@@ -1,0 +1,24 @@
+// hand-edited sample
+{
+	"w_base" ( "weapon.gdf" )
+	{
+		"displayName" "Café {Base}"
+		"path" "model_export\a\\b.xmodel_bin"
+		"skinOverride" "a\r\nb"
+		// a } in a comment
+		"minDamage" "10"
+		"MINDAMAGE" "12"
+	}
+	"w_child" [ "w_base" ]
+	{
+		"minDamage" "20"
+	}
+	"w_orphan" [ "w_missing" ]
+	{
+	}
+	"bad header" "w_after" ( "material.GDF" )
+	{
+		"colorMap" "tex_a"
+		"dangling"
+	}
+}

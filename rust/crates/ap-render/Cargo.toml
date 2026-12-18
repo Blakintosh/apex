@@ -1,0 +1,40 @@
+[package]
+name = "ap-render"
+description = "The 3D preview's D3D11 renderer (C# Apex.Render): APE's ToolsGfx frame drawn with APE's shaders, bit-faithful where the C# is, through titanium-kit's viewport host."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+ap-render-data.workspace = true
+ap-gdt.workspace = true
+ap-gdf.workspace = true
+viewport.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+rayon = "1"
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winx.workspace = true
+windows = { version = "0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_System_LibraryLoader",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+png = "0.18"
+gpui-kit.workspace = true
+titanium.workspace = true
+winx.workspace = true
+chase = { workspace = true, features = ["inspect"] }
+
+[lints]
+workspace = true

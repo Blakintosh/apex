@@ -1,0 +1,7 @@
+# Open a weapon and turn weapon-tech on, at its kick table.
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
+type h1_ak47
+key enter
+key ctrl-f
+type kick

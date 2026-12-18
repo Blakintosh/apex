@@ -1,0 +1,56 @@
+# AP-LINE-03/-06/-14/-15, AP-PROP-19/-22/-62/-70/-71/-72: tag items suggest the model's bones and commit on a pick; a slot's
+# Replace button is its tab stop and opens its menu from the keyboard; a line list in a table cell is a summary that
+# opens the list in a popup, closes on Esc (the keyboard back on the summary) and on a click outside.
+# A cold start can take more than the default 3 s on a busy machine: the first check waits longer.
+timeout 15000
+expect #status-field-assets | value ~ /
+click role:textinput "Name filter"
+type ar_an94_upgraded_zm
+key enter
+expect role:status "Status" | value ~ Opened ar_an94_upgraded_zm
+click role:textinput "Filter properties"
+type tags
+expect role:list "Hide Tags"
+click role:button "Suggestions (Alt+↓)"
+expect role:listboxoption "tag_flash"
+click role:listboxoption "tag_flash"
+expect role:textinput "Hide Tags 1" | value ~ tag_flash
+type tag_other
+key enter
+expect role:textinput "Hide Tags 2" | value ~ tag_other
+expect role:textinput "Add a tag" | focused
+key escape
+
+# AP-PROP-71, -70: Esc puts typing in an item back; an item cleared and committed with Enter goes away.
+click role:textinput "Hide Tags 1"
+type zz
+key escape
+expect role:textinput "Hide Tags 1" | value ~ tag_flash
+click role:textinput "Hide Tags 2"
+key ctrl-a
+key backspace
+key enter
+expect no role:textinput "Hide Tags 2"
+click role:button "Clear search"
+
+# A model's slots: Replace is the stop, Enter opens the menu, Esc gives the keyboard back, ↓ walks the slots.
+click role:textinput "Name filter"
+type t7_loot_melee_bowie_view_ub
+key enter
+expect role:status "Status" | value ~ Opened t7_loot_melee_bowie_view_ub
+click role:listitem "Materials"
+click role:button "Replace mc_mtl_wpn_t7_loot_bowieknife_handle"
+expect role:menuitem "Choose material…"
+expect role:menuitem "Use the model's material (Delete)" | disabled
+key escape
+expect role:button "Replace mc_mtl_wpn_t7_loot_bowieknife_handle" | focused
+key enter
+expect role:menuitem "Hide (nodraw)"
+key escape
+key down
+expect role:button "Replace mc_mtl_wpn_t7_paint_left" | focused
+click role:button "Replace mc_mtl_wpn_t7_paint_left"
+click role:menuitem "Choose material…"
+expect role:textinput "Materials" | focused
+key escape
+expect role:button "Replace mc_mtl_wpn_t7_paint_left" | focused

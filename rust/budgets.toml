@@ -1,0 +1,29 @@
+# rust/budgets.toml: reference performance budgets. Not a pass/fail gate: `cargo xtask perf`
+# judges gates against perf/baseline.toml (a regression guard); `cargo xtask perf --extended` runs perf/extended/
+# against these numbers and only reports.
+# The median must meet a budget and p95 may exceed it by `p95_slack`. Time is the UI thread's own CPU time, wall time
+# beside it.
+
+[defaults]
+p95_slack = 2.0
+
+[apex]
+frame                  = { ms = 16, what = "keystroke, click, toggle or drag tick to visible response" }
+arrow_step             = { ms = 16, what = "arrow through the asset list: selection moves, per step" }
+open_asset             = { ms = 200, target = 100, what = "open an asset to editor rows visible; the target is reported, not gated" }
+reopen                 = { ms = 50, what = "a tab switch, or re-opening a recently previewed model" }
+ui_chunk               = { ms = 50, what = "longest UI-thread hold by non-input work (debounced filter rebuild, clear)" }
+startup_first_groups   = { ms = 1500, what = "launch to the first GDT groups in the Explorer (real install)" }
+startup_first_openable = { ms = 2000, what = "launch to an asset openable with its real schema (real install)" }
+
+# Gates inside other Apex.Shots groups (AP-SHOTS-12), measured by Chase perf transcripts.
+palette_letter         = { ms = 16, what = "Ctrl+P, Ctrl+Shift+P and each letter, about 122k assets" }
+search_menu_letter     = { ms = 16, what = "Ctrl+Shift+F and each letter" }
+save_plan_commit       = { ms = 16, what = "plan + commit of one edit in the largest GDT (cargo: shots_budgets)" }
+paste_asset            = { ms = 16, what = "a pasted asset lands within a frame" }
+bulk_on_25             = { ms = 16, what = "turning an extension on for 25 assets" }
+xanim_open             = { ms = 200, what = "opening an xanim: median and p95" }
+record_table_switch    = { ms = 200, what = "switching to another weapon's 24-row kick table" }
+overlay_burst          = { ms = 2, what = "a recoil burst's overlay median" }
+journal_flush          = { ms = 1, what = "the journal's flush tick, p95 (cargo: shots_budgets in ap-files)" }
+manifest_1mb           = { ms = 1000, what = "a 1 MB extension manifest loads (cargo: ap_ext_03)" }

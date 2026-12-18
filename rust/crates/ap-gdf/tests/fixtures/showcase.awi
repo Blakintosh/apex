@@ -1,0 +1,60 @@
+#include "shared.h"
+#include "SHARED.H"
+#include "missing.h"
+
+int Counter = 0;
+
+void AddLabelled( asset Asset, string key, string title )
+{
+	Asset.AddEntry_String( key, "" ).SetTitle( title );
+	Counter++;
+}
+
+void GenerateUI( asset Asset )
+{
+	Asset.BeginCategory( "Main.Basics" );
+	Asset.AddEntry_Label( "intro", "Read me" );
+	Asset.AddEntry_Float( "fireTime", 0.1, 0, 1 );
+	Asset.AddEntry_Float( "spread", 2 );
+	Asset.AddEntry_Float( "bigRange", 5, 0, 5000 ).SetStep( 2.5 );
+	Asset.AddEntry_Int( "count", 3, 0, 10 ).SetTitle( "Count:" );
+	Asset.AddEntry_CheckBox( "enabled", true ).SetTitle( "Enabled" );
+	Asset.AddEntry_CheckBox( "FIREtime", false );
+	Asset.AddEntry_Combo( "blendMode", Blends ).SetDefaultValue( "add" );
+	Asset.AddEntry_Combo( "surfaceType", "<error> | concrete | <error> | dirt" );
+	Asset.AddEntry_Combo( "generated", BuildOptions( 3 ) );
+	Asset.AddEntry_AssetCombo( "fx", "fx" );
+	Asset.AddEntry_String( "hidden", "x" ).Show( false );
+	Asset.AddEntry_String( "notSaved", "x" ).SetSave( false );
+	Asset.AddEntry_ButtonGroup( "tools" ).AddButton( "Go", "", "void Go( asset Asset, const string& p )", "" );
+
+	Asset.BeginCategory( "Files" );
+	Asset.AddEntry_Path( "anim", "" ).SetRelativePath( "xanim_export/" );
+	Asset.AddEntry_Path( "anim2", "" ).SetFileFilter( "Xanim files (*.XANIM_EXPORT)" );
+	Asset.AddEntry_XModel( "model", "" );
+	Asset.AddEntry_Texture( "image", "" ).SetRelativePath( "texture_assets/" );
+	Asset.AddEntry_Text( "hideTags", "" );
+	Asset.AddEntry_Text( "Comments", "" );
+	Asset.AddEntry_BoneCombo( "tag", "gunModel, worldModel" );
+	Asset.AddEntry_LensFlare( "flare" );
+
+	Asset.BeginCategory( "Vectors" );
+	Asset.AddEntry_Vector4( "colorR", "colorG", "colorB", "colorA", 1, 0.5, 0.25 );
+	Asset.AddEntry_Vector2( "uvX", "", 1, 2, -1, 1 ).SetLabels( "U" );
+
+	for ( int i = 1; i <= 2; i++ )
+		AddLabelled( Asset, "extra" + i, "Extra " + i );
+	Asset.AddEntry_Int( "counter", Counter );
+
+	if ( Asset.GetEntryBool( "enabled" ) )
+	{
+		Asset.BeginCategory( "Advanced" );
+		Asset.AddEntry_Float( "advancedValue", 1 ).SetTitle( "  Advanced <i>value</i>:" );
+	}
+	Asset.GetEntryControl( "spread" ).Enable( Asset.GetEntryBool( "enabled" ) );
+
+	Asset.BeginCategory( "Late" );
+	Asset.ShowEntry( "hidden" );
+	string name = Asset.GetName();
+	Asset.AddEntry_String( "assetName", name );
+}

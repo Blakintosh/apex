@@ -1,0 +1,740 @@
+I	sim-fixture-abi2.dll	␀	KERNEL32.dll
+cut	sim-fixture-abi2.dll	64	␀
+cut	sim-fixture-abi2.dll	128	␀
+cut	sim-fixture-abi2.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-abi2.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-abi2.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-abi2.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-abi2.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-abi2.dll	2816	isn't a well-formed Windows DLL
+cut	sim-fixture-abi2.dll	5631	␀
+flip	sim-fixture-abi2.dll	13	␀
+flip	sim-fixture-abi2.dll	2300	␀
+flip	sim-fixture-abi2.dll	4587	␀
+flip	sim-fixture-abi2.dll	1242	␀
+flip	sim-fixture-abi2.dll	3529	␀
+flip	sim-fixture-abi2.dll	184	␀
+flip	sim-fixture-abi2.dll	2471	␀
+flip	sim-fixture-abi2.dll	4758	␀
+flip	sim-fixture-abi2.dll	1413	␀
+flip	sim-fixture-abi2.dll	3700	␀
+flip	sim-fixture-abi2.dll	355	isn't a well-formed Windows DLL
+flip	sim-fixture-abi2.dll	2642	␀
+flip	sim-fixture-abi2.dll	4929	␀
+flip	sim-fixture-abi2.dll	1584	␀
+flip	sim-fixture-abi2.dll	3871	␀
+flip	sim-fixture-abi2.dll	526	isn't a well-formed Windows DLL
+flip	sim-fixture-abi2.dll	2813	␀
+flip	sim-fixture-abi2.dll	5100	␀
+flip	sim-fixture-abi2.dll	1755	␀
+flip	sim-fixture-abi2.dll	4042	␀
+flip	sim-fixture-abi2.dll	697	␀
+flip	sim-fixture-abi2.dll	2984	␀
+flip	sim-fixture-abi2.dll	5271	␀
+flip	sim-fixture-abi2.dll	1926	␀
+flip	sim-fixture-abi2.dll	4213	␀
+flip	sim-fixture-abi2.dll	868	␀
+flip	sim-fixture-abi2.dll	3155	␀
+flip	sim-fixture-abi2.dll	5442	␀
+flip	sim-fixture-abi2.dll	2097	␀
+flip	sim-fixture-abi2.dll	4384	␀
+flip	sim-fixture-abi2.dll	1039	␀
+flip	sim-fixture-abi2.dll	3326	␀
+flip	sim-fixture-abi2.dll	5613	␀
+flip	sim-fixture-abi2.dll	2268	␀
+flip	sim-fixture-abi2.dll	4555	␀
+flip	sim-fixture-abi2.dll	1210	␀
+flip	sim-fixture-abi2.dll	3497	␀
+flip	sim-fixture-abi2.dll	152	␀
+flip	sim-fixture-abi2.dll	2439	␀
+flip	sim-fixture-abi2.dll	4726	␀
+flip	sim-fixture-abi2.dll	1381	␀
+flip	sim-fixture-abi2.dll	3668	␀
+flip	sim-fixture-abi2.dll	323	␀
+flip	sim-fixture-abi2.dll	2610	␀
+flip	sim-fixture-abi2.dll	4897	␀
+flip	sim-fixture-abi2.dll	1552	␀
+flip	sim-fixture-abi2.dll	3839	␀
+flip	sim-fixture-abi2.dll	494	␀
+flip	sim-fixture-abi2.dll	2781	␀
+flip	sim-fixture-abi2.dll	5068	␀
+flip	sim-fixture-abi2.dll	1723	␀
+flip	sim-fixture-abi2.dll	4010	␀
+flip	sim-fixture-abi2.dll	665	␀
+flip	sim-fixture-abi2.dll	2952	␀
+flip	sim-fixture-abi2.dll	5239	␀
+flip	sim-fixture-abi2.dll	1894	␀
+flip	sim-fixture-abi2.dll	4181	␀
+flip	sim-fixture-abi2.dll	836	␀
+flip	sim-fixture-abi2.dll	3123	␀
+flip	sim-fixture-abi2.dll	5410	␀
+flip	sim-fixture-abi2.dll	2065	␀
+flip	sim-fixture-abi2.dll	4352	␀
+flip	sim-fixture-abi2.dll	1007	␀
+flip	sim-fixture-abi2.dll	3294	␀
+I	sim-fixture-delay.dll	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)	KERNEL32.dllsim-helper.dll
+cut	sim-fixture-delay.dll	64	␀
+cut	sim-fixture-delay.dll	128	␀
+cut	sim-fixture-delay.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-delay.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-delay.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-delay.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-delay.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-delay.dll	3328	isn't a well-formed Windows DLL
+cut	sim-fixture-delay.dll	6655	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	13	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1276	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2539	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3802	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5065	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	6328	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	935	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2198	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3461	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4724	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5987	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	594	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1857	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3120	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4383	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5646	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	253	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1516	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2779	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4042	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5305	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	6568	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1175	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2438	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3701	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4964	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	6227	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	834	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2097	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3360	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4623	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5886	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	493	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1756	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3019	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4282	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5545	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	152	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1415	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2678	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3941	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5204	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	6467	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1074	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2337	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3600	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4863	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	6126	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	733	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1996	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3259	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4522	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5785	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	392	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1655	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2918	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	4181	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5444	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	51	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	1314	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	2577	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	3840	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	5103	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-delay.dll	6366	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+I	sim-fixture-idspace.dll	␀	KERNEL32.dll
+cut	sim-fixture-idspace.dll	64	␀
+cut	sim-fixture-idspace.dll	128	␀
+cut	sim-fixture-idspace.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-idspace.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-idspace.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-idspace.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-idspace.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-idspace.dll	2816	isn't a well-formed Windows DLL
+cut	sim-fixture-idspace.dll	5631	␀
+flip	sim-fixture-idspace.dll	13	␀
+flip	sim-fixture-idspace.dll	2300	␀
+flip	sim-fixture-idspace.dll	4587	␀
+flip	sim-fixture-idspace.dll	1242	␀
+flip	sim-fixture-idspace.dll	3529	␀
+flip	sim-fixture-idspace.dll	184	␀
+flip	sim-fixture-idspace.dll	2471	␀
+flip	sim-fixture-idspace.dll	4758	␀
+flip	sim-fixture-idspace.dll	1413	␀
+flip	sim-fixture-idspace.dll	3700	␀
+flip	sim-fixture-idspace.dll	355	isn't a well-formed Windows DLL
+flip	sim-fixture-idspace.dll	2642	␀
+flip	sim-fixture-idspace.dll	4929	␀
+flip	sim-fixture-idspace.dll	1584	␀
+flip	sim-fixture-idspace.dll	3871	␀
+flip	sim-fixture-idspace.dll	526	isn't a well-formed Windows DLL
+flip	sim-fixture-idspace.dll	2813	␀
+flip	sim-fixture-idspace.dll	5100	␀
+flip	sim-fixture-idspace.dll	1755	␀
+flip	sim-fixture-idspace.dll	4042	␀
+flip	sim-fixture-idspace.dll	697	␀
+flip	sim-fixture-idspace.dll	2984	␀
+flip	sim-fixture-idspace.dll	5271	␀
+flip	sim-fixture-idspace.dll	1926	␀
+flip	sim-fixture-idspace.dll	4213	␀
+flip	sim-fixture-idspace.dll	868	␀
+flip	sim-fixture-idspace.dll	3155	␀
+flip	sim-fixture-idspace.dll	5442	␀
+flip	sim-fixture-idspace.dll	2097	␀
+flip	sim-fixture-idspace.dll	4384	␀
+flip	sim-fixture-idspace.dll	1039	␀
+flip	sim-fixture-idspace.dll	3326	␀
+flip	sim-fixture-idspace.dll	5613	␀
+flip	sim-fixture-idspace.dll	2268	␀
+flip	sim-fixture-idspace.dll	4555	␀
+flip	sim-fixture-idspace.dll	1210	␀
+flip	sim-fixture-idspace.dll	3497	␀
+flip	sim-fixture-idspace.dll	152	␀
+flip	sim-fixture-idspace.dll	2439	␀
+flip	sim-fixture-idspace.dll	4726	␀
+flip	sim-fixture-idspace.dll	1381	␀
+flip	sim-fixture-idspace.dll	3668	␀
+flip	sim-fixture-idspace.dll	323	␀
+flip	sim-fixture-idspace.dll	2610	␀
+flip	sim-fixture-idspace.dll	4897	␀
+flip	sim-fixture-idspace.dll	1552	␀
+flip	sim-fixture-idspace.dll	3839	␀
+flip	sim-fixture-idspace.dll	494	␀
+flip	sim-fixture-idspace.dll	2781	␀
+flip	sim-fixture-idspace.dll	5068	␀
+flip	sim-fixture-idspace.dll	1723	␀
+flip	sim-fixture-idspace.dll	4010	␀
+flip	sim-fixture-idspace.dll	665	␀
+flip	sim-fixture-idspace.dll	2952	␀
+flip	sim-fixture-idspace.dll	5239	␀
+flip	sim-fixture-idspace.dll	1894	␀
+flip	sim-fixture-idspace.dll	4181	␀
+flip	sim-fixture-idspace.dll	836	␀
+flip	sim-fixture-idspace.dll	3123	␀
+flip	sim-fixture-idspace.dll	5410	␀
+flip	sim-fixture-idspace.dll	2065	␀
+flip	sim-fixture-idspace.dll	4352	␀
+flip	sim-fixture-idspace.dll	1007	␀
+flip	sim-fixture-idspace.dll	3294	␀
+I	sim-fixture-infoabi.dll	␀	KERNEL32.dll
+cut	sim-fixture-infoabi.dll	64	␀
+cut	sim-fixture-infoabi.dll	128	␀
+cut	sim-fixture-infoabi.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-infoabi.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-infoabi.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-infoabi.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-infoabi.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-infoabi.dll	2816	isn't a well-formed Windows DLL
+cut	sim-fixture-infoabi.dll	5631	␀
+flip	sim-fixture-infoabi.dll	13	␀
+flip	sim-fixture-infoabi.dll	2300	␀
+flip	sim-fixture-infoabi.dll	4587	␀
+flip	sim-fixture-infoabi.dll	1242	␀
+flip	sim-fixture-infoabi.dll	3529	␀
+flip	sim-fixture-infoabi.dll	184	␀
+flip	sim-fixture-infoabi.dll	2471	␀
+flip	sim-fixture-infoabi.dll	4758	␀
+flip	sim-fixture-infoabi.dll	1413	␀
+flip	sim-fixture-infoabi.dll	3700	␀
+flip	sim-fixture-infoabi.dll	355	isn't a well-formed Windows DLL
+flip	sim-fixture-infoabi.dll	2642	␀
+flip	sim-fixture-infoabi.dll	4929	␀
+flip	sim-fixture-infoabi.dll	1584	␀
+flip	sim-fixture-infoabi.dll	3871	␀
+flip	sim-fixture-infoabi.dll	526	isn't a well-formed Windows DLL
+flip	sim-fixture-infoabi.dll	2813	␀
+flip	sim-fixture-infoabi.dll	5100	␀
+flip	sim-fixture-infoabi.dll	1755	␀
+flip	sim-fixture-infoabi.dll	4042	␀
+flip	sim-fixture-infoabi.dll	697	␀
+flip	sim-fixture-infoabi.dll	2984	␀
+flip	sim-fixture-infoabi.dll	5271	␀
+flip	sim-fixture-infoabi.dll	1926	␀
+flip	sim-fixture-infoabi.dll	4213	␀
+flip	sim-fixture-infoabi.dll	868	␀
+flip	sim-fixture-infoabi.dll	3155	␀
+flip	sim-fixture-infoabi.dll	5442	␀
+flip	sim-fixture-infoabi.dll	2097	␀
+flip	sim-fixture-infoabi.dll	4384	␀
+flip	sim-fixture-infoabi.dll	1039	␀
+flip	sim-fixture-infoabi.dll	3326	␀
+flip	sim-fixture-infoabi.dll	5613	␀
+flip	sim-fixture-infoabi.dll	2268	␀
+flip	sim-fixture-infoabi.dll	4555	␀
+flip	sim-fixture-infoabi.dll	1210	␀
+flip	sim-fixture-infoabi.dll	3497	␀
+flip	sim-fixture-infoabi.dll	152	␀
+flip	sim-fixture-infoabi.dll	2439	␀
+flip	sim-fixture-infoabi.dll	4726	␀
+flip	sim-fixture-infoabi.dll	1381	␀
+flip	sim-fixture-infoabi.dll	3668	␀
+flip	sim-fixture-infoabi.dll	323	␀
+flip	sim-fixture-infoabi.dll	2610	␀
+flip	sim-fixture-infoabi.dll	4897	␀
+flip	sim-fixture-infoabi.dll	1552	␀
+flip	sim-fixture-infoabi.dll	3839	␀
+flip	sim-fixture-infoabi.dll	494	␀
+flip	sim-fixture-infoabi.dll	2781	␀
+flip	sim-fixture-infoabi.dll	5068	␀
+flip	sim-fixture-infoabi.dll	1723	␀
+flip	sim-fixture-infoabi.dll	4010	␀
+flip	sim-fixture-infoabi.dll	665	␀
+flip	sim-fixture-infoabi.dll	2952	␀
+flip	sim-fixture-infoabi.dll	5239	␀
+flip	sim-fixture-infoabi.dll	1894	␀
+flip	sim-fixture-infoabi.dll	4181	␀
+flip	sim-fixture-infoabi.dll	836	␀
+flip	sim-fixture-infoabi.dll	3123	␀
+flip	sim-fixture-infoabi.dll	5410	␀
+flip	sim-fixture-infoabi.dll	2065	␀
+flip	sim-fixture-infoabi.dll	4352	␀
+flip	sim-fixture-infoabi.dll	1007	␀
+flip	sim-fixture-infoabi.dll	3294	␀
+I	sim-fixture-nostep.dll	␀	KERNEL32.dll
+cut	sim-fixture-nostep.dll	64	␀
+cut	sim-fixture-nostep.dll	128	␀
+cut	sim-fixture-nostep.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-nostep.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-nostep.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-nostep.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-nostep.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-nostep.dll	2560	isn't a well-formed Windows DLL
+cut	sim-fixture-nostep.dll	5119	␀
+flip	sim-fixture-nostep.dll	13	␀
+flip	sim-fixture-nostep.dll	2812	␀
+flip	sim-fixture-nostep.dll	491	␀
+flip	sim-fixture-nostep.dll	3290	␀
+flip	sim-fixture-nostep.dll	969	␀
+flip	sim-fixture-nostep.dll	3768	␀
+flip	sim-fixture-nostep.dll	1447	␀
+flip	sim-fixture-nostep.dll	4246	␀
+flip	sim-fixture-nostep.dll	1925	␀
+flip	sim-fixture-nostep.dll	4724	␀
+flip	sim-fixture-nostep.dll	2403	␀
+flip	sim-fixture-nostep.dll	82	␀
+flip	sim-fixture-nostep.dll	2881	␀
+flip	sim-fixture-nostep.dll	560	␀
+flip	sim-fixture-nostep.dll	3359	␀
+flip	sim-fixture-nostep.dll	1038	␀
+flip	sim-fixture-nostep.dll	3837	␀
+flip	sim-fixture-nostep.dll	1516	␀
+flip	sim-fixture-nostep.dll	4315	␀
+flip	sim-fixture-nostep.dll	1994	␀
+flip	sim-fixture-nostep.dll	4793	␀
+flip	sim-fixture-nostep.dll	2472	␀
+flip	sim-fixture-nostep.dll	151	␀
+flip	sim-fixture-nostep.dll	2950	␀
+flip	sim-fixture-nostep.dll	629	␀
+flip	sim-fixture-nostep.dll	3428	␀
+flip	sim-fixture-nostep.dll	1107	␀
+flip	sim-fixture-nostep.dll	3906	␀
+flip	sim-fixture-nostep.dll	1585	␀
+flip	sim-fixture-nostep.dll	4384	␀
+flip	sim-fixture-nostep.dll	2063	␀
+flip	sim-fixture-nostep.dll	4862	␀
+flip	sim-fixture-nostep.dll	2541	␀
+flip	sim-fixture-nostep.dll	220	isn't a well-formed Windows DLL
+flip	sim-fixture-nostep.dll	3019	␀
+flip	sim-fixture-nostep.dll	698	␀
+flip	sim-fixture-nostep.dll	3497	␀
+flip	sim-fixture-nostep.dll	1176	␀
+flip	sim-fixture-nostep.dll	3975	␀
+flip	sim-fixture-nostep.dll	1654	␀
+flip	sim-fixture-nostep.dll	4453	␀
+flip	sim-fixture-nostep.dll	2132	␀
+flip	sim-fixture-nostep.dll	4931	␀
+flip	sim-fixture-nostep.dll	2610	␀
+flip	sim-fixture-nostep.dll	289	␀
+flip	sim-fixture-nostep.dll	3088	␀
+flip	sim-fixture-nostep.dll	767	␀
+flip	sim-fixture-nostep.dll	3566	␀
+flip	sim-fixture-nostep.dll	1245	␀
+flip	sim-fixture-nostep.dll	4044	␀
+flip	sim-fixture-nostep.dll	1723	␀
+flip	sim-fixture-nostep.dll	4522	␀
+flip	sim-fixture-nostep.dll	2201	␀
+flip	sim-fixture-nostep.dll	5000	␀
+flip	sim-fixture-nostep.dll	2679	␀
+flip	sim-fixture-nostep.dll	358	␀
+flip	sim-fixture-nostep.dll	3157	␀
+flip	sim-fixture-nostep.dll	836	␀
+flip	sim-fixture-nostep.dll	3635	␀
+flip	sim-fixture-nostep.dll	1314	␀
+flip	sim-fixture-nostep.dll	4113	␀
+flip	sim-fixture-nostep.dll	1792	␀
+flip	sim-fixture-nostep.dll	4591	␀
+flip	sim-fixture-nostep.dll	2270	␀
+I	sim-fixture-sibling.dll	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)	KERNEL32.dllsim-helper.dll
+cut	sim-fixture-sibling.dll	64	␀
+cut	sim-fixture-sibling.dll	128	␀
+cut	sim-fixture-sibling.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-sibling.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-sibling.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-sibling.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-sibling.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-sibling.dll	2816	isn't a well-formed Windows DLL
+cut	sim-fixture-sibling.dll	5631	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	13	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2300	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4587	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1242	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3529	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	184	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2471	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4758	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1413	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3700	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	355	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2642	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4929	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1584	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3871	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	526	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2813	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5100	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1755	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4042	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	697	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2984	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5271	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1926	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4213	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	868	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3155	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5442	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2097	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4384	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1039	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3326	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5613	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2268	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4555	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1210	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3497	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	152	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2439	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4726	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1381	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3668	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	323	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2610	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4897	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1552	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3839	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	494	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2781	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5068	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1723	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4010	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	665	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2952	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5239	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1894	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4181	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	836	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3123	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	5410	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	2065	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	4352	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	1007	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+flip	sim-fixture-sibling.dll	3294	needs sim-helper.dll, which isn't part of Windows; a module must be one self-contained DLL (link the C runtime statically, /MT)
+I	sim-fixture-wrongid.dll	␀	KERNEL32.dll
+cut	sim-fixture-wrongid.dll	64	␀
+cut	sim-fixture-wrongid.dll	128	␀
+cut	sim-fixture-wrongid.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture-wrongid.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture-wrongid.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture-wrongid.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture-wrongid.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture-wrongid.dll	2816	isn't a well-formed Windows DLL
+cut	sim-fixture-wrongid.dll	5631	␀
+flip	sim-fixture-wrongid.dll	13	␀
+flip	sim-fixture-wrongid.dll	2300	␀
+flip	sim-fixture-wrongid.dll	4587	␀
+flip	sim-fixture-wrongid.dll	1242	␀
+flip	sim-fixture-wrongid.dll	3529	␀
+flip	sim-fixture-wrongid.dll	184	␀
+flip	sim-fixture-wrongid.dll	2471	␀
+flip	sim-fixture-wrongid.dll	4758	␀
+flip	sim-fixture-wrongid.dll	1413	␀
+flip	sim-fixture-wrongid.dll	3700	␀
+flip	sim-fixture-wrongid.dll	355	isn't a well-formed Windows DLL
+flip	sim-fixture-wrongid.dll	2642	␀
+flip	sim-fixture-wrongid.dll	4929	␀
+flip	sim-fixture-wrongid.dll	1584	␀
+flip	sim-fixture-wrongid.dll	3871	␀
+flip	sim-fixture-wrongid.dll	526	isn't a well-formed Windows DLL
+flip	sim-fixture-wrongid.dll	2813	␀
+flip	sim-fixture-wrongid.dll	5100	␀
+flip	sim-fixture-wrongid.dll	1755	␀
+flip	sim-fixture-wrongid.dll	4042	␀
+flip	sim-fixture-wrongid.dll	697	␀
+flip	sim-fixture-wrongid.dll	2984	␀
+flip	sim-fixture-wrongid.dll	5271	␀
+flip	sim-fixture-wrongid.dll	1926	␀
+flip	sim-fixture-wrongid.dll	4213	␀
+flip	sim-fixture-wrongid.dll	868	␀
+flip	sim-fixture-wrongid.dll	3155	␀
+flip	sim-fixture-wrongid.dll	5442	␀
+flip	sim-fixture-wrongid.dll	2097	␀
+flip	sim-fixture-wrongid.dll	4384	␀
+flip	sim-fixture-wrongid.dll	1039	␀
+flip	sim-fixture-wrongid.dll	3326	␀
+flip	sim-fixture-wrongid.dll	5613	␀
+flip	sim-fixture-wrongid.dll	2268	␀
+flip	sim-fixture-wrongid.dll	4555	␀
+flip	sim-fixture-wrongid.dll	1210	␀
+flip	sim-fixture-wrongid.dll	3497	␀
+flip	sim-fixture-wrongid.dll	152	␀
+flip	sim-fixture-wrongid.dll	2439	␀
+flip	sim-fixture-wrongid.dll	4726	␀
+flip	sim-fixture-wrongid.dll	1381	␀
+flip	sim-fixture-wrongid.dll	3668	␀
+flip	sim-fixture-wrongid.dll	323	␀
+flip	sim-fixture-wrongid.dll	2610	␀
+flip	sim-fixture-wrongid.dll	4897	␀
+flip	sim-fixture-wrongid.dll	1552	␀
+flip	sim-fixture-wrongid.dll	3839	␀
+flip	sim-fixture-wrongid.dll	494	␀
+flip	sim-fixture-wrongid.dll	2781	␀
+flip	sim-fixture-wrongid.dll	5068	␀
+flip	sim-fixture-wrongid.dll	1723	␀
+flip	sim-fixture-wrongid.dll	4010	␀
+flip	sim-fixture-wrongid.dll	665	␀
+flip	sim-fixture-wrongid.dll	2952	␀
+flip	sim-fixture-wrongid.dll	5239	␀
+flip	sim-fixture-wrongid.dll	1894	␀
+flip	sim-fixture-wrongid.dll	4181	␀
+flip	sim-fixture-wrongid.dll	836	␀
+flip	sim-fixture-wrongid.dll	3123	␀
+flip	sim-fixture-wrongid.dll	5410	␀
+flip	sim-fixture-wrongid.dll	2065	␀
+flip	sim-fixture-wrongid.dll	4352	␀
+flip	sim-fixture-wrongid.dll	1007	␀
+flip	sim-fixture-wrongid.dll	3294	␀
+I	sim-fixture-x86.dll	␀	␀
+cut	sim-fixture-x86.dll	64	␀
+cut	sim-fixture-x86.dll	128	␀
+cut	sim-fixture-x86.dll	256	␀
+cut	sim-fixture-x86.dll	384	␀
+cut	sim-fixture-x86.dll	512	␀
+cut	sim-fixture-x86.dll	768	␀
+cut	sim-fixture-x86.dll	1024	␀
+cut	sim-fixture-x86.dll	2816	␀
+cut	sim-fixture-x86.dll	5631	␀
+flip	sim-fixture-x86.dll	13	␀
+flip	sim-fixture-x86.dll	2300	␀
+flip	sim-fixture-x86.dll	4587	␀
+flip	sim-fixture-x86.dll	1242	␀
+flip	sim-fixture-x86.dll	3529	␀
+flip	sim-fixture-x86.dll	184	␀
+flip	sim-fixture-x86.dll	2471	␀
+flip	sim-fixture-x86.dll	4758	␀
+flip	sim-fixture-x86.dll	1413	␀
+flip	sim-fixture-x86.dll	3700	␀
+flip	sim-fixture-x86.dll	355	␀
+flip	sim-fixture-x86.dll	2642	␀
+flip	sim-fixture-x86.dll	4929	␀
+flip	sim-fixture-x86.dll	1584	␀
+flip	sim-fixture-x86.dll	3871	␀
+flip	sim-fixture-x86.dll	526	␀
+flip	sim-fixture-x86.dll	2813	␀
+flip	sim-fixture-x86.dll	5100	␀
+flip	sim-fixture-x86.dll	1755	␀
+flip	sim-fixture-x86.dll	4042	␀
+flip	sim-fixture-x86.dll	697	␀
+flip	sim-fixture-x86.dll	2984	␀
+flip	sim-fixture-x86.dll	5271	␀
+flip	sim-fixture-x86.dll	1926	␀
+flip	sim-fixture-x86.dll	4213	␀
+flip	sim-fixture-x86.dll	868	␀
+flip	sim-fixture-x86.dll	3155	␀
+flip	sim-fixture-x86.dll	5442	␀
+flip	sim-fixture-x86.dll	2097	␀
+flip	sim-fixture-x86.dll	4384	␀
+flip	sim-fixture-x86.dll	1039	␀
+flip	sim-fixture-x86.dll	3326	␀
+flip	sim-fixture-x86.dll	5613	␀
+flip	sim-fixture-x86.dll	2268	␀
+flip	sim-fixture-x86.dll	4555	␀
+flip	sim-fixture-x86.dll	1210	␀
+flip	sim-fixture-x86.dll	3497	␀
+flip	sim-fixture-x86.dll	152	␀
+flip	sim-fixture-x86.dll	2439	␀
+flip	sim-fixture-x86.dll	4726	␀
+flip	sim-fixture-x86.dll	1381	␀
+flip	sim-fixture-x86.dll	3668	␀
+flip	sim-fixture-x86.dll	323	␀
+flip	sim-fixture-x86.dll	2610	␀
+flip	sim-fixture-x86.dll	4897	␀
+flip	sim-fixture-x86.dll	1552	␀
+flip	sim-fixture-x86.dll	3839	␀
+flip	sim-fixture-x86.dll	494	␀
+flip	sim-fixture-x86.dll	2781	␀
+flip	sim-fixture-x86.dll	5068	␀
+flip	sim-fixture-x86.dll	1723	␀
+flip	sim-fixture-x86.dll	4010	␀
+flip	sim-fixture-x86.dll	665	␀
+flip	sim-fixture-x86.dll	2952	␀
+flip	sim-fixture-x86.dll	5239	␀
+flip	sim-fixture-x86.dll	1894	␀
+flip	sim-fixture-x86.dll	4181	␀
+flip	sim-fixture-x86.dll	836	␀
+flip	sim-fixture-x86.dll	3123	␀
+flip	sim-fixture-x86.dll	5410	␀
+flip	sim-fixture-x86.dll	2065	␀
+flip	sim-fixture-x86.dll	4352	␀
+flip	sim-fixture-x86.dll	1007	␀
+flip	sim-fixture-x86.dll	3294	␀
+I	sim-fixture.dll	␀	KERNEL32.dll
+cut	sim-fixture.dll	64	␀
+cut	sim-fixture.dll	128	␀
+cut	sim-fixture.dll	256	isn't a well-formed Windows DLL
+cut	sim-fixture.dll	384	isn't a well-formed Windows DLL
+cut	sim-fixture.dll	512	isn't a well-formed Windows DLL
+cut	sim-fixture.dll	768	isn't a well-formed Windows DLL
+cut	sim-fixture.dll	1024	isn't a well-formed Windows DLL
+cut	sim-fixture.dll	2816	isn't a well-formed Windows DLL
+cut	sim-fixture.dll	5631	␀
+flip	sim-fixture.dll	13	␀
+flip	sim-fixture.dll	2300	␀
+flip	sim-fixture.dll	4587	␀
+flip	sim-fixture.dll	1242	␀
+flip	sim-fixture.dll	3529	␀
+flip	sim-fixture.dll	184	␀
+flip	sim-fixture.dll	2471	␀
+flip	sim-fixture.dll	4758	␀
+flip	sim-fixture.dll	1413	␀
+flip	sim-fixture.dll	3700	␀
+flip	sim-fixture.dll	355	isn't a well-formed Windows DLL
+flip	sim-fixture.dll	2642	␀
+flip	sim-fixture.dll	4929	␀
+flip	sim-fixture.dll	1584	␀
+flip	sim-fixture.dll	3871	␀
+flip	sim-fixture.dll	526	isn't a well-formed Windows DLL
+flip	sim-fixture.dll	2813	␀
+flip	sim-fixture.dll	5100	␀
+flip	sim-fixture.dll	1755	␀
+flip	sim-fixture.dll	4042	␀
+flip	sim-fixture.dll	697	␀
+flip	sim-fixture.dll	2984	␀
+flip	sim-fixture.dll	5271	␀
+flip	sim-fixture.dll	1926	␀
+flip	sim-fixture.dll	4213	isn't a well-formed Windows DLL
+flip	sim-fixture.dll	868	␀
+flip	sim-fixture.dll	3155	␀
+flip	sim-fixture.dll	5442	␀
+flip	sim-fixture.dll	2097	␀
+flip	sim-fixture.dll	4384	␀
+flip	sim-fixture.dll	1039	␀
+flip	sim-fixture.dll	3326	␀
+flip	sim-fixture.dll	5613	␀
+flip	sim-fixture.dll	2268	␀
+flip	sim-fixture.dll	4555	␀
+flip	sim-fixture.dll	1210	␀
+flip	sim-fixture.dll	3497	␀
+flip	sim-fixture.dll	152	␀
+flip	sim-fixture.dll	2439	␀
+flip	sim-fixture.dll	4726	␀
+flip	sim-fixture.dll	1381	␀
+flip	sim-fixture.dll	3668	␀
+flip	sim-fixture.dll	323	␀
+flip	sim-fixture.dll	2610	␀
+flip	sim-fixture.dll	4897	␀
+flip	sim-fixture.dll	1552	␀
+flip	sim-fixture.dll	3839	␀
+flip	sim-fixture.dll	494	␀
+flip	sim-fixture.dll	2781	␀
+flip	sim-fixture.dll	5068	␀
+flip	sim-fixture.dll	1723	␀
+flip	sim-fixture.dll	4010	␀
+flip	sim-fixture.dll	665	␀
+flip	sim-fixture.dll	2952	␀
+flip	sim-fixture.dll	5239	␀
+flip	sim-fixture.dll	1894	␀
+flip	sim-fixture.dll	4181	␀
+flip	sim-fixture.dll	836	␀
+flip	sim-fixture.dll	3123	␀
+flip	sim-fixture.dll	5410	␀
+flip	sim-fixture.dll	2065	␀
+flip	sim-fixture.dll	4352	␀
+flip	sim-fixture.dll	1007	␀
+flip	sim-fixture.dll	3294	␀
+I	sim-helper.dll	␀	
+cut	sim-helper.dll	64	␀
+cut	sim-helper.dll	128	␀
+cut	sim-helper.dll	256	isn't a well-formed Windows DLL
+cut	sim-helper.dll	384	isn't a well-formed Windows DLL
+cut	sim-helper.dll	512	␀
+cut	sim-helper.dll	768	␀
+cut	sim-helper.dll	1024	␀
+cut	sim-helper.dll	1024	␀
+cut	sim-helper.dll	2047	␀
+flip	sim-helper.dll	13	␀
+flip	sim-helper.dll	1788	␀
+flip	sim-helper.dll	1515	␀
+flip	sim-helper.dll	1242	␀
+flip	sim-helper.dll	969	␀
+flip	sim-helper.dll	696	␀
+flip	sim-helper.dll	423	␀
+flip	sim-helper.dll	150	␀
+flip	sim-helper.dll	1925	␀
+flip	sim-helper.dll	1652	␀
+flip	sim-helper.dll	1379	␀
+flip	sim-helper.dll	1106	␀
+flip	sim-helper.dll	833	␀
+flip	sim-helper.dll	560	␀
+flip	sim-helper.dll	287	␀
+flip	sim-helper.dll	14	␀
+flip	sim-helper.dll	1789	␀
+flip	sim-helper.dll	1516	␀
+flip	sim-helper.dll	1243	␀
+flip	sim-helper.dll	970	␀
+flip	sim-helper.dll	697	␀
+flip	sim-helper.dll	424	␀
+flip	sim-helper.dll	151	␀
+flip	sim-helper.dll	1926	␀
+flip	sim-helper.dll	1653	␀
+flip	sim-helper.dll	1380	␀
+flip	sim-helper.dll	1107	␀
+flip	sim-helper.dll	834	␀
+flip	sim-helper.dll	561	␀
+flip	sim-helper.dll	288	␀
+flip	sim-helper.dll	15	␀
+flip	sim-helper.dll	1790	␀
+flip	sim-helper.dll	1517	␀
+flip	sim-helper.dll	1244	␀
+flip	sim-helper.dll	971	␀
+flip	sim-helper.dll	698	␀
+flip	sim-helper.dll	425	␀
+flip	sim-helper.dll	152	␀
+flip	sim-helper.dll	1927	␀
+flip	sim-helper.dll	1654	␀
+flip	sim-helper.dll	1381	␀
+flip	sim-helper.dll	1108	␀
+flip	sim-helper.dll	835	␀
+flip	sim-helper.dll	562	␀
+flip	sim-helper.dll	289	␀
+flip	sim-helper.dll	16	␀
+flip	sim-helper.dll	1791	␀
+flip	sim-helper.dll	1518	␀
+flip	sim-helper.dll	1245	␀
+flip	sim-helper.dll	972	␀
+flip	sim-helper.dll	699	␀
+flip	sim-helper.dll	426	␀
+flip	sim-helper.dll	153	␀
+flip	sim-helper.dll	1928	␀
+flip	sim-helper.dll	1655	␀
+flip	sim-helper.dll	1382	␀
+flip	sim-helper.dll	1109	␀
+flip	sim-helper.dll	836	␀
+flip	sim-helper.dll	563	␀
+flip	sim-helper.dll	290	␀
+flip	sim-helper.dll	17	␀
+flip	sim-helper.dll	1792	␀
+flip	sim-helper.dll	1519	␀
+flip	sim-helper.dll	1246	␀
