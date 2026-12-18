@@ -604,7 +604,7 @@ mod tests {
     fn ap_prev_20_generate_runs_dragon_with_its_arguments() {
         let f = fake(1, true);
         let root = f.data.install.root.clone();
-        let exe = script(f.dir.path(), "args", "echo Dragon says hi\r\necho %1^|%2^|%3^|%4^|%5^|%CD%>\"%~dp0args.txt\"\r\necho {\"lods\":[]}");
+        let exe = script(f.dir.path(), "args", "echo Dragon says hi\r\necho %~1^|%~2^|%~3^|%~4^|%~5^|%CD%>\"%~dp0args.txt\"\r\necho {\"lods\":[]}");
         let mut req = request(&f, "args");
         req.missing.clear();
         let r = generate(&f.data, &dragon(&exe), &root, &req, &flag()).unwrap();
@@ -721,14 +721,17 @@ echo {\"lods\":[]}");
     fn ap_prev_fix_20_shared_run_survives_its_starter_cancelling() {
         let f = fake(1, true);
         let root = f.data.install.root.clone();
-        let exe = script(f.dir.path(), "survive", "ping -n 3 127.0.0.1 >nul\r\necho {\"algo\":\"hybrid-1\",\"lods\":[]}");
+        let exe = script(f.dir.path(), "survive", "ping -n 5 127.0.0.1 >nul\r\necho {\"algo\":\"hybrid-1\",\"lods\":[]}");
         let req = request(&f, "survive");
         let starter = flag();
         thread::scope(|s| {
             let a = s.spawn(|| generate(&f.data, &dragon(&exe), &root, &req, &starter));
-            pause(Duration::from_millis(200));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while run_count(&exe) < 1 && Instant::now() < deadline {
+                pause(Duration::from_millis(20));
+            }
             let b = s.spawn(|| generate(&f.data, &dragon(&exe), &root, &req, &flag()));
-            pause(Duration::from_millis(200));
+            pause(Duration::from_millis(400));
             starter.store(true, Ordering::Relaxed);
             assert!(a.join().unwrap().is_err());
             let r = b.join().unwrap().unwrap();

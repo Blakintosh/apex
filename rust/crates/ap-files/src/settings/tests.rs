@@ -678,20 +678,20 @@ fn ap_set_04_changes_are_batched_and_only_the_newest_is_written() {
 fn ap_set_04_each_change_restarts_the_wait() {
     let d = dir();
     let path = d.path().join("ui.json");
-    let writer = SettingsWriter::spawn(path.clone(), None, Duration::from_millis(400), None).unwrap();
+    let writer = SettingsWriter::spawn(path.clone(), None, Duration::from_millis(800), None).unwrap();
     let started = Instant::now();
     writer.submit(Arc::new(UiSettings::default()));
-    pause(Duration::from_millis(250));
+    pause(Duration::from_millis(300));
     writer.submit(Arc::new(UiSettings { explorer_width: 333.0, ..UiSettings::default() }));
     pause(Duration::from_millis(250));
-    assert!(!path.exists(), "500 ms after the first change, 250 after the second: still waiting");
-    for _ in 0..100 {
+    assert!(!path.exists(), "550 ms after the first change, 250 after the second: still waiting");
+    for _ in 0..250 {
         if path.exists() {
             break;
         }
         pause(Duration::from_millis(20));
     }
-    assert!(started.elapsed() >= Duration::from_millis(650), "written 400 ms after the last change");
+    assert!(started.elapsed() >= Duration::from_millis(1000), "written 800 ms after the last change");
     assert_eq!(parse(&read(&path)).unwrap().explorer_width, 333.0);
 }
 

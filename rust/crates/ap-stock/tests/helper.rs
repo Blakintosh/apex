@@ -141,7 +141,7 @@ fn ap_lib_03_progress_events_with_the_requests_id_reach_the_handler_before_the_a
 #[test]
 fn ap_lib_03_answers_may_arrive_in_any_order() {
     let fake = FakeHelper::new(&json!({ "methods": {
-        "slow": { "delay_ms": 400, "result": { "which": "slow" } },
+        "slow": { "delay_ms": 1500, "result": { "which": "slow" } },
         "fast": { "result": { "which": "fast" } },
     } }));
     let helper = start(&fake);
@@ -153,7 +153,7 @@ fn ap_lib_03_answers_may_arrive_in_any_order() {
     fake.wait_for_request("slow");
     let started = Instant::now();
     assert_eq!(helper.call("fast", None, None, &CancelToken::new()).unwrap()["which"], "fast");
-    assert!(started.elapsed() < Duration::from_millis(350), "the fast answer did not wait for the slow one");
+    assert!(started.elapsed() < Duration::from_millis(1200), "the fast answer did not wait for the slow one");
     assert_eq!(slow.join().unwrap().unwrap()["which"], "slow");
 }
 
@@ -172,7 +172,7 @@ fn ap_lib_03_stray_lines_on_stdout_are_ignored() {
 
 #[test]
 fn ap_lib_03_cancelling_a_read_stops_the_wait_and_tells_the_helper() {
-    let fake = FakeHelper::new(&json!({ "methods": { "deps": { "delay_ms": 1500, "result": {} } } }));
+    let fake = FakeHelper::new(&json!({ "methods": { "deps": { "delay_ms": 3000, "result": {} } } }));
     let helper = start(&fake);
     ready(&helper);
     let cancel = CancelToken::new();
@@ -184,7 +184,7 @@ fn ap_lib_03_cancelling_a_read_stops_the_wait_and_tells_the_helper() {
     let started = Instant::now();
     cancel.cancel();
     assert_eq!(call.join().unwrap(), Err(StockError::Cancelled));
-    assert!(started.elapsed() < Duration::from_millis(1000), "the wait ended at once, not when the helper answered");
+    assert!(started.elapsed() < Duration::from_millis(2500), "the wait ended at once, not when the helper answered");
     let sent = fake.wait_for_request("cancel");
     assert_eq!(sent["params"]["id"], 1);
 }

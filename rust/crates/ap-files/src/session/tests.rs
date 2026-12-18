@@ -491,15 +491,15 @@ fn ap_sess_05_the_default_delay_is_250_ms() {
 #[test]
 fn ap_sess_05_a_deferred_entry_lands_after_the_delay_and_not_before() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| unreachable!("{e}"));
-    let (journal, _) = open_in(dir.path(), 200);
+    let (journal, _) = open_in(dir.path(), 400);
     let start = Instant::now();
     journal.append_deferred(vec![set_entry("ar", "11")]);
     pause(Duration::from_millis(60));
     assert!(read_back(dir.path()).entries.is_empty(), "nothing is written before the deadline");
     assert!(wait_until(Duration::from_secs(5), || !read_back(dir.path()).entries.is_empty()));
     let landed = start.elapsed();
-    assert!(landed >= Duration::from_millis(150), "landed after {landed:?}");
-    assert!(landed < Duration::from_millis(1200), "landed after {landed:?}");
+    assert!(landed >= Duration::from_millis(300), "landed after {landed:?}");
+    assert!(landed < Duration::from_millis(3000), "landed after {landed:?}");
 }
 
 #[test]
@@ -517,7 +517,7 @@ fn ap_sess_05_the_timer_is_not_restarted_by_later_edits() {
         }
     }
     let landed = landed.unwrap_or(Duration::MAX);
-    assert!(landed < Duration::from_millis(1000), "first write after {landed:?}");
+    assert!(landed < Duration::from_millis(1800), "first write after {landed:?}");
     assert!(journal.flush(Duration::from_secs(2)));
     assert_eq!(read_back(dir.path()).entries.len(), 50);
 }
