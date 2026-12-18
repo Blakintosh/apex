@@ -2,7 +2,6 @@
 resolver = "2"
 members = ["crates/apex", "crates/ap-timing", "crates/ap-gdt", "crates/ap-files", "crates/ap-gdf", "crates/ap-model", "crates/ap-render-data", "crates/ap-stock", "crates/ap-audio", "crates/ap-ext", "crates/ap-render", "xtask"]
 default-members = ["crates/apex"]
-exclude = ["spikes"]
 
 [workspace.package]
 edition = "2024"
@@ -90,3 +89,6 @@ debug = "line-tables-only"
 # gpui_platform_windows 0.3.0 with an app-wide zoom on Windows' display scale (vendor/gpui_platform_windows/PATCH.md):
 # Apex's Text size setting (issue #1). Drop it when GPUI offers a zoom.
 gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+# gpui_renderer_d3d11 0.3.0 with CreateTargetForHwnd(hwnd, true) (vendor/gpui_renderer_d3d11/PATCH.md) so GPUI's
+# DirectComposition layer sits above titanium-kit's viewport non-topmost DComp target.
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

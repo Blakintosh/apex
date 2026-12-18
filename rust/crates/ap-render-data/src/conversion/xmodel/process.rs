@@ -56,7 +56,7 @@ pub(crate) fn process_surface(src: &XModelSource, s: &mut Surface) -> DataResult
     // 5. Triangle order (0x14021E2F0): only the index triplets move, each triangle's bone stays in place.
     let flat: Vec<u32> = s.tris.iter().flat_map(|t| [t[0], t[1], t[2]]).collect();
     let opt = vcache::optimize(&flat)?;
-    for (t, o) in s.tris.iter_mut().zip(opt.chunks_exact(3)) {
+    for (t, o) in s.tris.iter_mut().zip(opt.as_chunks::<3>().0) {
         t[..3].copy_from_slice(o);
     }
 
@@ -100,7 +100,7 @@ fn tangent_space(v: &mut [Vertex], idx: &[u16]) -> DataResult<()> {
     let n = v.len();
     let mut tan = vec![[0.0f32; 3]; n];
     let mut bit = vec![[0.0f32; 3]; n];
-    for tri in idx.chunks_exact(3) {
+    for tri in idx.as_chunks::<3>().0 {
         let (i0, i1, i2) = (usize::from(tri[0]), usize::from(tri[1]), usize::from(tri[2]));
         if i0.max(i1).max(i2) >= n {
             return Err(DataError::Invalid("triangle index out of range".into()));

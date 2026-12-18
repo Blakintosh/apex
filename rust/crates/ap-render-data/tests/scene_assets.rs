@@ -993,9 +993,9 @@ fn ap_data_69_bone_buffer_is_1024_bones_of_64_bytes_with_columns_as_rows() {
     use ap_render_data::assets::BoneBuffer;
     assert_eq!((BoneBuffer::MAX_BONES, BoneBuffer::BYTES_PER_BONE, BoneBuffer::SIZE_IN_BYTES), (1024, 64, 65536));
     let mut m = Mat4::IDENTITY;
-    for r in 0..4 {
-        for c in 0..4 {
-            m.m[r][c] = (r * 10 + c) as f32;
+    for (r, row) in m.m.iter_mut().enumerate() {
+        for (c, cell) in row.iter_mut().enumerate() {
+            *cell = (r * 10 + c) as f32;
         }
     }
     let packed = BoneBuffer::pack(&[m]).unwrap();

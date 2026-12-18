@@ -343,10 +343,10 @@ impl Render for ComponentsView {
 pub fn open(cx: &mut App) {
     let Some(stock) = Stock::get(cx) else { return };
     super::open_once("components", cx, |cx| {
-        titanium::overlay::open_tool_window("Components", (820., 560.), (600., 360.), cx, |window, cx| {
+        let opening = titanium::overlay::open_tool_window("Components", (820., 560.), (600., 360.), cx, move |window, cx| {
             cx.new(|cx| ComponentsView::new(stock, window, cx))
-        })
-        .map(|(handle, _)| handle)
+        });
+        cx.spawn(async move |_| opening.await.map(|(handle, _)| handle))
     });
 }
 

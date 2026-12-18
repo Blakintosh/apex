@@ -63,7 +63,8 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
     let asset = |ok: bool| if ok { None } else { Some("Open an asset first") };
     let rec = active.map(|id| store.record(id));
     // ── Stock (stock/): the stock library's commands, and what a shipped asset refuses ──
-    if (matches!(command, Command::UseInMap | Command::CreateLocalCopy) || active.is_some_and(|id| bench.is_stock_id(id, cx)))
+    if (matches!(command, Command::UseInMap | Command::CreateLocalCopy | Command::Components | Command::StockSounds)
+        || active.is_some_and(|id| bench.is_stock_id(id, cx)))
         && let Some(why) = crate::stock::run::reason(bench, command, cx)
     {
         return Some(why);

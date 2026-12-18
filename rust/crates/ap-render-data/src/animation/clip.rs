@@ -107,7 +107,7 @@ pub fn write_skin(sk: &AnimSkeleton, root: &AnimMat, world: &[AnimMat], extra: &
     let count = sk.bone_count().min(AnimBoneLayout::MAX_BONES);
     let roots = sk.root_count();
     let inverse_base = sk.inverse_base_mats();
-    for (i, dst) in bones.chunks_exact_mut(AnimBoneLayout::FLOATS_PER_BONE).take(count).enumerate() {
+    for (i, dst) in bones.as_chunks_mut::<{ AnimBoneLayout::FLOATS_PER_BONE }>().0.iter_mut().take(count).enumerate() {
         if i < roots {
             let axis = AnimMath::to_axis(root);
             AnimMath::store_transposed(&axis, root.trans.x, root.trans.y, root.trans.z, dst);

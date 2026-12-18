@@ -676,9 +676,8 @@ impl CloneDialog {
                         ap_stock::StockClass::Copy => Some(Intent::Accent),
                         ap_stock::StockClass::UseShipped | ap_stock::StockClass::Local => Some(Intent::Positive),
                         ap_stock::StockClass::Rebuilt => Some(Intent::Caution),
-                        _ => Some(Intent::Danger).filter(|_| {
-                            matches!(row.class, ap_stock::StockClass::Unsupported | ap_stock::StockClass::Missing)
-                        }),
+                        ap_stock::StockClass::Unsupported | ap_stock::StockClass::Missing => Some(Intent::Danger),
+                        _ => None,
                     };
                     let mut badge = Badge::new(row.action);
                     if let Some(i) = intent {

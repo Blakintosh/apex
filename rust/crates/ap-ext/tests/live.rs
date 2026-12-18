@@ -12,7 +12,7 @@ use ap_ext::loader;
 use ap_ext::sim::{ConsentStore, SimulatorHost, SimulatorRequest, Status, WindowsDlls};
 
 const DEFAULT_ROOT: &str = r"I:\SteamLibrary\steamapps\common\Call of Duty Black Ops III";
-const KIT: &str = r"J:\Github\weapon-tech-sim\kit\apex";
+const KITS: &[&str] = &[r"K:\Github\weapon-tech\kit\apex", r"J:\Github\weapon-tech-sim\kit\apex"];
 
 fn install() -> Option<PathBuf> {
     let v = std::env::var("APEX_TEST_BO3").ok()?;
@@ -20,20 +20,32 @@ fn install() -> Option<PathBuf> {
     Some(if p.is_dir() { p } else { PathBuf::from(DEFAULT_ROOT) })
 }
 
+fn find_kit() -> Option<PathBuf> {
+    if let Ok(v) = std::env::var("APEX_TEST_WT_KIT") {
+        let p = PathBuf::from(v);
+        if p.join(loader::FILE_NAME).is_file() {
+            return Some(p);
+        }
+    }
+    KITS.iter().map(PathBuf::from).find(|p| p.join(loader::FILE_NAME).is_file())
+}
+
 #[test]
 fn ap_ext_live_weapon_tech_loads_clean_and_its_module_runs() {
     let Some(root) = install() else { return };
-    let kit = Path::new(KIT);
-    if !kit.join(loader::FILE_NAME).is_file() {
+    let Some(kit) = find_kit() else {
         println!("weapon-tech's kit isn't on this machine; nothing checked");
         return;
-    }
+    };
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("weapon-tech");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::copy(kit.join(loader::FILE_NAME), folder.join(loader::FILE_NAME)).unwrap();
-    let built = Path::new(r"J:\Github\weapon-tech-sim\build\sim\weapon_tech_sim.dll");
-    let module = [kit.join("weapon_tech_sim.dll"), built.to_path_buf()].into_iter().find(|p| p.is_file());
+    let built = kit.parent().and_then(Path::parent).map(|r| r.join(r"build\sim\weapon_tech_sim.dll"));
+    let module = [Some(kit.join("weapon_tech_sim.dll")), built]
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_file());
     if let Some(m) = &module {
         std::fs::copy(m, folder.join("weapon_tech_sim.dll")).unwrap();
     }

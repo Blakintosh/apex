@@ -1,6 +1,6 @@
 # Hot patching Apex
 
-GPUI 0.3.10 ships Subsecond hot patching. Under `dx serve --hot-patch`, Apex builds once, then each saved change to
+GPUI 0.3.0 ships Subsecond hot patching. Under `dx serve --hot-patch`, Apex builds once, then each saved change to
 the `apex` crate is compiled and patched into the running app, which redraws with its state kept (open tabs, the
 preview, scroll positions). Measured: a label in `commands.rs` was on screen 4.6 s after saving.
 

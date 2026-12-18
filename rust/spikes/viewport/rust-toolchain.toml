@@ -1,4 +1,0 @@
-[toolchain]
-# GPUI needs 1.95 (core::hint::cold_path).
-channel = "1.95.0"
-components = ["clippy", "rustfmt"]

@@ -25,7 +25,7 @@ fn digests_dir() -> Option<PathBuf> {
 
 fn read_digests(dir: &Path, name: &str) -> Vec<u64> {
     let bytes = std::fs::read(dir.join(name)).expect("digest file");
-    bytes.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().expect("8 bytes"))).collect()
+    bytes.as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect()
 }
 
 /// Mismatching chunks (index, first input of the chunk).

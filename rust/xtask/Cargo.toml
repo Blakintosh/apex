@@ -12,3 +12,5 @@ serde_json.workspace = true
 sha2 = "0.10"
 memchr = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[lints]

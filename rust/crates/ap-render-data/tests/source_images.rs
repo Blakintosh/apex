@@ -306,14 +306,14 @@ fn ap_data_76_cmyk_converts_through_wic() {
     // No ink is white, full black ink is black.
     let px8: Vec<u8> = vec![0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0];
     let img = tiff(&dir, "cmyk8", GUID_WICPixelFormat32bppCMYK, 3, 1, 4, &px8).expect("32bppCMYK TIFF");
-    eprintln!("cmyk8 -> {:?}", &img.data);
+    eprintln!("cmyk8 -> {:?}", img.data);
     assert!(img.data[0] > 0.9 && img.data[1] > 0.9 && img.data[2] > 0.9, "white");
     assert!(img.data[4] < 0.1 && img.data[5] < 0.1 && img.data[6] < 0.1, "black");
     assert!(img.data[8] < img.data[9], "cyan has less red than green");
     assert!(img.data.chunks(4).all(|p| p[3] == 1.0), "CMYK is opaque");
     let px16: Vec<u16> = vec![0, 0, 0, 0, 0, 0, 0, 65535];
     if let Some(img) = tiff(&dir, "cmyk16", GUID_WICPixelFormat64bppCMYK, 2, 1, 8, &u16s(&px16)) {
-        eprintln!("cmyk16 -> {:?}", &img.data);
+        eprintln!("cmyk16 -> {:?}", img.data);
         assert!(img.data[0] > 0.9);
         assert!(img.data[4] < 0.1);
     }
@@ -329,7 +329,7 @@ fn ap_data_76_ycbcr_and_lab_tiffs_decode_through_wic() {
     }
     // CIELAB (8-bit): L = 255, a = b = 0 is white.
     if let Some(img) = raw_case(&dir, "lab", &rgb8(8, &[255, 0, 0, 0, 0, 0], false)) {
-        eprintln!("lab -> {:?}", &img.data);
+        eprintln!("lab -> {:?}", img.data);
         assert!(img.data[0] > 0.9 && close(img.data[0], img.data[1], 0.05), "L=100 is near white, neutral");
         assert!(img.data[4] < 0.1, "L=0 is near black");
     }

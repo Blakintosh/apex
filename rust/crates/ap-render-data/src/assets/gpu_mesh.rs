@@ -207,9 +207,9 @@ impl GpuMesh {
             let n = s.triangles.len();
             let mut indices: Vec<u16> = Vec::with_capacity(n * 3 * 7);
             append(&mut indices, &s.triangles, false);
-            for k in 0..3 {
-                append(&mut indices, &s.sorted_triangles[k], false);
-                append(&mut indices, &s.sorted_triangles[k], true);
+            for tris in &s.sorted_triangles {
+                append(&mut indices, tris, false);
+                append(&mut indices, tris, true);
             }
             surfaces.push(GpuSurface {
                 material: s.material.clone(),

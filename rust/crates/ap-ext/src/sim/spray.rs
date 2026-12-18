@@ -197,7 +197,10 @@ impl SprayTrace {
             }
         }
         self.add_trail(s);
-        self.climb = self.climb.max(-s[0]);
+        let climb = -s[0];
+        if climb > self.climb {
+            self.climb = climb;
+        }
         if s[1].abs() > self.drift.abs() {
             self.drift = s[1];
         }

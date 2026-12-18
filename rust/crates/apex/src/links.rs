@@ -42,14 +42,20 @@ pub fn malformed(link: &str) -> String {
     format!("Apex can't open '{link}': an asset link is asset://<name>.<type>, e.g. asset://ar_standard.bulletweapon.")
 }
 
-/// What opening a link finds nothing for (AP-LIB-18), by whether the index is still being built.
-pub fn not_found(link: &AssetLink, indexing: bool) -> String {
-    if indexing {
+/// What opening a link finds nothing for (AP-LIB-18), by whether the stock library is installed and indexing.
+pub fn not_found(link: &AssetLink, stock_present: bool, indexing: bool) -> String {
+    if stock_present && indexing {
         format!("{} isn't in the loaded GDTs, and the stock library is still being indexed. Open the link again when it is done.", link.name)
+    } else if stock_present {
+        if link.type_name.is_empty() {
+            format!("There's no asset named {} in the loaded GDTs or the stock library.", link.name)
+        } else {
+            format!("There's no {} named {} in the loaded GDTs or the stock library.", link.type_name, link.name)
+        }
     } else if link.type_name.is_empty() {
-        format!("There's no asset named {} in the loaded GDTs or the stock library.", link.name)
+        format!("There's no asset named {} in the loaded GDTs.", link.name)
     } else {
-        format!("There's no {} named {} in the loaded GDTs or the stock library.", link.type_name, link.name)
+        format!("There's no {} named {} in the loaded GDTs.", link.type_name, link.name)
     }
 }
 
@@ -182,7 +188,7 @@ impl Workbench {
     pub(crate) fn open_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.document.clone() else {
             match AssetLink::parse(link) {
-                Ok(parsed) => self.notice(not_found(&parsed, false), cx),
+                Ok(parsed) => self.notice(not_found(&parsed, false, false), cx),
                 Err(_) => self.notice(malformed(link), cx),
             }
             return;
@@ -208,10 +214,11 @@ impl Workbench {
     /// Looks the link's asset up in the stock index (off the UI thread) and opens it.
     fn find_stock_for(&mut self, link: AssetLink, clone: bool, window: &mut Window, cx: &mut Context<Self>) {
         let stock = self.stock_ui.stock.clone();
+        let present = stock.as_ref().is_some_and(|s| s.read(cx).can_ask());
         let indexing = stock.as_ref().is_some_and(|s| s.read(cx).state() == ap_stock::StockState::Indexing);
         let db = stock.as_ref().filter(|s| s.read(cx).searchable()).and_then(|s| s.read(cx).library.db());
         let Some(db) = db else {
-            self.notice(if clone { clone_unavailable(indexing).to_owned() } else { not_found(&link, indexing) }, cx);
+            self.notice(if clone { clone_unavailable(indexing).to_owned() } else { not_found(&link, present, indexing) }, cx);
             return;
         };
         let kinds: Vec<String> = LINK_KINDS.iter().map(|k| (*k).to_owned()).collect();
@@ -221,7 +228,7 @@ impl Workbench {
             let hit: Option<StockHit> = found.await.flatten();
             this.update_in(cx, |this, window, cx| {
                 let Some(hit) = hit else {
-                    this.notice(if clone { not_shipped(&link) } else { not_found(&link, indexing) }, cx);
+                    this.notice(if clone { not_shipped(&link) } else { not_found(&link, present, indexing) }, cx);
                     return;
                 };
                 let Some(id) = this.open_stock_hit(&hit, false, window, cx) else { return };
@@ -296,10 +303,12 @@ mod tests {
     fn ap_lib_18_a_link_nothing_answers_says_where_it_looked() {
         let typed = AssetLink::new("ar_standard", "bulletweapon");
         let untyped = AssetLink::new("ar_standard", "");
-        assert_eq!(not_found(&typed, false), "There's no bulletweapon named ar_standard in the loaded GDTs or the stock library.");
-        assert_eq!(not_found(&untyped, false), "There's no asset named ar_standard in the loaded GDTs or the stock library.");
+        assert_eq!(not_found(&typed, false, false), "There's no bulletweapon named ar_standard in the loaded GDTs.");
+        assert_eq!(not_found(&untyped, false, false), "There's no asset named ar_standard in the loaded GDTs.");
+        assert_eq!(not_found(&typed, true, false), "There's no bulletweapon named ar_standard in the loaded GDTs or the stock library.");
+        assert_eq!(not_found(&untyped, true, false), "There's no asset named ar_standard in the loaded GDTs or the stock library.");
         assert_eq!(
-            not_found(&typed, true),
+            not_found(&typed, true, true),
             "ar_standard isn't in the loaded GDTs, and the stock library is still being indexed. Open the link again when it is done."
         );
         assert_eq!(not_shipped(&typed), "The game doesn't ship a bulletweapon named ar_standard.");

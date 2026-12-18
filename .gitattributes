@@ -2,6 +2,7 @@
 # never trip autocrlf warnings or diffs. GDT fixtures are bytes: their line endings are what the tests are about.
 rust/** text=auto eol=lf
 docs/rust/** text=auto eol=lf
+.github/** text=auto eol=lf
 *.sh text eol=lf
 *.gdt binary
 *.gdtx binary

@@ -1,9 +1,8 @@
-# rust/budgets.toml: REFERENCE documentation of 0.4.4's performance budgets. Not a pass/fail gate: `cargo xtask perf`
-# judges six gates against perf/baseline.toml (a regression guard); `cargo xtask perf --extended` runs perf/extended/
+# rust/budgets.toml: reference performance budgets. Not a pass/fail gate: `cargo xtask perf`
+# judges gates against perf/baseline.toml (a regression guard); `cargo xtask perf --extended` runs perf/extended/
 # against these numbers and only reports.
-# The values are Apex.Shots/PerfBudgets.cs (Apex 0.4.4); the format is Blackbird's. The median must meet a budget and
-# p95 may exceed it by `p95_slack`. Time is the UI thread's own CPU time, wall time beside it (AP-SHOTS-09).
-# `cargo test -p ap-model --test shots_budgets` keeps this file equal to the C# numbers.
+# The median must meet a budget and p95 may exceed it by `p95_slack`. Time is the UI thread's own CPU time, wall time
+# beside it.
 
 [defaults]
 p95_slack = 2.0

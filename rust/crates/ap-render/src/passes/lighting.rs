@@ -122,8 +122,8 @@ impl LightingResources {
         let size = r.face_size as u32;
         let mut subs: Vec<Cow<'_, [u8]>> = Vec::new();
         for f in 0..6 {
-            for m in 0..mips as usize {
-                subs.push(padded(&r.mips[m][f], DXGI_FORMAT_BC6H_UF16, mip_dimension(size, m as u32), mip_dimension(size, m as u32)));
+            for (m, mip) in r.mips.iter().enumerate().take(mips as usize) {
+                subs.push(padded(&mip[f], DXGI_FORMAT_BC6H_UF16, mip_dimension(size, m as u32), mip_dimension(size, m as u32)));
             }
         }
         let cube = GpuTexture::from_data(

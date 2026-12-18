@@ -80,10 +80,10 @@ pub fn load(path: &Path) -> DataResult<FloatImage> {
         let mut raw = vec![0u8; stride * height];
         converted.CopyPixels(std::ptr::null(), stride as u32, &mut raw).map_err(|e| wic_err("CopyPixels", path, &e))?;
         let data: Vec<f32> = if is_float {
-            raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+            raw.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect()
         } else {
             const SCALE: f32 = 1.0 / 65535.0; // 0x37800080
-            raw.chunks_exact(2).map(|b| f32::from(u16::from_le_bytes([b[0], b[1]])) * SCALE).collect()
+            raw.as_chunks::<2>().0.iter().copied().map(|b| f32::from(u16::from_le_bytes(b)) * SCALE).collect()
         };
         Ok(FloatImage { width, height, channels: 4, data })
     }

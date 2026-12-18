@@ -38,11 +38,10 @@ impl Md4 {
             self.transform(&block);
             self.buffered = 0;
         }
-        let mut blocks = data.chunks_exact(64);
-        for block in &mut blocks {
+        let (blocks, rest) = data.as_chunks::<64>();
+        for block in blocks {
             self.transform(block);
         }
-        let rest = blocks.remainder();
         self.buffer[..rest.len()].copy_from_slice(rest);
         self.buffered = rest.len();
     }

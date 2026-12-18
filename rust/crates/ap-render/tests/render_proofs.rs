@@ -275,12 +275,12 @@ fn ap_rnd_18_depth_to_alpha_is_off_for_the_composited_viewport_and_masks_the_mod
     rig.r.model = Some(rig.plain());
     let off = rig.shoot();
     // The composited viewport's swap chain ignores alpha; what the frame leaves there is one value, not the model.
-    let distinct = |i: &Image| i.rgba.chunks_exact(4).map(|p| p[3]).collect::<std::collections::BTreeSet<u8>>();
+    let distinct = |i: &Image| i.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect::<std::collections::BTreeSet<u8>>();
     eprintln!("alpha values off: {:?}", distinct(&off));
     assert!(distinct(&off).len() > 8, "off: the alpha channel is SMAA's luma, not a mask");
     rig.r.depth_to_alpha = true;
     let on = rig.shoot();
-    let (covered, clear) = on.rgba.chunks_exact(4).fold((0, 0), |(o, c), p| if p[3] == 255 { (o + 1, c) } else { (o, c + 1) });
+    let (covered, clear) = on.rgba.as_chunks::<4>().0.iter().fold((0, 0), |(o, c), p| if p[3] == 255 { (o + 1, c) } else { (o, c + 1) });
     eprintln!("depth to alpha: {covered} covered, {clear} not");
     eprintln!("alpha values on: {:?}", distinct(&on));
     assert!(covered > 0 && clear > 0, "on: the model's coverage is in the alpha, the sky is not");
@@ -670,7 +670,7 @@ fn a_loader_is_drawn_only_where_nothing_is_on_screen_on_the_live_clock_and_never
     let (max, mean) = diff(&cold, &sky);
     eprintln!("cold loader over the empty frame: max {max} mean {mean:.2}");
     assert!(mean > 20.0, "the loader replaces the empty frame");
-    let dark = cold.rgba.chunks_exact(4).filter(|p| p[0] < 70 && p[1] < 70 && p[2] < 90).count();
+    let dark = cold.rgba.as_chunks::<4>().0.iter().filter(|p| p[0] < 70 && p[1] < 70 && p[2] < 90).count();
     assert!(dark * 10 > cold.rgba.len() / 4 * 9, "{dark} pixels are the empty viewport's colour");
     // The same moment is the same frame: the loader is its clock's and nothing else's; and it moves with the clock.
     assert_eq!(rig.shoot().rgba, cold.rgba);

@@ -1,9 +1,8 @@
-//! `cargo xtask perf` (tier 3): six interaction gates as a regression guard (AP-SHOTS-09, -10, -12). It builds Apex in
-//! release with the Chase probe, then runs `chase perf run` over `perf/*.chase` on the scratch fixture copy of
-//! `APEX_TEST_BO3`. A gate fails only on a regression against `perf/baseline.toml`: its median over the baseline times
-//! 1.25 AND over the baseline plus 5 ms. `--record` runs the same gates and rewrites the baseline from their medians.
-//! `budgets.toml` is reference documentation of 0.4.4's numbers; `--extended` runs `perf/extended/*.chase` against it
-//! and reports, without failing.
+//! `cargo xtask perf` (tier 3): interaction gates as a regression guard. It builds Apex in release with the Chase
+//! probe, then runs `chase perf run` over `perf/*.chase` on the scratch fixture copy of `APEX_TEST_BO3`. A gate fails
+//! only on a regression against `perf/baseline.toml`: its median over the baseline times 1.25 AND over the baseline
+//! plus 5 ms. `--record` runs the same gates and rewrites the baseline from their medians. `budgets.toml` holds
+//! reference budgets; `--extended` runs `perf/extended/*.chase` against it and reports without failing.
 //!
 //! The machine must be idle: the run refuses when the CPU is over 30% or another cargo/rustc is running, unless
 //! `--allow-busy` (which warns loudly). The gates need nothing from the real install except a few GDT names to copy.
@@ -142,7 +141,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     }
 
     if extended {
-        println!("PERF EXTENDED done in {} (reference numbers from budgets.toml, 0.4.4's; over-budget gates are not a failure)", fmt_dur(took));
+        println!("PERF EXTENDED done in {} (reference numbers from budgets.toml; over-budget gates are not a failure)", fmt_dur(took));
         return Ok(true);
     }
     let medians: Vec<(&str, Option<f64>)> = GATES.iter().map(|(g, _)| (*g, median_of(&text, g))).collect();

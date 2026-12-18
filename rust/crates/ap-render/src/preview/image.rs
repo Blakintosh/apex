@@ -318,7 +318,7 @@ fn normal_z() -> &'static [u8] {
 pub fn project(d: &Decoded, mode: ChannelMode) -> Vec<u8> {
     let mut out = Vec::with_capacity(d.rgba.len());
     let z = if mode == ChannelMode::NormalZ { Some(normal_z()) } else { None };
-    for p in d.rgba.chunks_exact(4) {
+    for p in d.rgba.as_chunks::<4>().0 {
         let (r, g, b, a) = (p[0], p[1], p[2], p[3]);
         let px = match mode {
             ChannelMode::Rgba => [b, g, r, a],

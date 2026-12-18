@@ -1,9 +1,8 @@
 # Chase scenarios for Apex
 
 Every check Chase runs against Apex, one file per area. A `.chase` file is a list of actions and checks (see
-`J:\Github\titanium-kit\docs\chase.md`, "As built: scenarios and the runner"). A `.sh` file drives the app itself, for
-what a scenario can't do: restarting it, changing the environment it starts with, or changing a file another program
-would change. Most lines name a row id from `docs/rust/parity.md` (AP-…) in their header comment.
+`titanium-kit/docs/chase.md`). A `.sh` file drives the app itself, for what a scenario can't do: restarting it, changing
+the environment it starts with, or changing a file another program would change.
 
 ## How to run them
 
@@ -21,8 +20,7 @@ cargo xtask nightly                   # tier 3: workspace tests, extended scenar
 
 [`docs/rust/testing.md`](../../docs/rust/testing.md) says which to run when, what each costs, and the rules the scenarios follow.
 
-By hand, from `rust/`. `target/` below is the cargo target folder: `J:/cargo-target` when the `.cargo/config.toml`
-above the repo shares one between workspaces (`cargo metadata` prints `target_directory`).
+By hand, from `rust/`. `target/` below is the cargo target folder (`cargo metadata` prints `target_directory`).
 
 ```sh
 cargo build -q -p apex -p chase --features apex/chase

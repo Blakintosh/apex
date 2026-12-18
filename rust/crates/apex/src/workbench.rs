@@ -615,37 +615,56 @@ impl Workbench {
                     sizes
                 }),
             ])
-            .menu("Asset", vec![
-                item(Command::Compare),
-                MenuEntry::Separator,
-                item(Command::Rename),
-                item(Command::Duplicate),
-                item(Command::DuplicateTo),
-                item(Command::MoveTo),
-                item(Command::Derive),
-                item(Command::Underive),
-                item(Command::ChangeWeaponClass),
-                MenuEntry::Separator,
-                item(Command::AddProperty),
-                item(Command::UndoAllChanges),
-                MenuEntry::Separator,
-                item(Command::GoToParent),
-                item(Command::UseInMap),
-                item(Command::CreateLocalCopy),
-                item(Command::GoToReference),
-                item(Command::Pin),
-                item(Command::Reveal),
-                item(Command::CopyName),
-            ])
-            .menu("Tools", vec![
-                item(Command::Components),
-                item(Command::StockSounds),
-                item(Command::SyncWithRadiant).checked(self.persist.read(cx).radiant_enabled(cx)),
-                item(Command::Settings),
-                MenuEntry::Separator,
-                item(Command::CheckForUpdates),
-            ])
+            .menu("Asset", self.asset_menu(&bench, cx))
+            .menu("Tools", self.tools_menu(&bench, cx))
             .menu("Help", vec![self.chrome_updates_menu(cx), item(Command::WhatsNew), item(Command::About)])
+    }
+
+    fn asset_menu(&self, bench: &Entity<Self>, cx: &App) -> Vec<MenuEntry> {
+        let item = |c: Command| self.menu_item(c, bench, cx);
+        let mut items = vec![
+            item(Command::Compare),
+            MenuEntry::Separator,
+            item(Command::Rename),
+            item(Command::Duplicate),
+            item(Command::DuplicateTo),
+            item(Command::MoveTo),
+            item(Command::Derive),
+            item(Command::Underive),
+            item(Command::ChangeWeaponClass),
+            MenuEntry::Separator,
+            item(Command::AddProperty),
+            item(Command::UndoAllChanges),
+            MenuEntry::Separator,
+            item(Command::GoToParent),
+        ];
+        if crate::stock::Stock::present(cx) {
+            items.push(item(Command::UseInMap));
+            items.push(item(Command::CreateLocalCopy));
+        }
+        items.extend([
+            item(Command::GoToReference),
+            item(Command::Pin),
+            item(Command::Reveal),
+            item(Command::CopyName),
+        ]);
+        items
+    }
+
+    fn tools_menu(&self, bench: &Entity<Self>, cx: &App) -> Vec<MenuEntry> {
+        let item = |c: Command| self.menu_item(c, bench, cx);
+        let mut items = Vec::new();
+        if crate::stock::Stock::present(cx) {
+            items.push(item(Command::Components));
+            items.push(item(Command::StockSounds));
+        }
+        items.extend([
+            item(Command::SyncWithRadiant).checked(self.persist.read(cx).radiant_enabled(cx)),
+            item(Command::Settings),
+            MenuEntry::Separator,
+            item(Command::CheckForUpdates),
+        ]);
+        items
     }
 
     /// What the status bar says while there is no news: that the GDTs are loading, or that there is no install.

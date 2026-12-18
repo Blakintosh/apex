@@ -69,7 +69,7 @@ fn flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
                     Button::new("update-notes", "Release notes")
                         .kind(ButtonKind::Ghost)
                         .size(ControlSize::Compact)
-                        .on_click(move |_, _, cx| cx.open_url(&page)),
+                        .on_click(move |_, _, cx| open_release_link(cx, &page)),
                 ),
             )
     });

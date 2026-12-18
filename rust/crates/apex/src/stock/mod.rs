@@ -48,8 +48,6 @@ pub struct Stock {
     pub bo3: Option<PathBuf>,
     /// The one sound output (notetracks and stock sounds play through it).
     pub output: SoundOutput,
-    /// The helper-missing card was dismissed (until the helper is found).
-    pub offer_dismissed: bool,
     /// The one-time-index card was dismissed.
     pub index_offer_dismissed: bool,
     _pump: Task<()>,
@@ -62,9 +60,6 @@ impl EventEmitter<Note> for Stock {}
 struct StockGlobal(Entity<Stock>);
 
 impl Global for StockGlobal {}
-
-/// The helper's own words for a state that needs the user (AP-LIB-05).
-pub const HELPER_OFFER: &str = "Stock library needs the BO3 Mod Tools stock helper. It reads the game's own assets so you can search them next to yours and copy any of them into a map.";
 
 impl Stock {
     /// Makes the app's stock entity over `library` and registers it as the global. `output` is the app's sound output
@@ -94,7 +89,6 @@ impl Stock {
                 library,
                 bo3,
                 output: output.unwrap_or_else(SoundOutput::system),
-                offer_dismissed: false,
                 index_offer_dismissed: false,
                 _pump: pump,
             }
@@ -106,6 +100,11 @@ impl Stock {
     /// The app's stock entity, once the install has loaded.
     pub fn get(cx: &App) -> Option<Entity<Stock>> {
         cx.try_global::<StockGlobal>().map(|g| g.0.clone())
+    }
+
+    /// True when the stock helper is installed (or a test backend stands in), so stock UI is shown.
+    pub fn present(cx: &App) -> bool {
+        Self::get(cx).is_some_and(|s| s.read(cx).can_ask())
     }
 
     pub fn state(&self) -> StockState {
@@ -156,7 +155,6 @@ impl Stock {
             settings.update(cx, |s, _| s.save_now(move |u| u.stocklib_path = kept));
         }
         self.library.use_helper(kept.as_deref());
-        self.offer_dismissed = false;
         cx.emit(Changed);
         cx.notify();
     }
@@ -176,25 +174,45 @@ pub fn ships_from(library: &StockLibrary) -> Option<std::sync::Arc<dyn ap_files:
     library.db().map(|db| std::sync::Arc::new(ShipsFrom(db)) as std::sync::Arc<dyn ap_files::shipped::ShipsIndex>)
 }
 
-/// The tool windows that are open, by name: opening one again brings it forward.
+/// The tool windows that are open, by name: opening one again brings it forward. GPUI opens a window asynchronously,
+/// so `opening` holds the names whose window is still being made, and a second click meanwhile opens nothing.
 #[derive(Default)]
-struct ToolWindows(Vec<(&'static str, titanium::actions::gpui::AnyWindowHandle)>);
+struct ToolWindows {
+    open: Vec<(&'static str, titanium::actions::gpui::AnyWindowHandle)>,
+    opening: Vec<&'static str>,
+}
 
 impl Global for ToolWindows {}
 
 /// Opens a tool window with `open` unless one by this name is already open, in which case that one comes forward.
-pub fn open_once(name: &'static str, cx: &mut App, open: impl FnOnce(&mut App) -> anyhow::Result<titanium::actions::gpui::AnyWindowHandle>) {
-    let mut windows = cx.try_global::<ToolWindows>().map(|w| std::mem::take(&mut w.0.clone())).unwrap_or_default();
-    windows.retain(|(_, handle)| cx.windows().iter().any(|w| w.window_id() == handle.window_id()));
-    if let Some((_, handle)) = windows.iter().find(|(n, _)| *n == name) {
-        handle.update(cx, |_, window, _| window.activate_window()).ok();
-        cx.set_global(ToolWindows(windows));
+pub fn open_once(
+    name: &'static str,
+    cx: &mut App,
+    open: impl FnOnce(&mut App) -> Task<anyhow::Result<titanium::actions::gpui::AnyWindowHandle>>,
+) {
+    let live: Vec<_> = cx.windows().iter().map(|w| w.window_id()).collect();
+    let windows = cx.default_global::<ToolWindows>();
+    windows.open.retain(|(_, handle)| live.contains(&handle.window_id()));
+    if windows.opening.contains(&name) {
         return;
     }
-    if let Ok(handle) = open(cx) {
-        windows.push((name, handle));
+    if let Some(handle) = windows.open.iter().find(|(n, _)| *n == name).map(|(_, handle)| *handle) {
+        handle.update(cx, |_, window, _| window.activate_window()).ok();
+        return;
     }
-    cx.set_global(ToolWindows(windows));
+    windows.opening.push(name);
+    let opening = open(cx);
+    cx.spawn(async move |cx| {
+        let opened = opening.await;
+        cx.update(|cx| {
+            let windows = cx.default_global::<ToolWindows>();
+            windows.opening.retain(|n| *n != name);
+            if let Ok(handle) = opened {
+                windows.open.push((name, handle));
+            }
+        });
+    })
+    .detach();
 }
 
 /// A background call under a cancel token. Dropping it cancels the call and forgets its answer.

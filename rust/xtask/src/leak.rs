@@ -1,5 +1,5 @@
-//! The leak scan (from `release.ps1`'s `Test-LeakedPaths`): a shipped file must not hold the repo folder, the user
-//! profile, `C:\Users\` or `I:\SteamLibrary`, as ASCII or UTF-16, in any case.
+//! Binary leak scan: a shipped file must not hold the repo folder, the user profile, `C:\Users\` or
+//! `I:\SteamLibrary`, as ASCII or UTF-16, in any case.
 
 use std::path::Path;
 
@@ -57,7 +57,7 @@ fn context(bytes: &[u8], at: usize, len: usize, wide: bool) -> String {
     let to = (at + len + margin).min(bytes.len());
     let chunk = &bytes[from..to];
     let text: String = if wide {
-        let units: Vec<u16> = chunk.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        let units: Vec<u16> = chunk.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(chunk).into_owned()

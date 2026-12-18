@@ -1,4 +1,0 @@
-# Chase drives the spike: `target/debug/chase launch app`, then click, drag, set stats main.
-[app]
-exe = "viewport-spike"
-build = ["cargo", "build", "-q", "-p", "viewport-spike", "-p", "chase"]

@@ -100,7 +100,7 @@ fn command_icon(command: Command, glyph: &str) -> Option<Icon> {
     })
 }
 
-const ASSET_HINT: &str = "↑↓ navigate · ⏎ open · Ctrl+⏎ filter the Explorer · > commands · @ property · Esc dismiss";
+const ASSET_HINT: &str = "↑↓ navigate · ⏎ open · Ctrl+↵ filter · > commands · @ property · Esc dismiss";
 /// The hint while the list holds assets of one name from different GDTs: each row leads with its GDT.
 const SAME_NAME_HINT: &str = "Same name in several GDTs: each row leads with its GDT · add gdt:<name> to narrow · Ctrl+⏎ filter the Explorer";
 const NEW_TAB_HINT: &str = "New tab · type to search · ⏎ opens it in its own tab";
@@ -1138,7 +1138,7 @@ mod tests {
             "Duplicate gun… · ↑↓ navigate · ⏎ duplicate · Esc dismiss"
         );
         assert_eq!(gdt_hint("Move gun", "move", true), "Move gun… · no GDT matches · Esc dismiss");
-        assert_eq!(ASSET_HINT, "↑↓ navigate · ⏎ open · Ctrl+⏎ filter the Explorer · > commands · @ property · Esc dismiss");
+        assert_eq!(ASSET_HINT, "↑↓ navigate · ⏎ open · Ctrl+↵ filter · > commands · @ property · Esc dismiss");
     }
 
     #[test]

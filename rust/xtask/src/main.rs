@@ -3,11 +3,11 @@
 //! - `a11y`: the UI Automation harness over a Chase-launched app (AP-CMD-51, AP-WIN-05).
 //! - `check`: tier 1, `cargo test` and `cargo clippy` on the crates a change touched (docs/rust/testing.md).
 //! - `smoke-ui`: tier 2, the ~10 Chase smoke scenarios in `scenarios/smoke/` on a debug build.
-//! - `smoke`: Chase over the release build on the scratch fixture (AP-SHOTS-75, `smoke.ps1`'s checks).
-//! - `perf`: tier 3, six interaction gates over the release build, failing only on a regression against
+//! - `smoke`: Chase over the release build on the scratch fixture.
+//! - `perf`: tier 3, interaction gates over the release build, failing only on a regression against
 //!   `perf/baseline.toml` (`--record` rewrites it); `budgets.toml` is reference documentation.
 //! - `nightly`: tier 3, the workspace tests, the extended scenarios, perf and the release smoke, one report file.
-//! - `release`: the Rust `release.ps1` (AP-SHOTS-76): a dry run unless `--publish`.
+//! - `release`: builds, stages, leak-scans, zips, and packs setup; a dry run unless `--publish`.
 
 mod a11y;
 mod check;

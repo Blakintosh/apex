@@ -11,7 +11,7 @@ use ap_stock::{StockHit, StockQuery, StockSearchState, StockState};
 use titanium::prelude::*;
 
 use super::search::{self, Source};
-use super::{Changed, HELPER_OFFER, Job, Stock, spawn_call};
+use super::{Changed, Job, Stock, spawn_call};
 use crate::explorer::Explorer;
 
 /// What the Explorer keeps of the stock library between rebuilds.
@@ -164,34 +164,17 @@ pub fn cards(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
     }
     let stock = stock_entity.read(cx);
     let mut out: Vec<AnyElement> = Vec::new();
-    let not_now = |id: &'static str, entity: &Entity<Stock>, index: bool| {
+    let not_now = |id: &'static str, entity: &Entity<Stock>| {
         let entity = entity.clone();
         Button::new(id, "Not now").kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(move |_, _, cx| {
             entity.update(cx, |s, cx| {
-                if index {
-                    s.index_offer_dismissed = true;
-                } else {
-                    s.offer_dismissed = true;
-                }
+                s.index_offer_dismissed = true;
                 cx.emit(Changed);
                 cx.notify();
             });
         })
     };
     match stock.state() {
-        StockState::HelperMissing if !stock.offer_dismissed => out.push(card(
-            "stock-offer",
-            None,
-            HELPER_OFFER.to_owned(),
-            None,
-            vec![
-                Button::new("stock-offer-install", "Install")
-                    .kind(ButtonKind::Primary)
-                    .size(ControlSize::Compact)
-                    .on_click(|_, window, cx| super::helper_panel::open(window, cx)),
-                not_now("stock-offer-not-now", &stock_entity, false),
-            ],
-        )),
         StockState::NeedsIndex if !stock.index_offer_dismissed => {
             let entity = stock_entity.clone();
             out.push(card(
@@ -204,7 +187,7 @@ pub fn cards(explorer: &Entity<Explorer>, cx: &App) -> Vec<AnyElement> {
                         .kind(ButtonKind::Primary)
                         .size(ControlSize::Compact)
                         .on_click(move |_, _, cx| entity.update(cx, |s, cx| s.build_index(cx))),
-                    not_now("stock-index-not-now", &stock_entity, true),
+                    not_now("stock-index-not-now", &stock_entity),
                 ],
             ));
         }
@@ -311,7 +294,6 @@ mod tests {
         assert!(plain.starts_with("Searching the game's own assets needs a one-time index"), "{plain}");
         assert!(plain.contains("1-3 minutes") && plain.contains("picks up where it stopped"));
         assert!(index_offer("The index is out of date.").starts_with("The index is out of date. Searching"));
-        assert!(HELPER_OFFER.starts_with("Stock library needs the BO3 Mod Tools stock helper"));
     }
 
     #[test]

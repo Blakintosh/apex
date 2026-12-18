@@ -1,6 +1,6 @@
 //! Text size (issue #1): the whole UI zoomed on top of Windows' display scale (100% to 150%), as a higher DPI would,
 //! so text, controls and hit areas grow together and stay crisp. The zoom lives in the patched Windows platform
-//! (`vendor/gpui-pre-windows`); the choice is saved as `TextSize` in ui.json.
+//! (`vendor/gpui_platform_windows`); the choice is saved as `TextSize` in ui.json.
 
 use titanium::prelude::*;
 

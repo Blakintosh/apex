@@ -35,10 +35,15 @@ fn refusal(command: Command) -> Option<&'static str> {
     }
 }
 
-/// Why `command` can't run when the open asset is a shipped one; `None` when it can, or the asset isn't shipped.
+/// Why `command` can't run when the open asset is a shipped one or the stock helper isn't installed; `None` when it
+/// can, or the command isn't stock-related.
 pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static str> {
+    let present = bench.stock_ui.stock.as_ref().is_some_and(|s| s.read(cx).can_ask());
     let active = bench.tabs.active_id().filter(|&id| bench.is_stock_id(id, cx));
     match command {
+        Command::Components | Command::StockSounds if !present => Some("Stock helper not installed"),
+        Command::Components | Command::StockSounds => None,
+        Command::UseInMap if !present => Some("Stock helper not installed"),
         Command::UseInMap => match active {
             None => Some("Open a shipped asset first"),
             Some(_) if !bench.stock_ui.stock.as_ref().is_some_and(|s| s.read(cx).use_ok()) => {
@@ -46,6 +51,7 @@ pub fn reason(bench: &Workbench, command: Command, cx: &App) -> Option<&'static 
             }
             Some(_) => None,
         },
+        Command::CreateLocalCopy if !present => Some("Stock helper not installed"),
         Command::CreateLocalCopy => active.is_none().then_some("Open a shipped asset first"),
         other => active.and(refusal(other)),
     }

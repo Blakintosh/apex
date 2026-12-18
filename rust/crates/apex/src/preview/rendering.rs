@@ -353,6 +353,7 @@ fn row(label: &'static str, tip: &'static str, control: impl IntoElement) -> imp
 }
 
 /// The … button's panel in the Preview pane's header: the same options, the blur as a slider that follows the drag.
+#[allow(clippy::too_many_lines, reason = "one flyout, top to bottom")]
 pub(super) fn flyout(entity: &Entity<Hub>, cx: &App) -> AnyElement {
     let hub = entity.read(cx);
     let weak = entity.downgrade();

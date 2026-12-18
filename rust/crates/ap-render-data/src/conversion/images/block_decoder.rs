@@ -155,8 +155,8 @@ fn decode_bc7(s: &[u8], o: &mut [u8; 64]) {
         mode += 1;
     }
     if matches!(mode, 8 | 0 | 2) {
-        for px in o.chunks_exact_mut(4) {
-            px.copy_from_slice(&[255, 0, 255, 255]);
+        for px in o.as_chunks_mut::<4>().0 {
+            *px = [255, 0, 255, 255];
         }
         return;
     }
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(decode(95, 4, 4, &[0; 16]), None);
         // BC1: c0 = white, c1 = black, all index 0.
         let bc1 = decode(71, 4, 4, &[0xFF, 0xFF, 0, 0, 0, 0, 0, 0]).unwrap_or_default();
-        assert!(bc1.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
+        assert!(bc1.as_chunks::<4>().0.iter().all(|&p| p == [255, 255, 255, 255]));
         // BC4 ramp endpoints, every index 1 → a1.
         let bc4 = decode(80, 4, 4, &[200, 100, 0x49, 0x92, 0x24, 0x49, 0x92, 0x24]).unwrap_or_default();
         assert!(bc4.iter().all(|&v| v == 100));

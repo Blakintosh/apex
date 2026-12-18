@@ -1,7 +1,7 @@
-//! `cargo xtask release`: the Rust `release.ps1` (AP-SHOTS-76). It builds the release exe, stages `bin/Apex.exe`,
-//! scans it for this machine's paths, packs `apex.json` (`components.json` with the version and each file's size and
-//! SHA-256), zips the stage as `apex-<version>-win-x64.zip`, builds `apex-setup.exe` through gscode-installer's
-//! `scripts/build-setup.ps1`, and then, only with `--publish`, runs `gh release create`.
+//! `cargo xtask release`: builds the release exe, stages `bin/Apex.exe`, scans it for this machine's paths,
+//! packs `apex.json` (`components.json` with the version and each file's size and SHA-256), zips the stage as
+//! `apex-<version>-win-x64.zip`, builds `apex-setup.exe` through bo3mt-installer's Rust `bo3mt-setup` (`cargo xtask bundle`),
+//! and then, only with `--publish`, runs `gh release create`.
 //!
 //! Without `--publish` it is a dry run: the same build, stage, scan, zip and setup, and the `gh` command printed, not
 //! run. Nothing here tags, pushes or uploads; `--publish` is the one flag that does, through `gh release create`.
@@ -112,7 +112,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     }
 
     // The setup.
-    let setup = if has_flag(args, "--no-setup") { None } else { build_setup(args, &repo, &out, &name, &stage)? };
+    let setup = if has_flag(args, "--no-setup") { None } else { build_setup(args, &repo, &out, &zip_path, &version, publish)? };
 
     // gh.
     let mut gh = vec!["release".to_owned(), "create".into(), tag.clone(), zip_path.display().to_string()];
@@ -193,15 +193,16 @@ pub fn release_rustflags(repo: &Path, existing: &str) -> String {
         flags.push(format!("--remap-path-prefix={}=/src", parent.display()));
     }
     flags.push(format!("--remap-path-prefix={}=/_", repo.display()));
+    flags.push("-Ctarget-feature=+crt-static".to_owned());
     flags.push("-Clink-arg=/PDBALTPATH:Apex.pdb".to_owned());
     flags.join(" ")
 }
 
 fn build(rust: &Path, repo: &Path, target: &Path) -> Result<()> {
     let flags = release_rustflags(repo, &std::env::var("RUSTFLAGS").unwrap_or_default());
-    println!("cargo build --release -p apex (target {})", target.display());
+    println!("cargo build --release --locked -p apex (target {})", target.display());
     let status = Command::new("cargo")
-        .args(["build", "--release", "-p", "apex"])
+        .args(["build", "--release", "--locked", "-p", "apex"])
         .current_dir(rust)
         .env("RUSTFLAGS", &flags)
         .env("CARGO_TARGET_DIR", target)
@@ -296,40 +297,73 @@ fn mb(path: &Path) -> f64 {
     std::fs::metadata(path).map_or(0., |m| m.len() as f64 / 1_048_576.)
 }
 
-/// `apex-setup.exe` from gscode-installer's `scripts/build-setup.ps1`, which wants a bundle holding exactly
-/// `bin/Apex.exe` (the release contract), so that is packed to a temp folder for it. Skipped, with a line, when the
-/// installer is not there.
-fn build_setup(args: &[String], repo: &Path, out: &Path, name: &str, stage: &Path) -> Result<Option<PathBuf>> {
+/// `apex-setup.exe` from bo3mt-installer's Rust `bo3mt-setup` (`cargo xtask bundle`), carrying `zip_path`
+/// (`apex-<version>-win-x64.zip` with `apex.json` + `bin/Apex.exe`) appended behind the `bo3mt.bundle/0` footer.
+/// Skipped, with a line, when bo3mt-installer isn't beside this repo.
+fn build_setup(args: &[String], repo: &Path, out: &Path, zip_path: &Path, version: &str, publish: bool) -> Result<Option<PathBuf>> {
+    let has_installer = |p: &Path| p.join("rust/Cargo.toml").is_file() && p.join("bundles/apex.json").is_file();
     let installer = flag_value(args, "--installer")
         .map(PathBuf::from)
-        .or_else(|| repo.parent().map(|p| p.join("gscode-installer")))
-        .filter(|p| p.join("scripts/build-setup.ps1").is_file());
+        .filter(|p| has_installer(p))
+        .or_else(|| {
+            let parent = repo.parent()?;
+            ["bo3mt-installer", "gscode-installer"].into_iter().map(|n| parent.join(n)).find(|p| has_installer(p))
+        });
     let Some(installer) = installer else {
-        println!("setup: skipped, no gscode-installer (pass --installer DIR)");
+        if publish {
+            bail!("--publish needs bo3mt-installer to build apex-setup.exe (pass --installer DIR, or --no-setup to skip)");
+        }
+        println!("setup: skipped, no bo3mt-installer (pass --installer DIR)");
         return Ok(None);
     };
+    let installer_rust = installer.join("rust");
+    let setup_target = installer_rust.join("target");
+    let flags = release_rustflags(&installer, &std::env::var("RUSTFLAGS").unwrap_or_default())
+        .replace("-Clink-arg=/PDBALTPATH:Apex.pdb", "-Clink-arg=/DEBUG:NONE");
+    println!("setup: building bo3mt-setup.exe with {}", installer.display());
+    let status = Command::new("cargo")
+        .args(["build", "--release", "--locked", "-p", "gscode-setup", "--bin", "bo3mt-setup"])
+        .current_dir(&installer_rust)
+        .env("CARGO_TARGET_DIR", &setup_target)
+        .env("RUSTFLAGS", &flags)
+        .env("BO3MT_SETUP_ICON", "apex")
+        .env("BO3MT_SETUP_PRODUCT", "Apex Setup")
+        .env("BO3MT_SETUP_VERSION", version)
+        .status()
+        .context("running cargo build for bo3mt-setup")?;
+    if !status.success() {
+        bail!("building bo3mt-setup.exe failed ({status})");
+    }
+    let app_exe = setup_target.join("release/bo3mt-setup.exe");
+    if !app_exe.is_file() {
+        bail!("no bo3mt-setup.exe at {}", app_exe.display());
+    }
     let work = std::env::temp_dir().join(format!("apex-release-{}", std::process::id()));
     std::fs::create_dir_all(&work)?;
-    let bundle = work.join(format!("{name}.zip"));
-    zip_files(&bundle, &[("bin/Apex.exe".to_owned(), stage.join("bin/Apex.exe"))])?;
-    println!("setup: building apex-setup.exe with {}", installer.display());
-    let script = installer.join("scripts/build-setup.ps1");
-    let shell = if Command::new("pwsh").arg("-Version").output().is_ok() { "pwsh" } else { "powershell" };
-    let output = Command::new(shell)
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .arg("-Bundle")
-        .arg(&bundle)
-        .arg("-OutDir")
+    let release_zip = work.join(zip_path.file_name().context("zip has no file name")?);
+    std::fs::copy(zip_path, &release_zip).with_context(|| format!("copying {}", zip_path.display()))?;
+    let output = Command::new("cargo")
+        .args(["xtask", "bundle"])
+        .arg(installer.join("bundles/apex.json"))
+        .arg("--releases")
+        .arg(&work)
+        .arg("--app")
+        .arg(&app_exe)
+        .arg("--out")
         .arg(out)
+        .current_dir(&installer_rust)
         .output()
-        .context("running build-setup.ps1")?;
+        .context("running bo3mt-installer xtask bundle")?;
     std::fs::remove_dir_all(&work).ok();
     if !output.status.success() {
-        bail!("build-setup.ps1 failed:\n{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        bail!(
+            "bo3mt-installer xtask bundle failed:\n{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     let setup = out.join("apex-setup.exe");
-    println!("{}  {:.1} MB", setup.display(), mb(&setup));
+    println!("{}  {:.1} MB (bo3mt-setup {:.1} MB + zip {:.1} MB)", setup.display(), mb(&setup), mb(&app_exe), mb(zip_path));
     Ok(Some(setup))
 }
 

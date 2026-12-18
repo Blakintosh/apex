@@ -33,3 +33,28 @@ fn ap_win_11_the_exe_carries_the_apex_icon() {
     let image = &ico[offset..offset + size.min(512)];
     assert!(find(&exe(), image), "the icon's first image isn't in the exe");
 }
+
+/// The exe embeds Windows version metadata (ProductName, FileVersion) so Explorer and installers identify it.
+#[test]
+fn ap_win_11_the_exe_carries_version_info() {
+    let exe = exe();
+    let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    assert!(find(&exe, &utf16("ProductName")), "missing ProductName in VS_VERSION_INFO");
+    assert!(find(&exe, &utf16(env!("CARGO_PKG_VERSION"))), "missing package version in VS_VERSION_INFO");
+}
+
+/// Release builds use the Windows GUI subsystem (2) so launching Apex.exe does not open a console window.
+#[test]
+fn ap_win_release_uses_windows_gui_subsystem() {
+    let main = include_str!("../src/main.rs");
+    assert!(
+        main.contains("windows_subsystem = \"windows\""),
+        "main.rs must set windows_subsystem = \"windows\" for release builds"
+    );
+    if !cfg!(debug_assertions) {
+        let exe = exe();
+        let pe = u32::from_le_bytes([exe[0x3c], exe[0x3d], exe[0x3e], exe[0x3f]]) as usize;
+        let subsystem = u16::from_le_bytes([exe[pe + 24 + 68], exe[pe + 24 + 69]]);
+        assert_eq!(subsystem, 2, "release Apex.exe must use IMAGE_SUBSYSTEM_WINDOWS_GUI (2), got {subsystem}");
+    }
+}

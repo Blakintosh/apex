@@ -188,8 +188,7 @@ fn emit_fan(
     let mut total = 0;
     while n > 0 {
         let (mut best_tri, mut at, mut best_miss) = (0, 0, u32::MAX);
-        for i in 0..n {
-            let t = fan.list[i];
+        for (i, &t) in fan.list[..n].iter().enumerate() {
             let miss = misses(&buf[*start..=*end], [idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]]);
             if miss < best_miss {
                 best_tri = t;

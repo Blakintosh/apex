@@ -25,6 +25,7 @@ const fn code(kind: Option<Kind>, code: &'static str) -> TypeSpec {
 }
 
 /// Look up the family colour and unique mark of a BO3 Mod Tools asset type (case-insensitive).
+#[allow(clippy::too_many_lines, reason = "one lookup table of all 116 BO3 asset types")]
 fn spec_of(type_name: &str) -> Option<TypeSpec> {
     use Kind::{A, B, C, D, E, F};
     Some(match type_name.to_ascii_lowercase().as_str() {
@@ -342,6 +343,7 @@ mod tests {
     ];
 
     #[test]
+    #[allow(clippy::panic, reason = "test fails with the missing or colliding type name")]
     fn every_bo3_mod_tools_type_has_a_globally_unique_mark() {
         assert_eq!(ALL_BO3_TYPES.len(), 116);
         let mut seen: HashMap<TypeMark, &str> = HashMap::new();

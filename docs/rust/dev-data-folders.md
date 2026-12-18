@@ -24,5 +24,3 @@ The choice is made by `ap_files::settings::folder_name(release)` and `APP_FOLDER
 `ap-ext` (`registry::directory`), which do not depend on ap-files. Each lookup has a `*_named` or explicit-kind variant
 that tests use to check both kinds. A release build run by a harness is the one case the folder name does not protect:
 `cargo xtask smoke` (`rust/scenarios/smoke/chase.toml`) and `rust/chase.toml` set every variable above to scratch folders.
-
-Rows: AP-SET-03, AP-BOOT-23. Fix note: parity.md, "Fixed from 0.4.4".

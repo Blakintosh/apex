@@ -676,12 +676,21 @@ impl Workbench {
             return;
         }
         let back = cx.entity();
-        titanium::overlay::open_dialog(window, cx, move |_, _| {
+        titanium::overlay::open_dialog(window, cx, move |_, cx| {
             // A development build says where it keeps its files, apart from the installed Apex's.
             let dev = ap_files::settings::DataEnv::from_system().dev_build_note();
-            let body = vstack().gap(Space::S2).child(text(Text::Body, updates_view::ABOUT_LINE)).children(dev.map(|note| {
-                vstack().gap(Space::S1).child(text(Text::Caption, note).fg(Fg::Muted)).child(text(Text::Caption, DEV_BUILD_TIP).fg(Fg::Subtle))
-            }));
+            let details = vstack()
+                .grow()
+                .gap(Space::S2)
+                .child(text(Text::Body, updates_view::ABOUT_LINE))
+                .children(dev.map(|note| {
+                    vstack().gap(Space::S1).child(text(Text::Caption, note).fg(Fg::Muted)).child(text(Text::Caption, DEV_BUILD_TIP).fg(Fg::Subtle))
+                }));
+            let body = hstack()
+                .gap(Space::S4)
+                .align(Align::Center)
+                .child(titanium::app::app_mark(titanium::app::MarkSize::Large, cx))
+                .child(details);
             DialogSpec::message(format!("Apex {APP_VERSION}"), body, "Close")
                 .on_close(crate::dialogs::refocus(&back))
         });

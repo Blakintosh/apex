@@ -275,16 +275,16 @@ impl<'a> TokenStream<'a> {
                         Kind::Vector3 => 3,
                         _ => 4,
                     };
-                    for i in 0..n {
-                        t.f[i] = self.f32()?;
+                    for slot in &mut t.f[..n] {
+                        *slot = self.f32()?;
                     }
                 }
                 Kind::Vector316Bit => t.f = self.vec316()?,
                 Kind::Vector48Bit => {
                     self.align(4);
                     const K: f32 = f32::from_bits(0x3B80_8081); // 1/255 as APE stores it
-                    for i in 0..4 {
-                        t.f[i] = f32::from(self.u8()?) * K;
+                    for slot in &mut t.f {
+                        *slot = f32::from(self.u8()?) * K;
                     }
                 }
                 Kind::BoneWeight => {

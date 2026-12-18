@@ -145,26 +145,25 @@ impl Workbench {
                     )
                     .hint("Sharper on OLED screens. Off uses Windows' ClearType."),
                 );
-            body = body.child(text(Text::Subhead, "Extensions"));
             let saved = settings::snapshot(cx);
             let installed = s.document.as_ref().map(|d| d.read(cx).installed_extensions.manifests()).unwrap_or_default();
-            if installed.is_empty() {
-                body = body.child(text(Text::Body, "No extensions found."));
-            }
-            for (index, manifest) in installed.iter().enumerate() {
-                let id = manifest.id.clone();
-                let enabled = !saved.disabled_extensions.contains(&id);
-                let label = format!("{} ({id})", manifest.display_title());
-                body = body.child(Checkbox::new(("extension", index), label, enabled).on_toggle(move |on, window, cx| {
-                    keep(cx, |u| {
-                        if on {
-                            u.disabled_extensions.remove(&id);
-                        } else {
-                            u.disabled_extensions.insert(id.clone());
-                        }
-                    });
-                    window.refresh();
-                }));
+            if !installed.is_empty() {
+                body = body.child(text(Text::Subhead, "Extensions"));
+                for (index, manifest) in installed.iter().enumerate() {
+                    let id = manifest.id.clone();
+                    let enabled = !saved.disabled_extensions.contains(&id);
+                    let label = format!("{} ({id})", manifest.display_title());
+                    body = body.child(Checkbox::new(("extension", index), label, enabled).on_toggle(move |on, window, cx| {
+                        keep(cx, |u| {
+                            if on {
+                                u.disabled_extensions.remove(&id);
+                            } else {
+                                u.disabled_extensions.insert(id.clone());
+                            }
+                        });
+                        window.refresh();
+                    }));
+                }
             }
             let providers: Vec<_> = installed.iter().filter(|m| m.provides_recoil()).collect();
             if providers.len() > 1 {

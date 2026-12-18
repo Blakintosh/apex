@@ -1,7 +1,7 @@
-//! `cargo xtask smoke`: Chase over the release build (AP-SHOTS-75, `smoke.ps1`'s checks). It builds Apex in release
-//! with the probe, runs `scenarios/smoke/smoke.chase` on the scratch fixture copy of `APEX_TEST_BO3` (window up, "Loaded
-//! N GDTs", an AN-94 xanim opens, the transport plays it), checks the run's crash-log folder is empty, and prints
-//! `SMOKE PASSED` or `N SMOKE CHECK(S) FAILED`. Nothing is written outside the target folder.
+//! `cargo xtask smoke`: Chase over the release build. It builds Apex in release with the probe, runs
+//! `scenarios/smoke/smoke.chase` on the scratch fixture copy of `APEX_TEST_BO3` (window up, "Loaded N GDTs", an AN-94
+//! xanim opens, the transport plays it), checks the run's crash-log folder is empty, and prints `SMOKE PASSED` or
+//! `N SMOKE CHECK(S) FAILED`. Nothing is written outside the target folder.
 
 use std::path::Path;
 use std::process::Command;

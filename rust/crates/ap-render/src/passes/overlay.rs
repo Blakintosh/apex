@@ -162,7 +162,7 @@ pub fn build(size: (u32, u32), wtc: &M4, segments: &[V3], joints: &[V3], thickne
         }
     };
     const NEAR: f32 = 0.5;
-    for pair in segments.chunks_exact(2) {
+    for pair in segments.as_chunks::<2>().0 {
         let mut a = transform4([pair[0][0], pair[0][1], pair[0][2], 1.0], wtc);
         let mut b = transform4([pair[1][0], pair[1][1], pair[1][2], 1.0], wtc);
         if a[3] < NEAR && b[3] < NEAR {

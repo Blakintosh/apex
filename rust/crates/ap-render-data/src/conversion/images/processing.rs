@@ -368,7 +368,7 @@ pub fn orient_cube_face(img: &mut FloatImage, face: usize) {
 /// 0x1404079C0: 0 = every alpha ≥ 1; 1 = the only non-opaque texels are black with a ≤ 0; 2 = anything else.
 pub fn compute_alpha_type(img: &FloatImage) -> u32 {
     let mut result = 0;
-    for px in img.data.chunks_exact(4) {
+    for px in img.data.as_chunks::<4>().0 {
         let a = px[3];
         if a < 1.0 {
             if a <= 0.0 && px[0] <= 0.0 && px[1] <= 0.0 && px[2] <= 0.0 {

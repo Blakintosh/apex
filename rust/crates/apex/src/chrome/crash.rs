@@ -197,6 +197,18 @@ fn show_box(text: &str) {
     winx::message_box::show_fatal_error("Apex", text).ok();
 }
 
+/// Logs an unrecoverable startup error (such as failing to open the main window) and shows the native error box once.
+pub fn report_startup_error(dir: &Path, version: &str, detail: &str) {
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or("unnamed");
+    let log = (LOGGED.fetch_add(1, Ordering::SeqCst) < MAX_LOGS_PER_RUN)
+        .then(|| ap_files::crash::report(dir, version, "startup, fatal", &format!("{:?} ({name})", thread.id()), detail))
+        .flatten();
+    if !REPORTED.swap(true, Ordering::SeqCst) {
+        show_box(&fatal_text(false, log.as_deref(), dir));
+    }
+}
+
 /// The native box's words: "Apex couldn't start." before the window exists, else the unrecoverable sentence, then
 /// the log's path (or the log folder if logging failed).
 pub fn fatal_text(started: bool, log: Option<&Path>, dir: &Path) -> String {

@@ -229,7 +229,7 @@ fn main() {
         let host = ViewportHost::start(HostOptions { thread_name: "ap-render-preview".into(), ..HostOptions::default() });
         host.set_global(cx);
         let options = hole_window_options(None, cx);
-        let opened = open_hole_window(options, cx, |_, cx| cx.new(|cx| Preview::new(asset, cx)));
+        let opening = open_hole_window(options, cx, move |_, cx| cx.new(|cx| Preview::new(asset, cx)));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 if let Some(host) = ViewportHost::global(cx) {
@@ -239,9 +239,15 @@ fn main() {
             }
         })
         .detach();
-        if let Ok((window, _)) = opened {
-            let host = chase::probe::Host { set: Box::new(|key, _, _, _| Err(format!("unknown setting {key}"))) };
-            chase::probe::start(window, "preview", host, cx).ok();
-        }
+        // The window opens asynchronously; the Chase probe attaches once it is open.
+        cx.spawn(async move |cx| {
+            if let Ok((window, _)) = opening.await {
+                cx.update(|cx| {
+                    let host = chase::probe::Host { set: Box::new(|key, _, _, _| Err(format!("unknown setting {key}"))) };
+                    chase::probe::start(window, "preview", host, cx).ok();
+                });
+            }
+        })
+        .detach();
     });
 }

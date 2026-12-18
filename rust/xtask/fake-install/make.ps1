@@ -258,7 +258,7 @@ if ($env:APEX_TEST_STOCK -ne 'off') {
     }
 }
 
-# A preview module for the recoil preview (AP-PREV-62 to -70): Apex.Shots' fixture simulator, on for every weapon.
+# A preview module for the recoil preview: the fixture simulator, on for every weapon.
 $sim = Join-Path $PSScriptRoot '..\..\fixtures\simulator\built\sim-fixture.dll'
 if (Test-Path $sim) {
     $simDir = Join-Path $full 'extensions\sim-fixture'
@@ -273,7 +273,7 @@ if (Test-Path $sim) {
 '@)
 }
 
-# Apex.Shots' test extensions (weapon-tech: extension fields and the wtKick# record table).
+# Test extensions (weapon-tech: extension fields and the wtKick# record table).
 $extensions = Join-Path $PSScriptRoot '..\..\fixtures\extensions'
 if (Test-Path $extensions) {
     New-Item -ItemType Directory -Force -Path (Join-Path $full 'extensions') | Out-Null

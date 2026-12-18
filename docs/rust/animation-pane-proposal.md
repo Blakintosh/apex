@@ -1,6 +1,6 @@
 # Animation editing in Rust Apex
 
-Design proposal for editable xanim tabs. The [parity decisions](parity.md#decisions) describe the December 2026 implementation. The measurements below describe the previous editor and the design targets.
+Design proposal for editable xanim tabs. The measurements below describe the previous editor and the design targets.
 
 **Keep Preview in its usual left slot. Give the right editor a full-clip ruler above a chronological list. Give only the selected action a second, frame-sized scale.** The overview answers “where does this happen?” and the local scale answers “is it two frames early?”
 

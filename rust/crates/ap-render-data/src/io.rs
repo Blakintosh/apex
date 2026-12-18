@@ -150,13 +150,13 @@ impl<'a> ByteReader<'a> {
     /// `count` little-endian f32s.
     pub fn f32s(&mut self, count: usize) -> DataResult<Vec<f32>> {
         let bytes = self.take(count.checked_mul(4).ok_or_else(|| self.overflow())?)?;
-        Ok(bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        Ok(bytes.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect())
     }
 
     /// `count` little-endian u32s.
     pub fn u32s(&mut self, count: usize) -> DataResult<Vec<u32>> {
         let bytes = self.take(count.checked_mul(4).ok_or_else(|| self.overflow())?)?;
-        Ok(bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        Ok(bytes.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect())
     }
 
     fn overflow(&self) -> DataError {

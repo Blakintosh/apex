@@ -1,6 +1,6 @@
 //! `cargo xtask check` (tier 1): `cargo test` and `cargo clippy --all-targets` on the crates a change touched. The
 //! crates come from `git diff --name-only` against a base (`--since REF`, default the merge-base with
-//! `feat/rust-phase0`) plus untracked files, so uncommitted work counts. Only the touched crates run, not their
+//! `main`) plus untracked files, so uncommitted work counts. Only the touched crates run, not their
 //! dependents. A change to the workspace manifest, the lockfile or the toolchain touches every crate.
 
 use std::collections::BTreeSet;
@@ -13,7 +13,7 @@ use crate::{flag_value, fmt_dur, log_dir, read_log, repo_root, run_to_log, rust_
 pub fn run(args: &[String]) -> Result<bool> {
     let base = match flag_value(args, "--since") {
         Some(r) => r,
-        None => git(&["merge-base", "HEAD", "feat/rust-phase0"]).unwrap_or_else(|_| "HEAD".into()),
+        None => git(&["merge-base", "HEAD", "main"]).unwrap_or_else(|_| "HEAD".into()),
     };
     let mut files: Vec<String> = git(&["diff", "--name-only", "--no-renames", &base])?.lines().map(str::to_owned).collect();
     files.extend(git(&["ls-files", "--others", "--exclude-standard"])?.lines().map(str::to_owned));

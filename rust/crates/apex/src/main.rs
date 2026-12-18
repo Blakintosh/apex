@@ -1,4 +1,5 @@
-//! Apex: the Black Ops III asset editor. See docs/rust/parity.md for what it must do.
+//! Apex: the Black Ops III asset editor.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod brand;
 mod cells;
@@ -90,45 +91,63 @@ fn main() {
             Some(chrome::layout::FIRST_RUN),
             cx,
         );
-        let opened = titanium::holes::open_hole_window(options, cx, |window, cx| cx.new(|cx| workbench::Workbench::new(window, cx)));
-        clock::mark("main: window open");
-        let main_window = opened.as_ref().ok().map(|(w, _)| w.window_id());
-        // ── Links (links.rs): this start's own links, and the pipe later starts send theirs down ──
-        if let Ok((_, bench)) = &opened {
-            for link in &links {
-                bench.update(cx, |b, cx| b.guard(cx, |b, cx| b.receive_link(link.clone(), cx)));
-            }
-            listen_for_links(bench.clone(), cx);
-        }
-        // Quitting runs the exit sequence of 0.4.4 (exit.rs, AP-BOOT-21).
-        if let Ok((_, bench)) = &opened {
-            exit::install(bench.clone(), cx);
-        }
-        // Closing the main window ends the app (the preview's own window goes with it).
-        cx.on_window_closed(move |cx, _| {
-            if cx.windows().is_empty() || main_window.is_some_and(|id| !cx.windows().iter().any(|w| w.window_id() == id)) {
-                cx.quit();
-            }
+        // GPUI opens a window asynchronously: what needs the workbench runs once it is open.
+        let opening = titanium::holes::open_hole_window(options, cx, |window, cx| cx.new(|cx| workbench::Workbench::new(window, cx)));
+        cx.spawn(async move |cx| {
+            let opened = opening.await;
+            cx.update(move |cx| main_window_opened(opened, links, cx));
         })
         .detach();
-        // ── end Preview ──
-        #[cfg(feature = "chase")]
-        if let Ok((window, _bench)) = opened {
-            let host = chase::probe::Host {
-                set: Box::new(move |key, value, _window, cx| match key {
-                    "theme" => {
-                        let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;
-                        Theme::set(id, cx);
-                        Ok(format!("theme {value}"))
-                    }
-                    _ => Err(format!("unknown setting {key}; try theme")),
-                }),
-            };
-            chase::probe::start(window, "app", host, cx).ok();
-        }
-        #[cfg(not(feature = "chase"))]
-        let _ = opened;
     });
+}
+
+/// The main window is open (or failed to open): links, the exit sequence, quitting with it, and the Chase probe.
+fn main_window_opened(
+    opened: anyhow::Result<(titanium::actions::gpui::AnyWindowHandle, Entity<workbench::Workbench>)>,
+    links: Vec<String>,
+    cx: &mut App,
+) {
+    clock::mark("main: window open");
+    let (window, bench) = match opened {
+        Ok(pair) => pair,
+        Err(error) => {
+            chrome::crash::report_startup_error(&chrome::log_dir(), crate::updates::APP_VERSION, &format!("{error:#}"));
+            cx.quit();
+            return;
+        }
+    };
+    let main_window = window.window_id();
+    // ── Links (links.rs): this start's own links, and the pipe later starts send theirs down ──
+    for link in &links {
+        bench.update(cx, |b, cx| b.guard(cx, |b, cx| b.receive_link(link.clone(), cx)));
+    }
+    listen_for_links(bench.clone(), cx);
+    // Quitting runs the exit sequence (exit.rs, AP-BOOT-21).
+    exit::install(bench, cx);
+    // Closing the main window ends the app (the preview's own window goes with it).
+    cx.on_window_closed(move |cx, _| {
+        if cx.windows().is_empty() || !cx.windows().iter().any(|w| w.window_id() == main_window) {
+            cx.quit();
+        }
+    })
+    .detach();
+    // ── end Preview ──
+    #[cfg(feature = "chase")]
+    {
+        let host = chase::probe::Host {
+            set: Box::new(move |key, value, _window, cx| match key {
+                "theme" => {
+                    let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;
+                    Theme::set(id, cx);
+                    Ok(format!("theme {value}"))
+                }
+                _ => Err(format!("unknown setting {key}; try theme")),
+            }),
+        };
+        chase::probe::start(window, "app", host, cx).ok();
+    }
+    #[cfg(not(feature = "chase"))]
+    let _ = window;
 }
 
 // ── Links (links.rs) ──

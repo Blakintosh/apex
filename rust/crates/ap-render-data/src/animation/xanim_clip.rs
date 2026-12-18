@@ -150,7 +150,9 @@ impl Pose {
             if bytes.iter().any(|&b| b != 0) {
                 extra[i] = Some(
                     bytes
-                        .chunks_exact(16)
+                        .as_chunks::<16>()
+                        .0
+                        .iter()
                         .map(|c| {
                             let f = |o: usize| f32::from_le_bytes([c[o], c[o + 1], c[o + 2], c[o + 3]]);
                             Vec4::new(f(0), f(4), f(8), f(12))

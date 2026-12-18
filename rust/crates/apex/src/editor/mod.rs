@@ -199,6 +199,7 @@ pub struct AssetEditor {
 }
 
 impl AssetEditor {
+    #[allow(clippy::too_many_lines, reason = "constructor wires the editor's initial state and subscriptions")]
     pub fn new(
         document: Entity<Document>,
         id: RecordId,

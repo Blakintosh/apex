@@ -443,7 +443,7 @@ mod tests {
         let s = ImageConversionSettings { compression: UNCOMPRESSED, mip_mode: MIP_NONE, ..Default::default() };
         let p = convert_image(img, &s, 0, "t", &NoIspc)?;
         // RGBA8_SRGB, opaque, one 2x2 level of 32 bpp.
-        let words: Vec<u32> = p[..24].chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let words: Vec<u32> = p[..24].as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
         assert_eq!(words, vec![29, 0, 1, 2, 2, 32]);
         assert_eq!(p.len(), 24 + 16);
         let dir = tempfile::tempdir().map_err(|e| DataError::io("tempdir", e))?;

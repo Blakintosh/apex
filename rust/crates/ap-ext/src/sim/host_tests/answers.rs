@@ -324,7 +324,7 @@ fn ap_ext_18_answers_apex_didnt_write_are_no_answers_and_the_file_is_sealed() {
     assert!(!ffi::is_loaded(&path));
     let bytes = std::fs::read(&store).unwrap();
     assert!(!String::from_utf8_lossy(&bytes).contains(SIM_ID));
-    let utf16: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let utf16: Vec<u16> = bytes.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).collect();
     assert!(!String::from_utf16_lossy(&utf16).contains(SIM_ID));
     assert_eq!(ConsentStore::new(Some(store)).answer_for(SIM_ID, &sha), Some(false));
 }
