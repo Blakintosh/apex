@@ -649,12 +649,13 @@ fn type_matches(t: &NameTest, ty: &str) -> bool {
     if t.exact { eq_ignore_case(ty, &t.value) } else { t.needle.is_in(ty) }
 }
 
-/// An exact `gdt:` names the file (`zm_weapons`) or its whole path (`source_data/zm_weapons.gdt`).
+/// An exact `gdt:` names the file (`zm_weapons`) or its whole path (`source_data/zm_weapons.gdt`), so two GDTs
+/// sharing a short name stay distinct; a partial `gdt:` matches only the GDT's file name (without folder or `.gdt`).
 fn gdt_matches(t: &NameTest, gdt: &str) -> bool {
     if t.exact {
         eq_ignore_case(short_gdt(gdt), &t.value) || eq_ignore_case(gdt, &t.value)
     } else {
-        t.needle.is_in(gdt)
+        t.needle.is_in(short_gdt(gdt))
     }
 }
 

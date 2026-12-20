@@ -214,7 +214,7 @@ pub struct GdtOption {
     pub label: String,
     /// The folder, dim after the name.
     pub folder: String,
-    /// The full relative name, for the tooltip and for finding a GDT by any part of its path.
+    /// The full relative name, for the tooltip.
     pub tip: String,
     pub count: usize,
     /// What the GDTs box holds for it: `zm_weapons`, or the path when another GDT shares the short name.
@@ -301,13 +301,13 @@ pub fn type_lines(options: &Options, typed: &str, box_text: &str) -> Vec<Line> {
     lines
 }
 
-/// The GDTs list for what is typed in its find box: the GDTs whose path has it (ticked ones first, at most
+/// The GDTs list for what is typed in its find box: the GDTs whose name has it (ticked ones first, at most
 /// [`GDT_LIMIT`], with a line saying so when there are more).
 pub fn gdt_lines(options: &Options, typed: &str, box_text: &str) -> Vec<Line> {
     let typed = typed.trim();
     let needle = typed.to_ascii_lowercase();
     let ticked: HashSet<String> = items(box_text).into_iter().map(|i| i.to_ascii_lowercase()).collect();
-    let matching: Vec<&GdtOption> = options.gdts.iter().filter(|g| needle.is_empty() || g.tip.to_ascii_lowercase().contains(&needle)).collect();
+    let matching: Vec<&GdtOption> = options.gdts.iter().filter(|g| needle.is_empty() || g.label.to_ascii_lowercase().contains(&needle)).collect();
     let (on, off): (Vec<&GdtOption>, Vec<&GdtOption>) = matching.iter().partition(|g| ticked.contains(&g.item.to_ascii_lowercase()));
     let shown: Vec<&GdtOption> = on.into_iter().chain(off).take(GDT_LIMIT).collect();
     let mut lines: Vec<Line> = shown
@@ -432,7 +432,10 @@ mod tests {
     fn ap_brw_25_the_lists_are_by_name_and_say_when_nothing_matches() {
         let options = Options {
             types: vec![TypeOption { label: "material".into(), count: 3 }, TypeOption { label: "xanim".into(), count: 9 }],
-            gdts: vec![GdtOption { label: "a".into(), folder: String::new(), tip: "a".into(), count: 1, item: "a".into() }],
+            gdts: vec![
+                GdtOption { label: "a".into(), folder: "source_data/wpn_t8".into(), tip: "source_data/wpn_t8/a.gdt".into(), count: 1, item: "a".into() },
+                GdtOption { label: "wpn_ar_an94".into(), folder: "source_data/weapons".into(), tip: "source_data/weapons/wpn_ar_an94.gdt".into(), count: 2, item: "wpn_ar_an94".into() },
+            ],
         };
         let lines = type_lines(&options, "", "xanim");
         assert_eq!(lines.len(), 2);
@@ -440,6 +443,9 @@ mod tests {
         assert!(matches!(&lines[0], Line::Option { on: false, .. }));
         assert_eq!(type_lines(&options, "zz", ""), [Line::Note("No type has 'zz' in its name.".into())]);
         assert_eq!(gdt_lines(&options, "zz", ""), [Line::Note("No GDT has 'zz' in its name.".into())]);
+        assert_eq!(gdt_lines(&options, "wpn_t8", ""), [Line::Note("No GDT has 'wpn_t8' in its name.".into())]);
+        assert_eq!(gdt_lines(&options, "wpn_", "").len(), 1);
+        assert!(matches!(&gdt_lines(&options, "wpn_", "")[0], Line::Option { label, .. } if label == "wpn_ar_an94"));
         assert!(matches!(&gdt_lines(&options, "", "A")[0], Line::Option { on: true, .. }));
     }
 }

@@ -324,13 +324,19 @@ fn ap_brw_25_the_filter_lists_are_by_name_and_tick_what_is_in_the_box() {
 }
 
 #[test]
-fn ap_brw_25_typing_narrows_types_by_name_and_gdts_by_any_part_of_the_path() {
+fn ap_brw_25_typing_narrows_types_and_gdts_by_name_only() {
     let o = options_of_files(&[
         ("source_data/zm/castle.gdt", vec![root("x", "bulletweapon", &[])]),
         ("source_data/mp/arena.gdt", vec![root("camo1", "weaponcamo", &[])]),
+        ("source_data/wpn_t8/t8_spoon.gdt", vec![root("s", "bulletweapon", &[])]),
+        ("source_data/weapons/wpn_ar_an94.gdt", vec![root("a", "bulletweapon", &[])]),
     ]);
     assert_eq!(option_lines(&filters::type_lines(&o, "cam", "")), [("weaponcamo".to_owned(), false)]);
-    assert_eq!(option_lines(&filters::gdt_lines(&o, "zm/", "")), [("castle".to_owned(), false)]);
+    assert_eq!(option_lines(&filters::gdt_lines(&o, "cas", "")), [("castle".to_owned(), false)]);
+    assert_eq!(option_lines(&filters::gdt_lines(&o, "wpn_", "")), [("wpn_ar_an94".to_owned(), false)]);
+    assert_eq!(filters::gdt_lines(&o, "zm/", ""), [Line::Note("No GDT has 'zm/' in its name.".to_owned())]);
+    assert_eq!(filters::gdt_lines(&o, "source_data", ""), [Line::Note("No GDT has 'source_data' in its name.".to_owned())]);
+    assert_eq!(filters::gdt_lines(&o, ".gdt", ""), [Line::Note("No GDT has '.gdt' in its name.".to_owned())]);
     assert_eq!(filters::type_lines(&o, "zzz", ""), [Line::Note("No type has 'zzz' in its name.".to_owned())]);
     assert_eq!(filters::gdt_lines(&o, "zzz", ""), [Line::Note("No GDT has 'zzz' in its name.".to_owned())]);
 }

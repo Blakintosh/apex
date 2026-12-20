@@ -4,7 +4,7 @@ description = "Apex, the BO3 asset editor: the GPUI app. Composes Titanium and t
 edition.workspace = true
 # The release version (xtask release reads it, and the updater, About and What's new say it). It sorts after 0.4.4, the
 # C# app's last, so an installed 0.4.4 offers this one as an update.
-version = "1.0.0"
+version = "1.0.1"
 publish.workspace = true
 license.workspace = true
 

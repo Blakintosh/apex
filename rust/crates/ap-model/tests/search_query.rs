@@ -103,6 +103,34 @@ fn ap_brw_18_exact_gdt_matches_the_file_name_or_the_whole_path() {
 }
 
 #[test]
+fn ap_brw_18_partial_gdt_matches_only_the_file_name_not_its_path_or_extension() {
+    let assets = [
+        TestAsset::new("syrette", "weapon", "source_data/wpn_t8/t8_morphine_syrette.gdt"),
+        TestAsset::new("spoon", "weapon", r"source_data\wpn_t8\t8_spoon.gdt"),
+        TestAsset::new("an94", "weapon", "source_data/weapons/wpn_ar_an94.gdt"),
+        TestAsset::new("table", "weapon", "source_data/wpn_tables/table_assets.gdt"),
+    ];
+    let hit = |q: &str| names(&match_all(&assets, &parse(q)));
+    assert_eq!(hit("gdt:wpn_"), ["an94"]);
+    assert_eq!(hit("gdt:WPN_"), ["an94"]);
+    assert_eq!(hit("gdt:source_data"), Vec::<&str>::new());
+    assert_eq!(hit("gdt:wpn_t8"), Vec::<&str>::new());
+    assert_eq!(hit("gdt:weapons"), Vec::<&str>::new());
+    assert_eq!(hit("gdt:.gdt"), Vec::<&str>::new());
+    assert_eq!(hit("gdt:t8_"), ["syrette", "spoon"]);
+    assert_eq!(hit("gdt:wpn_t8/"), Vec::<&str>::new());
+    // Exact full path still matches so duplicate short names stay distinct.
+    assert_eq!(hit(r#"gdt:"source_data/wpn_t8/t8_morphine_syrette.gdt""#), ["syrette"]);
+    assert_eq!(hit("gdt:t8_spoon"), ["spoon"]);
+    // Repeated matcher pass across path-only vs name matches must not poison last_gdt cache.
+    let mut m = query::Matcher::new(&parse("gdt:wpn_"));
+    let got: Vec<bool> = assets.iter().map(|a| m.matches(a)).collect();
+    assert_eq!(got, [false, false, true, false]);
+    let rev: Vec<bool> = assets.iter().rev().map(|a| m.matches(a)).collect();
+    assert_eq!(rev, [false, true, false, false]);
+}
+
+#[test]
 fn ap_brw_17_unknown_prefixes_and_empty_values_are_name_words() {
     let t = one("foo:bar");
     assert_eq!((t.kind, t.value.as_str(), t.raw.as_str()), (TokenKind::Name, "foo:bar", "foo:bar"));
