@@ -1,7 +1,9 @@
 //! `cargo xtask release`: builds the release exe, stages `bin/Apex.exe`, scans it for this machine's paths,
-//! packs `apex.json` (`components.json` with the version and each file's size and SHA-256), zips the stage as
-//! `apex-<version>-win-x64.zip`, builds `apex-setup.exe` through bo3mt-installer's Rust `bo3mt-setup` (`cargo xtask bundle`),
-//! and then, only with `--publish`, runs `gh release create`.
+//! packs `apex.components.json` (`components.json` with the version and each file's size and SHA-256) outside the
+//! stage, zips the stage as `apex-<version>-win-x64.zip` (containing only `bin/Apex.exe` so the auto-updater never
+//! hits an unknown `apex.json`), builds `apex-setup.exe` through bo3mt-installer's Rust `bo3mt-setup`
+//! (`cargo xtask bundle`, with `apex.components.json` beside the zip), and then, only with `--publish`, runs
+//! `gh release create`.
 //!
 //! Without `--publish` it is a dry run: the same build, stage, scan, zip and setup, and the `gh` command printed, not
 //! run. Nothing here tags, pushes or uploads; `--publish` is the one flag that does, through `gh release create`.
@@ -102,17 +104,22 @@ pub fn run(args: &[String]) -> Result<bool> {
         bail!("Apex.exe still contains: {}", leaks.iter().map(|l| l.needle.as_str()).collect::<Vec<_>>().join(", "));
     }
 
-    // apex.json and the zip.
-    let manifest = pack_manifest(&repo.join("components.json"), &stage, &version)?;
+    // Pack the component manifest outside `stage` so the release zip holds only `bin/Apex.exe` (what the in-app
+    // auto-updater's `bundle_files` owns); `bo3mt-installer` reads `<release>.components.json` from beside the zip.
+    let manifest = pack_manifest(&repo.join("components.json"), &stage, &out, &version)?;
     println!("wrote {}", manifest.display());
     zip_stage(&stage, &zip_path)?;
+    let entries = zip_entries(&zip_path)?;
     println!("{}  {:.1} MB", zip_path.display(), mb(&zip_path));
-    for entry in zip_entries(&zip_path)? {
+    for entry in &entries {
         println!("  {entry}");
+    }
+    if entries != ["bin/Apex.exe"] {
+        bail!("release zip must hold only bin/Apex.exe (got: {})", entries.join(", "));
     }
 
     // The setup.
-    let setup = if has_flag(args, "--no-setup") { None } else { build_setup(args, &repo, &out, &zip_path, &version, publish)? };
+    let setup = if has_flag(args, "--no-setup") { None } else { build_setup(args, &repo, &out, &zip_path, &manifest, &version, publish)? };
 
     // gh.
     let mut gh = vec!["release".to_owned(), "create".into(), tag.clone(), zip_path.display().to_string()];
@@ -214,9 +221,10 @@ fn build(rust: &Path, repo: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `components.json` with the version and each file's size and SHA-256, written to the stage as `<release>.json`.
+/// `components.json` with the version and each file's size and SHA-256, written to `out_dir` as
+/// `<release>.components.json` (never inside `stage`, so the release zip holds only the app's own bundle files).
 /// Every file it names must be staged, and nothing else may be.
-fn pack_manifest(components: &Path, stage: &Path, version: &str) -> Result<PathBuf> {
+fn pack_manifest(components: &Path, stage: &Path, out_dir: &Path, version: &str) -> Result<PathBuf> {
     let text = std::fs::read_to_string(components).with_context(|| format!("reading {}", components.display()))?;
     let mut manifest: Value = serde_json::from_str(&text)?;
     let mut named = std::collections::BTreeSet::new();
@@ -243,7 +251,8 @@ fn pack_manifest(components: &Path, stage: &Path, version: &str) -> Result<PathB
     if !extra.is_empty() {
         bail!("the release holds files no component names: {}", extra.join(", "));
     }
-    let path = stage.join(format!("{release}.json"));
+    std::fs::create_dir_all(out_dir)?;
+    let path = out_dir.join(format!("{release}.components.json"));
     std::fs::write(&path, serde_json::to_string_pretty(&manifest)?)?;
     Ok(path)
 }
@@ -298,9 +307,9 @@ fn mb(path: &Path) -> f64 {
 }
 
 /// `apex-setup.exe` from bo3mt-installer's Rust `bo3mt-setup` (`cargo xtask bundle`), carrying `zip_path`
-/// (`apex-<version>-win-x64.zip` with `apex.json` + `bin/Apex.exe`) appended behind the `bo3mt.bundle/0` footer.
-/// Skipped, with a line, when bo3mt-installer isn't beside this repo.
-fn build_setup(args: &[String], repo: &Path, out: &Path, zip_path: &Path, version: &str, publish: bool) -> Result<Option<PathBuf>> {
+/// (`apex-<version>-win-x64.zip`, holding only `bin/Apex.exe`) and `manifest` (`apex.components.json` beside it)
+/// appended behind the `bo3mt.bundle/0` footer. Skipped, with a line, when bo3mt-installer isn't beside this repo.
+fn build_setup(args: &[String], repo: &Path, out: &Path, zip_path: &Path, manifest: &Path, version: &str, publish: bool) -> Result<Option<PathBuf>> {
     let has_installer = |p: &Path| p.join("rust/Cargo.toml").is_file() && p.join("bundles/apex.json").is_file();
     let installer = flag_value(args, "--installer")
         .map(PathBuf::from)
@@ -342,6 +351,8 @@ fn build_setup(args: &[String], repo: &Path, out: &Path, zip_path: &Path, versio
     std::fs::create_dir_all(&work)?;
     let release_zip = work.join(zip_path.file_name().context("zip has no file name")?);
     std::fs::copy(zip_path, &release_zip).with_context(|| format!("copying {}", zip_path.display()))?;
+    let release_manifest = work.join(manifest.file_name().context("manifest has no file name")?);
+    std::fs::copy(manifest, &release_manifest).with_context(|| format!("copying {}", manifest.display()))?;
     let output = Command::new("cargo")
         .args(["xtask", "bundle"])
         .arg(installer.join("bundles/apex.json"))
@@ -406,29 +417,34 @@ mod tests {
             r#"{"release":"apex","components":[{"id":"apex","files":[{"path":"bin/asseteditor_modtools.exe","source":"bin/Apex.exe"}]}]}"#,
         )
         .unwrap_or_default();
-        let written = pack_manifest(&components, &stage, "1.0.0").unwrap_or_default();
+        let written = pack_manifest(&components, &stage, &dir, "1.0.0").unwrap_or_default();
+        assert_eq!(written, dir.join("apex.components.json"));
+        assert_eq!(files_under(&stage).unwrap_or_default(), ["bin/Apex.exe"], "manifest stays outside the zip stage");
         let text = std::fs::read_to_string(&written).unwrap_or_default();
         assert!(text.contains("\"version\": \"1.0.0\""), "{text}");
         assert!(text.contains("\"size\": 3"), "{text}");
         assert!(text.contains(&hex(&Sha256::digest(b"exe"))), "{text}");
-        // A second run sees apex.json as a stray file no component names.
+        // A stray file inside stage is refused.
         std::fs::write(stage.join("stray.txt"), b"x").unwrap_or_default();
-        assert!(pack_manifest(&components, &stage, "1.0.0").is_err());
+        assert!(pack_manifest(&components, &stage, &dir, "1.0.0").is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn ap_shots_76_the_real_components_json_packs_as_bo3mt_components_1_with_its_capability() {
         let dir = std::env::temp_dir().join(format!("apex-xtask-real-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("bin")).unwrap_or_default();
-        std::fs::write(dir.join("bin/Apex.exe"), b"exe").unwrap_or_default();
-        let written = pack_manifest(&repo_root().join("components.json"), &dir, "1.0.0");
+        let stage = dir.join("stage");
+        std::fs::create_dir_all(stage.join("bin")).unwrap_or_default();
+        std::fs::write(stage.join("bin/Apex.exe"), b"exe").unwrap_or_default();
+        let written = pack_manifest(&repo_root().join("components.json"), &stage, &dir, "1.0.0");
+        let stage_files = files_under(&stage).unwrap_or_default();
         let packed: Value = written
             .ok()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(stage_files, ["bin/Apex.exe"]);
         assert_eq!(packed["schema"], "bo3mt.components/1");
         assert_eq!(packed["release"], "apex");
         assert_eq!(packed["version"], "1.0.0");

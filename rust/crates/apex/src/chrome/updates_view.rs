@@ -51,9 +51,11 @@ fn flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
     let state = app.state();
     let header = hstack()
         .gap(Space::S2)
+        .align(Align::Start)
         .children(app.is_failed().then(|| Glyph::new(Icon::Warning, Some(Intent::Caution), "Failed")))
         .child(
             vstack()
+                .grow()
                 .gap(Space::S0_5)
                 .child(text(Text::Subhead, app.title()))
                 .children((!app.detail().is_empty()).then(|| text(Text::Caption, app.detail()).fg(Fg::Muted))),
