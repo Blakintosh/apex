@@ -195,6 +195,7 @@ impl Persist {
         };
         self.own_writes(&result);
         let Some(document) = self.document.clone() else { return };
+        let gdt_saved = result.files.iter().any(|f| f.succeeded() && !super::watch::is_sidecar(&f.path));
         if let Some(bodies) = document.read(cx).bodies.clone() {
             for f in result.files.iter().filter(|f| f.succeeded()) {
                 bodies.invalidate(&f.path);
@@ -206,6 +207,9 @@ impl Persist {
             cx.notify();
             commit
         });
+        if gdt_saved {
+            cx.emit(PersistEvent::DiskGdtsChanged { reload: false });
+        }
         if !commit.gdts.is_empty() {
             self.rewrite_journal(cx);
         }

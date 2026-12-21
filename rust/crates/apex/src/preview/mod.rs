@@ -167,6 +167,8 @@ pub struct Hub {
     document: Option<Entity<Document>>,
     data: DataState,
     synced_revision: u64,
+    /// Bumped whenever `.gdt` files change on disk or are saved, so an in-flight `data::load` invalidates itself.
+    disk_epoch: u64,
     pub(crate) shared: SharedState,
     sound: Option<SoundOutput>,
     aliases: Option<(std::path::PathBuf, Arc<SoundAliasIndex>)>,
@@ -249,6 +251,7 @@ impl Hub {
                 document: None,
                 data: DataState::Idle,
                 synced_revision: u64::MAX,
+                disk_epoch: 0,
                 shared: Rc::new(RefCell::new(Shared {
                     light,
                     shape,
@@ -726,6 +729,7 @@ impl Hub {
                 let host_error = ViewportHost::global(cx).and_then(|h| h.status().error);
                 let light = self.shared.borrow().light.clone();
                 let stock_root = self.stock_library(cx).and_then(|l| l.cache_root());
+                let epoch = self.disk_epoch;
                 let work = cx.guarded_spawn(move || {
                     let loaded = data::load(root, host_error, light, stock_root);
                     crate::clock::mark("preview: data loaded");
@@ -734,6 +738,13 @@ impl Hub {
                 let task = cx.spawn(async move |hub, cx| {
                     let loaded = work.await.unwrap_or_else(|| Err(text::FAILED.to_owned()));
                     hub.update(cx, |h, cx| {
+                        if h.disk_epoch != epoch
+                            && let Ok(ready) = &loaded
+                        {
+                            ready.pd.lookup.invalidate_disk();
+                            ready.pd.data.invalidate_disk();
+                            ready.pd.cache.clear();
+                        }
                         let waiters = match std::mem::replace(&mut h.data, DataState::Done(loaded.clone())) {
                             DataState::Loading(w, _) => w,
                             _ => Vec::new(),
@@ -762,6 +773,43 @@ impl Hub {
             return;
         }
         self.with_data(cx, |_, _| {});
+    }
+
+    /// Invalidates preview disk indexes and prepared-model cache after `.gdt` files changed on disk or were saved.
+    /// Returns visible panes to reload (called after releasing the `Hub` borrow to avoid re-entrant updates).
+    pub(crate) fn disk_gdts_changed(&mut self, reload: bool, cx: &mut Context<Self>) -> Vec<Entity<Pane>> {
+        self.disk_epoch = self.disk_epoch.wrapping_add(1);
+        self.synced_revision = u64::MAX;
+        match &self.data {
+            DataState::Idle => {
+                if let Some(root) = self.document.as_ref().and_then(|d| d.read(cx).root.clone()) {
+                    let _ = ap_render::preview::lookup::OverlayLookup::take_ahead(&root);
+                }
+            }
+            DataState::Done(Ok(ready)) => {
+                ready.pd.lookup.invalidate_disk();
+                ready.pd.data.invalidate_disk();
+                ready.pd.cache.clear();
+            }
+            DataState::Loading(..) | DataState::Done(Err(_)) => {}
+        }
+        if !reload {
+            return Vec::new();
+        }
+        let mut to_reload: Vec<Entity<Pane>> = Vec::new();
+        if !self.off {
+            for p in [self.current.clone(), self.locked.as_ref().map(|l| l.pane.clone())].into_iter().flatten() {
+                if !to_reload.iter().any(|existing| existing.entity_id() == p.entity_id()) {
+                    to_reload.push(p);
+                }
+            }
+        }
+        for p in self.all_panes() {
+            if !to_reload.iter().any(|existing| existing.entity_id() == p.entity_id()) {
+                p.update(cx, |p, _| p.mark_disk_stale());
+            }
+        }
+        to_reload
     }
 
     /// Before a load: the overlay of the session's edits, if the store moved since.
@@ -1213,6 +1261,16 @@ pub fn drag_right(width: f32, cx: &mut App) {
 pub fn drag_height(height: f32, cx: &mut App) {
     if let Some(h) = hub(cx) {
         h.update(cx, |h, cx| h.drag_height(height, cx));
+    }
+}
+
+/// One or more `.gdt` files changed on disk or were saved: invalidate preview disk caches (and reload visible previews
+/// for external changes).
+pub fn disk_gdts_changed(reload: bool, cx: &mut App) {
+    let Some(hub) = hub(cx) else { return };
+    let panes = hub.update(cx, |h, cx| h.disk_gdts_changed(reload, cx));
+    for pane in panes {
+        pane.update(cx, |p, cx| p.reload(cx));
     }
 }
 

@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::SystemTime;
 
 use ap_gdt::encoding::GdtEncoding;
@@ -25,12 +26,19 @@ pub trait SharedLookup: GdtLookup + Send + Sync {}
 impl<T: GdtLookup + Send + Sync> SharedLookup for T {}
 
 /// Every `*.gdt` under some roots, scanned on first use; later files win.
+/// Clones share the same snapshot; calling [`GdtIndex::invalidate`] drops the cached snapshot (and bumps the
+/// generation so an in-flight scan cannot replace a newer invalidation).
+#[derive(Clone)]
 pub struct GdtIndex {
+    inner: Arc<GdtIndexInner>,
+}
+
+struct GdtIndexInner {
     roots: Vec<PathBuf>,
-    entries: OnceLock<Index>,
-    /// The entries read so far, by their place in the index (`None`: its file no longer has it).
-    read: Mutex<HashMap<usize, Option<Arc<GdtEntry>>>>,
-    merged: Mutex<HashMap<usize, GdtEntry>>,
+    snapshot: RwLock<Option<Arc<Snapshot>>>,
+    /// Single-flight guard so concurrent callers don't duplicate a full rescan.
+    build: Mutex<()>,
+    generation: AtomicU64,
 }
 
 /// One scanned file, as it was when scanned.
@@ -49,7 +57,7 @@ struct Slot {
     text: Range<usize>,
 }
 
-struct Index {
+struct Snapshot {
     files: Vec<Scanned>,
     /// Every entry, in file order.
     all: Vec<Slot>,
@@ -57,6 +65,9 @@ struct Index {
     last: HashMap<String, usize>,
     /// Every entry of each name, oldest first.
     by_name: HashMap<String, Vec<usize>>,
+    /// The entries read so far, by their place in the index (`None`: its file no longer has it).
+    read: Mutex<HashMap<usize, Option<Arc<GdtEntry>>>>,
+    merged: Mutex<HashMap<usize, GdtEntry>>,
 }
 
 // ── The scan: `parse_gdt`'s walk over a file, keeping only each entry's name and extent ─────────────────────────────
@@ -190,7 +201,14 @@ fn scan_file(path: &Path) -> Option<ScannedFile> {
 
 impl GdtIndex {
     pub fn new(roots: Vec<PathBuf>) -> GdtIndex {
-        GdtIndex { roots, entries: OnceLock::new(), read: Mutex::new(HashMap::new()), merged: Mutex::new(HashMap::new()) }
+        GdtIndex {
+            inner: Arc::new(GdtIndexInner {
+                roots,
+                snapshot: RwLock::new(None),
+                build: Mutex::new(()),
+                generation: AtomicU64::new(0),
+            }),
+        }
     }
 
     /// `source_data` and `model_export`.
@@ -203,10 +221,17 @@ impl GdtIndex {
         GdtIndex::new(vec![root.join("texture_assets"), root.join("art_assets"), root.join("xanim_export")])
     }
 
+    /// Drops the current index snapshot so the next lookup or [`GdtIndex::warm`] rescans disk.
+    /// Does no I/O on the calling thread.
+    pub fn invalidate(&self) {
+        self.inner.generation.fetch_add(1, Ordering::AcqRel);
+        *self.inner.snapshot.write().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// Scans the GDTs now (they are otherwise scanned at the first lookup): a background task warms the index so the
     /// first preview doesn't wait for it.
     pub fn warm(&self) {
-        self.index();
+        let _ = self.snapshot();
     }
 
     /// [`GdtIndex::warm`] on at most `threads` threads of its own, leaving the other cores to whatever else is
@@ -218,52 +243,72 @@ impl GdtIndex {
         }
     }
 
-    fn index(&self) -> &Index {
-        self.entries.get_or_init(|| {
-            let mut files: Vec<PathBuf> = Vec::new();
-            for root in &self.roots {
-                let mut found = Vec::new();
-                collect(root, &mut found);
-                found.sort_by_key(|p| p.to_string_lossy().to_lowercase());
-                files.extend(found);
+    fn snapshot(&self) -> Arc<Snapshot> {
+        if let Some(s) = self.inner.snapshot.read().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            return Arc::clone(s);
+        }
+        let _build = self.inner.build.lock().unwrap_or_else(PoisonError::into_inner);
+        // Loop in case invalidate() ran while we were building: never publish a snapshot from an older generation.
+        loop {
+            if let Some(s) = self.inner.snapshot.read().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                return Arc::clone(s);
             }
-            let scanned: Vec<Option<ScannedFile>> = files.par_iter().map(|f| scan_file(f)).collect();
-            let total = scanned.iter().flatten().map(|(_, e)| e.len()).sum();
-            let mut index = Index {
-                files: Vec::with_capacity(scanned.len()),
-                all: Vec::with_capacity(total),
-                last: HashMap::with_capacity(total),
-                by_name: HashMap::with_capacity(total),
-            };
-            for (file, entries) in scanned.into_iter().flatten() {
-                let at = index.files.len() as u32;
-                index.files.push(file);
-                for (name, text) in entries {
-                    let key = fold_key(&name).into_owned();
-                    let i = index.all.len();
-                    index.last.insert(key.clone(), i);
-                    index.by_name.entry(key).or_default().push(i);
-                    index.all.push(Slot { name, file: at, text });
-                }
+            let epoch = self.inner.generation.load(Ordering::Acquire);
+            let built = Arc::new(self.build_snapshot());
+            let mut slot = self.inner.snapshot.write().unwrap_or_else(PoisonError::into_inner);
+            if self.inner.generation.load(Ordering::Acquire) == epoch {
+                *slot = Some(Arc::clone(&built));
+                return built;
             }
-            index
-        })
+        }
     }
 
+    fn build_snapshot(&self) -> Snapshot {
+        let mut files: Vec<PathBuf> = Vec::new();
+        for root in &self.inner.roots {
+            let mut found = Vec::new();
+            collect(root, &mut found);
+            found.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+            files.extend(found);
+        }
+        let scanned: Vec<Option<ScannedFile>> = files.par_iter().map(|f| scan_file(f)).collect();
+        let total = scanned.iter().flatten().map(|(_, e)| e.len()).sum();
+        let mut snapshot = Snapshot {
+            files: Vec::with_capacity(scanned.len()),
+            all: Vec::with_capacity(total),
+            last: HashMap::with_capacity(total),
+            by_name: HashMap::with_capacity(total),
+            read: Mutex::new(HashMap::new()),
+            merged: Mutex::new(HashMap::new()),
+        };
+        for (file, entries) in scanned.into_iter().flatten() {
+            let at = snapshot.files.len() as u32;
+            snapshot.files.push(file);
+            for (name, text) in entries {
+                let key = fold_key(&name).into_owned();
+                let i = snapshot.all.len();
+                snapshot.last.insert(key.clone(), i);
+                snapshot.by_name.entry(key).or_default().push(i);
+                snapshot.all.push(Slot { name, file: at, text });
+            }
+        }
+        snapshot
+    }
+}
+
+impl Snapshot {
     /// The entry at `i` as its file has it, read the first time it is asked for.
     fn own(&self, i: usize) -> Option<Arc<GdtEntry>> {
         if let Some(known) = self.read.lock().unwrap_or_else(PoisonError::into_inner).get(&i) {
             return known.clone();
         }
-        let index = self.index();
-        let slot = &index.all[i];
-        let entry = read_entry(&index.files[slot.file as usize], slot).map(Arc::new);
+        let slot = &self.all[i];
+        let entry = read_entry(&self.files[slot.file as usize], slot).map(Arc::new);
         self.read.lock().unwrap_or_else(PoisonError::into_inner).entry(i).or_insert(entry).clone()
     }
 
     /// The entry at `i` with its parent chain merged (root first, children overriding; the first gdf wins).
     fn merged(&self, i: usize) -> Option<GdtEntry> {
-        let index = self.index();
         let e = self.own(i)?;
         if e.parent.is_none() {
             return Some((*e).clone());
@@ -280,7 +325,7 @@ impl GdtIndex {
             if !seen.insert(fold_key(&entry.name).into_owned()) {
                 break;
             }
-            cur = entry.parent.as_ref().and_then(|p| index.last.get(fold_key(p).as_ref()).copied());
+            cur = entry.parent.as_ref().and_then(|p| self.last.get(fold_key(p).as_ref()).copied());
             chain.push(entry);
         }
         let mut fields = HashMap::new();
@@ -342,16 +387,18 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 
 impl GdtLookup for GdtIndex {
     fn find(&self, name: &str) -> Option<GdtEntry> {
-        let i = *self.index().last.get(fold_key(name).as_ref())?;
-        self.merged(i)
+        let snapshot = self.snapshot();
+        let i = *snapshot.last.get(fold_key(name).as_ref())?;
+        snapshot.merged(i)
     }
 
     /// Newest to oldest, the first whose merged type matches (or has none).
     fn find_typed(&self, name: &str, type_: &str) -> Option<GdtEntry> {
-        let list = self.index().by_name.get(fold_key(name).as_ref())?;
+        let snapshot = self.snapshot();
+        let list = snapshot.by_name.get(fold_key(name).as_ref())?;
         list.iter()
             .rev()
-            .filter_map(|&i| self.merged(i))
+            .filter_map(|&i| snapshot.merged(i))
             .find(|m| m.gdf.as_deref().is_none_or(|g| GdtEntry::is_type(g, type_)))
     }
 }
@@ -546,7 +593,7 @@ mod tests {
     fn assert_same_as_eager(roots: Vec<PathBuf>) -> usize {
         let eager = Eager::new(&roots);
         let lazy = GdtIndex::new(roots);
-        let index = lazy.index();
+        let index = lazy.snapshot();
         assert_eq!(index.all.len(), eager.all.len(), "the scan finds the entries the parser finds");
         for (slot, entry) in index.all.iter().zip(&eager.all) {
             assert_eq!(slot.name, entry.name);
@@ -555,7 +602,7 @@ mod tests {
             .into_par_iter()
             .filter_map(|i| {
                 let name = &eager.all[i].name;
-                let own = lazy.own(i);
+                let own = index.own(i);
                 if own.as_deref() != Some(&eager.all[i]) {
                     return Some(format!("{name}: its own entry in {}", eager.all[i].source_file));
                 }
@@ -624,9 +671,9 @@ mod tests {
         let a = put(&root, "a.gdt", &gdt("\"one\" ( \"t.gdf\" ) { \"k\" \"1\" }\r\n\"two\" ( \"t.gdf\" ) { \"k\" \"2\" }"));
         let index = GdtIndex::new(vec![root]);
         index.warm();
-        assert!(index.read.lock().unwrap().is_empty(), "the scan reads no entry");
+        assert!(index.snapshot().read.lock().unwrap().is_empty(), "the scan reads no entry");
         assert_eq!(field(index.find("two"), "k").as_deref(), Some("2"));
-        assert_eq!(index.read.lock().unwrap().len(), 1, "only the entry asked for");
+        assert_eq!(index.snapshot().read.lock().unwrap().len(), 1, "only the entry asked for");
         // The file is rewritten (longer, so its entries moved) before `one` is first read.
         fs::write(&a, gdt("\"zero\" ( \"t.gdf\" ) { \"k\" \"0\" }\r\n\"one\" ( \"t.gdf\" ) { \"k\" \"changed\" }")).unwrap();
         assert_eq!(field(index.find("one"), "k").as_deref(), Some("changed"), "read from the file as it is now");
@@ -666,5 +713,33 @@ mod tests {
         assert_eq!(field(layered.find_typed("dup", "image"), "k").as_deref(), Some("fallback"));
         assert_eq!(field(layered.find_typed("dup", "material"), "k").as_deref(), Some("primary"));
         assert!(layered.find("nothing").is_none());
+    }
+
+    #[test]
+    fn invalidate_rescans_added_modified_and_deleted_gdts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        let a = put(&root, "a.gdt", &gdt("\"base\" ( \"image.gdf\" ) { \"baseImage\" \"old.tif\" }"));
+        let index = GdtIndex::new(vec![root.clone()]);
+        assert_eq!(field(index.find_typed("base", "image"), "baseImage").as_deref(), Some("old.tif"));
+        assert!(index.find_typed("added", "image").is_none());
+
+        // New entry appended to an existing GDT, plus a brand-new GDT file overriding `base` and adding `extra`.
+        fs::write(&a, gdt("\"base\" ( \"image.gdf\" ) { \"baseImage\" \"old.tif\" }\r\n\"added\" ( \"image.gdf\" ) { \"baseImage\" \"new.tif\" }")).unwrap();
+        let b = put(&root, "b.gdt", &gdt("\"base\" ( \"image.gdf\" ) { \"baseImage\" \"override.tif\" }\r\n\"child\" [ \"added\" ] { \"semantic\" \"colorMap\" }"));
+        // Still stale until invalidated.
+        assert!(index.find_typed("added", "image").is_none());
+        assert_eq!(field(index.find_typed("base", "image"), "baseImage").as_deref(), Some("old.tif"));
+
+        index.invalidate();
+        assert_eq!(field(index.find_typed("added", "image"), "baseImage").as_deref(), Some("new.tif"));
+        assert_eq!(field(index.find_typed("base", "image"), "baseImage").as_deref(), Some("override.tif"));
+        assert_eq!(field(index.find_typed("child", "image"), "baseImage").as_deref(), Some("new.tif"));
+
+        // Deleting b.gdt falls back to a.gdt after invalidate.
+        fs::remove_file(&b).unwrap();
+        index.invalidate();
+        assert_eq!(field(index.find_typed("base", "image"), "baseImage").as_deref(), Some("old.tif"));
+        assert!(index.find("child").is_none());
     }
 }

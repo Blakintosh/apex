@@ -121,6 +121,7 @@ pub struct RenderData {
     pub models: ModelCacheLocator<ToolsGfxBackend>,
     pub stock: Option<StockCache>,
     pub gdt: LayeredLookup,
+    extras: GdtIndex,
     techsets: OnceLock<std::result::Result<TechsetdefLibrary, String>>,
     material_defaults: OnceLock<HashMap<String, String>>,
     /// The install's converter, or why it can't be used (shared with the background conversions).
@@ -157,9 +158,10 @@ impl RenderData {
         );
         let ispc: Arc<OnceLock<Result<IspcDll, String>>> = Arc::default();
         let later = options.provisional_images.then(|| later::Later::new(apex_cache.clone(), ispc.clone(), install.root.clone()));
+        let extras = GdtIndex::for_install_extras(root);
         let mut layers: Vec<Box<dyn SharedLookup>> = Vec::new();
         layers.push(options.lookup.unwrap_or_else(|| Box::new(GdtIndex::for_install(root))));
-        layers.push(Box::new(GdtIndex::for_install_extras(root)));
+        layers.push(Box::new(extras.clone()));
         if let Some(s) = &stock {
             layers.push(Box::new(StockManifests(s.manifest_dir().to_path_buf(), OnceLock::new())));
         }
@@ -172,6 +174,7 @@ impl RenderData {
             models,
             stock,
             gdt: LayeredLookup { layers },
+            extras,
             techsets: OnceLock::new(),
             material_defaults: OnceLock::new(),
             ispc,
@@ -215,24 +218,39 @@ impl RenderData {
         self.ispc.get_or_init(|| IspcDll::load(&self.install.root).map_err(|e| e.to_string())).as_ref().map_err(String::as_str)
     }
 
-    /// A GDT path value (an image's `baseImage`) as an existing file: rooted as given, else under the root,
-    /// `texture_assets`, `model_export` (AP-DATA-56).
-    pub fn resolve_source_path(&self, value: &str) -> Option<PathBuf> {
+    /// Invalidates the disk-backed extras GDT index and image cache folder index (call after external or saved disk
+    /// GDT changes). Does no I/O on the calling thread.
+    pub fn invalidate_disk(&self) {
+        self.extras.invalidate();
+        self.images.invalidate_index();
+    }
+
+    /// Candidate disk paths for a GDT path value (an image's `baseImage`): rooted as given, else under the root,
+    /// `texture_assets` and `model_export` (AP-DATA-56).
+    pub fn candidate_source_paths(&self, value: &str) -> Vec<PathBuf> {
         let mut v = value.trim().trim_matches('"').replace('/', "\\");
         while v.contains("\\\\") {
             v = v.replace("\\\\", "\\");
         }
         let v = v.trim_start_matches('\\');
         if v.is_empty() {
-            return None;
+            return Vec::new();
         }
         let p = Path::new(v);
         if p.is_absolute() {
-            return p.is_file().then(|| p.to_path_buf());
+            return vec![p.to_path_buf()];
         }
         [&self.install.root, &self.install.texture_assets, &self.install.model_export]
             .into_iter()
             .map(|r| r.join(v))
+            .collect()
+    }
+
+    /// A GDT path value (an image's `baseImage`) as an existing file: rooted as given, else under the root,
+    /// `texture_assets`, `model_export` (AP-DATA-56).
+    pub fn resolve_source_path(&self, value: &str) -> Option<PathBuf> {
+        self.candidate_source_paths(value)
+            .into_iter()
             .find(|p| p.is_file())
             .map(|p| std::path::absolute(&p).unwrap_or(p))
     }

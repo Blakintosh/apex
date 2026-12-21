@@ -56,6 +56,9 @@ pub enum PersistEvent {
     Close(Vec<RecordId>),
     /// List the changed assets (the chip, Review).
     ShowChanged,
+    /// One or more `.gdt` files changed on disk or were saved; invalidate preview disk caches (`reload` also refreshes
+    /// visible previews for external changes).
+    DiskGdtsChanged { reload: bool },
 }
 
 impl EventEmitter<PersistEvent> for Persist {}

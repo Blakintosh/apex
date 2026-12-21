@@ -73,6 +73,9 @@ impl Workbench {
                     i.focus(window, cx);
                 });
             }
+            PersistEvent::DiskGdtsChanged { reload } => {
+                crate::preview::disk_gdts_changed(*reload, cx);
+            }
         }
         cx.notify();
     }

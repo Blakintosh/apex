@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use ap_gdt::parse::fold_key;
@@ -30,6 +31,7 @@ type Recording = Arc<Mutex<Vec<Dependency>>>;
 
 struct Inner {
     disk: GdtIndex,
+    disk_version: AtomicU64,
     overlay: RwLock<Overlay>,
     recordings: Mutex<Vec<Weak<Mutex<Vec<Dependency>>>>>,
 }
@@ -86,8 +88,25 @@ impl OverlayLookup {
 
     pub fn over(disk: GdtIndex) -> OverlayLookup {
         OverlayLookup {
-            inner: Arc::new(Inner { disk, overlay: RwLock::new(Overlay::default()), recordings: Mutex::new(Vec::new()) }),
+            inner: Arc::new(Inner {
+                disk,
+                disk_version: AtomicU64::new(0),
+                overlay: RwLock::new(Overlay::default()),
+                recordings: Mutex::new(Vec::new()),
+            }),
         }
+    }
+
+    /// Monotonic version of the disk GDT index, bumped on every [`OverlayLookup::invalidate_disk`].
+    pub fn disk_version(&self) -> u64 {
+        self.inner.disk_version.load(Ordering::Acquire)
+    }
+
+    /// Drops the underlying disk GDT index snapshot and bumps [`OverlayLookup::disk_version`] so caches know disk
+    /// entries (including prior misses) may have changed. Does no I/O on the calling thread.
+    pub fn invalidate_disk(&self) {
+        self.inner.disk_version.fetch_add(1, Ordering::AcqRel);
+        self.inner.disk.invalidate();
     }
 
     /// Replaces the overlay with `entries` (each asset's own fields, unmerged; the first of a name wins). An entry whose
@@ -274,5 +293,20 @@ mod tests {
         ]);
         assert!(!l.is_current(&deps));
         assert!(l.find_typed("child", "material").is_none());
+    }
+
+    #[test]
+    fn invalidate_disk_bumps_version_and_sees_new_disk_gdts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source_data");
+        std::fs::create_dir_all(&root).unwrap();
+        let l = OverlayLookup::over(GdtIndex::new(vec![root.clone()]));
+        let v0 = l.disk_version();
+        assert!(l.find_typed("added_img", "image").is_none());
+        std::fs::write(root.join("new.gdt"), "{\r\n\"added_img\" ( \"image.gdf\" )\r\n{\r\n\"baseImage\" \"a.tif\"\r\n}\r\n}\r\n").unwrap();
+        l.invalidate_disk();
+        assert!(l.disk_version() > v0);
+        let found = l.find_typed("added_img", "image").expect("new disk entry should be visible");
+        assert_eq!(found.fields.get("baseImage").map(String::as_str), Some("a.tif"));
     }
 }

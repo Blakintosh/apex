@@ -1467,7 +1467,12 @@ impl Pane {
         }
     }
 
-    /// The pane is shown again: a load cut short by `detached` starts over (the prepared-model cache makes a model
+    /// Marks this pane to reload the next time it is shown (disk GDTs changed while it was hidden).
+    pub(super) fn mark_disk_stale(&mut self) {
+        self.interrupted = true;
+    }
+
+    /// The pane is shown again: a load cut short by `detached` (or invalidated while hidden) starts over (the
     /// that got far cheap). Deferred because `Hub::set_current` calls this while the hub is leased and `reload`
     /// reaches back into the hub.
     pub fn resume(&mut self, cx: &mut Context<Self>) {

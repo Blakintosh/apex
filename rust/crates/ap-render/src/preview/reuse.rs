@@ -33,6 +33,7 @@ struct Entry {
     key: String,
     options: ModelOptions,
     prepared: Prepared,
+    disk_version: u64,
     dependencies: Vec<Dependency>,
     files: Vec<(PathBuf, Option<SystemTime>)>,
 }
@@ -59,14 +60,16 @@ impl PreparedCache {
         files: &[PathBuf],
         prepare: impl FnOnce() -> Result<PreparedModel>,
     ) -> Result<Prepared> {
+        let disk_version = lookup.disk_version();
         let hit = {
             let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
             entries
                 .iter()
                 .find(|e| e.key.eq_ignore_ascii_case(key) && e.options == *options)
-                .map(|e| (e.prepared.clone(), e.dependencies.clone(), e.files.clone()))
+                .map(|e| (e.prepared.clone(), e.disk_version, e.dependencies.clone(), e.files.clone()))
         };
-        if let Some((prepared, deps, files)) = hit
+        if let Some((prepared, entry_disk, deps, files)) = hit
+            && entry_disk == disk_version
             && lookup.is_current(&deps)
             && files.iter().all(|(p, t)| mtime(p) == *t)
         {
@@ -109,7 +112,11 @@ impl PreparedCache {
             entries.retain(|e| !(e.key.eq_ignore_ascii_case(key) && e.options == *options));
             return Ok(prepared);
         }
-        let entry = Entry { key: key.to_owned(), options: options.clone(), prepared: prepared.clone(), dependencies, files: files.collect() };
+        // Built before a disk invalidation finished: don't cache stale results over the newer disk state.
+        if lookup.disk_version() != disk_version {
+            return Ok(prepared);
+        }
+        let entry = Entry { key: key.to_owned(), options: options.clone(), prepared: prepared.clone(), disk_version, dependencies, files: files.collect() };
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries.retain(|e| !(e.key.eq_ignore_ascii_case(key) && e.options == *options));
         entries.push_front(entry);
@@ -120,6 +127,11 @@ impl PreparedCache {
     /// Forgets the prepared models of `key` (new caches appeared that its sources don't show).
     pub fn forget(&self, key: &str) {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner).retain(|e| !e.key.eq_ignore_ascii_case(key));
+    }
+
+    /// Drops every cached prepared model (e.g. after GDTs changed on disk).
+    pub fn clear(&self) {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     pub fn len(&self) -> usize {
@@ -160,9 +172,13 @@ fn source_files(data: &RenderData, e: &GdtEntry) -> Vec<PathBuf> {
     }
     if GdtEntry::is_type(gdf, "image")
         && let Some(base) = e.fields.get("baseImage").filter(|v| !v.is_empty())
-        && let Some(source) = data.resolve_source_path(base.split(',').next().unwrap_or_default())
     {
-        return vec![source];
+        let cut = base.split(',').next().unwrap_or_default();
+        return match data.resolve_source_path(cut) {
+            Some(source) => vec![source],
+            // Keep missing candidate paths so adding the source file later busts the cached model.
+            None => data.candidate_source_paths(cut),
+        };
     }
     Vec::new()
 }
@@ -318,6 +334,59 @@ mod tests {
         rig.cache.forget("K");
         assert!(rig.cache.is_empty());
         rig.get("k", &o, &[], &made);
+        assert_eq!(made.get(), 2);
+    }
+
+    #[test]
+    fn clear_and_invalidate_disk_drop_cached_models_and_missing_sources_bust_cache() {
+        let rig = rig();
+        let made = std::cell::Cell::new(0);
+        let o = ModelOptions::default();
+
+        // invalidate_disk busts reuse even when no source files or overlay entries changed.
+        let a = rig.get("k", &o, &[], &made);
+        assert!(Arc::ptr_eq(&a.model, &rig.get("k", &o, &[], &made).model));
+        assert_eq!(made.get(), 1);
+        rig.lookup.invalidate_disk();
+        let b = rig.get("k", &o, &[], &made);
+        assert!(!Arc::ptr_eq(&a.model, &b.model));
+        assert_eq!(made.get(), 2);
+
+        // clear drops every cached model.
+        rig.cache.clear();
+        assert!(rig.cache.is_empty());
+        let c = rig.get("k", &o, &[], &made);
+        assert!(!Arc::ptr_eq(&b.model, &c.model));
+        assert_eq!(made.get(), 3);
+
+        // A missing image source file's candidate path is watched, so creating it later busts the cache.
+        let img = GdtEntry {
+            name: "missing_img".into(),
+            gdf: Some("image.gdf".into()),
+            parent: None,
+            fields: HashMap::from([("baseImage".into(), "texture_assets/new_tex.tif".into())]),
+            source_file: "t.gdt".into(),
+        };
+        let candidates = source_files(&rig.data, &img);
+        assert!(!candidates.is_empty(), "missing image source still yields candidate paths");
+        assert!(candidates.iter().any(|p| p.ends_with("new_tex.tif")));
+    }
+
+    #[test]
+    fn disk_invalidation_during_prepare_prevents_caching_stale_result() {
+        let rig = rig();
+        let made = std::cell::Cell::new(0);
+        let o = ModelOptions::default();
+        let _ = rig
+            .cache
+            .reuse(&rig.data, &rig.lookup, "raced", &o, &[], || {
+                made.set(made.get() + 1);
+                rig.lookup.invalidate_disk();
+                Ok(empty_model("raced"))
+            })
+            .expect("prepared");
+        assert!(rig.cache.is_empty(), "result built before invalidate_disk must not be cached");
+        rig.get("raced", &o, &[], &made);
         assert_eq!(made.get(), 2);
     }
 }

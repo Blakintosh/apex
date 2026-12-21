@@ -81,7 +81,7 @@ fn with_sidecars(out: &mut Reread, enc: GdtEncoding) {
     }
 }
 
-fn is_sidecar(path: &Path) -> bool {
+pub(super) fn is_sidecar(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gdtx"))
 }
 
@@ -206,6 +206,7 @@ impl Persist {
         if changes.is_empty() && deleted.is_empty() {
             return;
         }
+        let gdt_changed = changes.iter().any(|c| !is_sidecar(&c.path)) || batch.deleted.iter().any(|p| !is_sidecar(p));
         if let Some(bodies) = document.read(cx).bodies.clone() {
             for c in &changes {
                 bodies.invalidate(&c.path);
@@ -219,6 +220,9 @@ impl Persist {
             cx.notify();
             report.status(|g| d.store.gdt(g).assets().len())
         });
+        if gdt_changed {
+            cx.emit(super::PersistEvent::DiskGdtsChanged { reload: true });
+        }
         self.drain_store_events(cx);
         if let Some(line) = status {
             self.note(line, cx);
