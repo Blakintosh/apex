@@ -4,10 +4,9 @@
 //!
 //! With `APEX_GDF_ORACLE` naming the dumps the C# oracle wrote over the same deffiles (no techsetdefs), it also
 //! compares every property of every schema, two overlays per type with their arranged forms, every deffile button
-//! clicked on a bare asset, and the scraped defaults of every `.awi`, field by field. With
-//! `APEX_GDF_TECHSETS_ORACLE`, material.awi runs against the C# techsetdef library's recorded answers and its schema
-//! and per-type overlays are compared too. The oracle is a small console program over Apex's own build (see the
-//! port notes); its dumps contain Activision's deffile text, so they are not committed.
+//! clicked on a bare asset, and the scraped defaults of every `.awi`, field by field. The oracle is a small console
+//! program over Apex's own build (see the port notes); its dumps contain Activision's deffile text, so they are not
+//! committed. How material.awi follows the install's techsetdefs is checked in ap-render-data (`techsets_corpus.rs`).
 
 #![allow(clippy::disallowed_methods, reason = "integration test reads a BO3 install, read only")]
 #![allow(clippy::print_stderr, reason = "the corpus numbers are the point of this test")]
@@ -17,15 +16,13 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Instant;
 
-use ap_gdf::techset::{TechsetdefLibrary, TechsetdefTweak, TweakRange};
-use ap_gdf::{CiMap, GdfRuntime, load_all};
-use common::{DirSource, diff, dump, dump_buttons, dump_defaults, dump_overlay, dump_overlays};
+use ap_gdf::{GdfRuntime, load_all};
+use common::{DirSource, diff, dump, dump_buttons, dump_defaults, dump_overlays};
 
 /// (type, entries GenerateUI registered, schema properties) from the C# `GdfSchemaLoader` over the user's install,
-/// without techsetdefs (material's techset-driven layout needs the install's ToolsGfx library, which is not ported).
+/// without techsetdefs (material's techset-driven layout needs the install's ToolsGfx library, in ap-render-data).
 const CSHARP_COUNTS: &[(&str, usize, usize)] = &[
     ("accolade", 8, 8),
     ("accoladelist", 42, 41),
@@ -223,152 +220,6 @@ fn compare_with_oracle(oracle: &str, source: &DirSource, loaded: &ap_gdf::Loaded
     eprintln!(
         "oracle: schemas, {overlays} overlays, {clicks} button runs and the defaults of {files} files identical to the C#"
     );
-}
-
-/// The techsetdef answers the C# library gave, read back from the oracle's dump.
-struct DumpLibrary {
-    categories: Vec<String>,
-    types: CiMap<Vec<String>>,
-    category_of: CiMap<String>,
-    tweaks: CiMap<Vec<TechsetdefTweak>>,
-    union: Vec<(String, TechsetdefTweak)>,
-}
-
-fn unesc(s: &str) -> Option<String> {
-    if s == "\u{2400}" {
-        return None;
-    }
-    let mut out = String::new();
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('t') => out.push('\t'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some(o) => out.push(o),
-            None => {}
-        }
-    }
-    Some(out)
-}
-
-fn tweak(f: &[&str]) -> TechsetdefTweak {
-    let range = unesc(f[6]).map(|r| {
-        let v: Vec<f64> = r.split('\u{1f}').map(|x| x.parse().unwrap_or(0.0)).collect();
-        TweakRange { min: v[0], max: v[1], step: v[2] }
-    });
-    TechsetdefTweak {
-        element: unesc(f[0]).unwrap_or_default(),
-        category: unesc(f[1]).unwrap_or_default(),
-        title: unesc(f[2]),
-        sort_index: f[3].parse().unwrap_or(0.0),
-        fields: unesc(f[4]).unwrap_or_default().split('\u{1f}').filter(|x| !x.is_empty()).map(str::to_owned).collect(),
-        default: unesc(f[5]),
-        range,
-    }
-}
-
-fn push_to<T>(map: &mut CiMap<Vec<T>>, key: &str, item: T) {
-    if !map.contains(key) {
-        map.insert(key, Vec::new());
-    }
-    if let Some(v) = map.get_mut(key) {
-        v.push(item);
-    }
-}
-
-impl DumpLibrary {
-    fn read(path: &str) -> DumpLibrary {
-        let text = std::fs::read_to_string(path).expect("the library dump reads");
-        let mut lib = DumpLibrary {
-            categories: Vec::new(),
-            types: CiMap::new(),
-            category_of: CiMap::new(),
-            tweaks: CiMap::new(),
-            union: Vec::new(),
-        };
-        for line in text.lines() {
-            let f: Vec<&str> = line.split('\t').collect();
-            match f[0] {
-                "C" => lib.categories.push(unesc(f[1]).unwrap_or_default()),
-                "T" => {
-                    let (c, t) = (unesc(f[1]).unwrap_or_default(), unesc(f[2]).unwrap_or_default());
-                    push_to(&mut lib.types, &c, t.clone());
-                    lib.category_of.insert(&t, c);
-                }
-                "W" => push_to(&mut lib.tweaks, &unesc(f[1]).unwrap_or_default(), tweak(&f[2..])),
-                "U" => lib.union.push((unesc(f[1]).unwrap_or_default(), tweak(&f[2..]))),
-                _ => {}
-            }
-        }
-        lib
-    }
-}
-
-impl TechsetdefLibrary for DumpLibrary {
-    fn material_categories(&self) -> Result<Vec<String>, String> {
-        Ok(self.categories.clone())
-    }
-    fn material_types_in(&self, category: &str) -> Result<Vec<String>, String> {
-        Ok(self.types.get(category.trim()).cloned().unwrap_or_default())
-    }
-    fn is_material_type(&self, name: &str) -> Result<bool, String> {
-        Ok(self.category_of.contains(name.trim()))
-    }
-    fn tweaks_of(&self, name: &str) -> Result<Vec<TechsetdefTweak>, String> {
-        Ok(self.tweaks.get(name.trim()).cloned().unwrap_or_default())
-    }
-    fn tweak_union(&self) -> Result<Vec<(String, TechsetdefTweak)>, String> {
-        Ok(self.union.clone())
-    }
-}
-
-/// material.awi's techsetdef host calls against the install's techsetdefs (as the C# library answered them, read
-/// from `$APEX_GDF_TECHSETS_ORACLE.library`): the material schema, and an overlay for every material type, against
-/// the C#'s. Skipped unless both `APEX_TEST_BO3` and `APEX_GDF_TECHSETS_ORACLE` are set.
-#[test]
-fn material_follows_the_techsetdefs_like_the_csharp() {
-    let (Ok(root), Ok(oracle)) = (std::env::var("APEX_TEST_BO3"), std::env::var("APEX_GDF_TECHSETS_ORACLE")) else {
-        return;
-    };
-    let library: Arc<dyn TechsetdefLibrary> = Arc::new(DumpLibrary::read(&format!("{oracle}.library")));
-    let source = DirSource { root: Path::new(&root).join("deffiles") };
-    let mut warnings = Vec::new();
-    let loaded = load_all(&source, Some(library.clone()), &mut |w| warnings.push(w.to_owned()));
-    assert!(warnings.is_empty(), "{warnings:?}");
-    let (Some(schema), Some(t)) = (loaded.schemas.get("material"), loaded.types.get("material")) else {
-        panic!("material loads");
-    };
-    let mut got = String::new();
-    common::dump_schema(schema, t.entries, &mut got);
-    let want = std::fs::read_to_string(format!("{oracle}.material")).expect("the material dump reads");
-    let d = diff(&want, &got);
-    assert!(d.is_empty(), "the material schema differs from the C#:\n{}", d.join("\n"));
-
-    let runtime = GdfRuntime::new(Some(library.clone()));
-    loaded.register_all(&runtime);
-    let mut got = String::new();
-    let mut count = 0;
-    for c in library.material_categories().unwrap_or_default() {
-        for ty in library.material_types_in(&c).unwrap_or_default() {
-            let mut seed = CiMap::new();
-            seed.insert("materialCategory", c.clone());
-            seed.insert("materialType", ty.clone());
-            let asset = format!("apex_oracle_{ty}");
-            let overlay = runtime.evaluate_overlay("material", &asset, &Arc::new(seed), schema, false);
-            let arranged = overlay.as_ref().map(|o| runtime.arrange(schema, Some(o)));
-            dump_overlay(&mut got, "material", &format!("{c}/{ty}"), overlay.as_deref(), arranged.as_deref());
-            count += 1;
-        }
-    }
-    let want = std::fs::read_to_string(format!("{oracle}.materialoverlays")).expect("the overlay dump reads");
-    let d = diff(&want, &got);
-    assert!(d.is_empty(), "material overlays differ from the C#:\n{}", d.join("\n"));
-    eprintln!("techsets: the material schema and {count} material-type overlays identical to the C#");
 }
 
 /// The install's types built on one thread and on sixteen are the same thing, warnings and their order included.

@@ -26,11 +26,11 @@ pub struct PropertyRule {
     pub choice_labels: Option<Vec<String>>,
 }
 
-/// A vector component a techsetdef tweaks on its own: the tweak's title, section, default and range in place of the
-/// vector entry's. A tweak over several components keeps them one row (`vector_key`); one over a single component
-/// is a row of its own (`vector_key` `None`).
+/// How a field a techsetdef tweak laid out reads, in place of what its deffile entry gave it. The fields of a tweak
+/// over several make one row (`vector_key`); a tweak's only field is a row of its own (`vector_key` `None`), even
+/// when the deffile added it as part of a vector.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ComponentLayout {
+pub struct TweakLayout {
     pub vector_key: Option<String>,
     pub vector_title: Option<String>,
     pub vector_part: Option<String>,
@@ -49,7 +49,8 @@ pub struct EntryLayout {
     pub order: i64,
     pub placed: bool,
     pub subgroup: String,
-    pub component: Option<ComponentLayout>,
+    /// How a techset tweak has it read; `None` when none laid it out.
+    pub tweak: Option<TweakLayout>,
 }
 
 /// The result of re-running a type's `GenerateUI` against one asset's values.
@@ -156,18 +157,16 @@ impl GdfRuntime {
 
     /// Re-runs `GenerateUI` seeded with `effective_values` (the asset's own values over its parent chain). `None`
     /// means "show everything": the type has no program, or the run failed, so a script error never hides real
-    /// data. `legacy_unadded_reads` is diagnostics only (a key read before it is added answers "", and the cache is
-    /// skipped).
+    /// data.
     pub fn evaluate_overlay(
         &self,
         type_name: &str,
         asset_name: &str,
         effective_values: &Arc<CiMap<String>>,
         schema: &Arc<AssetSchema>,
-        legacy_unadded_reads: bool,
     ) -> Option<Arc<SchemaOverlay>> {
         let reg = self.registered(type_name)?;
-        if !legacy_unadded_reads {
+        {
             let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(list) = cache.get_mut(type_name)
                 && let Some(i) = list.iter().position(|c| c.matches(&reg.program, schema, asset_name, effective_values))
@@ -179,17 +178,11 @@ impl GdfRuntime {
             }
         }
 
-        let host = Rc::new(
-            RecordingAsset::seeded(asset_name, effective_values.clone(), self.techsets.clone())
-                .with_legacy_unadded_reads(legacy_unadded_reads),
-        );
+        let host = Rc::new(RecordingAsset::seeded(asset_name, effective_values.clone(), self.techsets.clone()));
         let mut failed = false;
         interp::run(&reg.program, "GenerateUI", host.clone(), &mut |_| failed = true);
         let rec = host.take_recording();
         let overlay = if failed { None } else { build_overlay(schema, &rec).map(Arc::new) };
-        if legacy_unadded_reads {
-            return overlay;
-        }
 
         let mut reads = Vec::new();
         for e in rec.entries().filter(|e| e.value_read) {
@@ -258,11 +251,11 @@ impl GdfRuntime {
                 }
                 let rec = host.take_recording();
                 for e in rec.entries() {
-                    if e.dead || !e.enabled || !e.visible || !e.save || e.kind.is_layout() {
+                    if e.dead || !e.enabled || e.kind.is_layout() {
                         continue;
                     }
                     for name in &e.names {
-                        if wanted.contains(name) {
+                        if wanted.contains(name) && rec.shows(e, name) {
                             found.try_add(name, (key.clone(), value.clone()));
                         }
                     }
@@ -316,7 +309,7 @@ fn arrange(schema: &Arc<AssetSchema>, layout: &CiMap<EntryLayout>, placed_by_sch
             moved.label = title.clone();
             differs = true;
         }
-        if let Some(c) = &place.component {
+        if let Some(c) = &place.tweak {
             moved.vector_key = c.vector_key.clone();
             moved.vector_title = c.vector_title.clone();
             moved.vector_part = c.vector_part.clone();
@@ -353,28 +346,18 @@ pub fn build_overlay(schema: &AssetSchema, rec: &Recording) -> Option<SchemaOver
             order: rec.sort_key(e),
             placed: e.placed,
             subgroup: e.subgroup.clone(),
-            component: None,
+            tweak: None,
         };
-        for (i, name) in e.names.iter().enumerate() {
-            if name.is_empty() {
-                continue;
-            }
-            let at = match e.parts.as_ref().and_then(|p| p.get(&i)) {
-                Some(part) => rec.part_layout(part),
-                None => place.clone(),
-            };
-            layout.try_add(name, at);
-        }
-        // A conditional SetSave(false) means APE would neither display nor persist the entry: hidden.
         let options = (e.kind == crate::record::EntryKind::Combo).then(|| parse_options(&e.combo_options));
-        let rule = PropertyRule {
-            visible: e.visible && e.save,
-            enabled: e.enabled,
-            choices: options.as_ref().map(|o| o.values.clone()),
-            choice_labels: options.and_then(|o| o.labels),
-        };
         for name in e.names.iter().filter(|n| !n.is_empty()) {
-            rules.try_add(name, rule.clone());
+            layout.try_add(name, rec.tweak_layout(name).unwrap_or_else(|| place.clone()));
+            let rule = PropertyRule {
+                visible: rec.shows(e, name),
+                enabled: e.enabled,
+                choices: options.as_ref().map(|o| o.values.clone()),
+                choice_labels: options.as_ref().and_then(|o| o.labels.clone()),
+            };
+            rules.try_add(name, rule);
         }
     }
     // Entries the script did not create for this asset (an if-branch not taken) are hidden in APE.

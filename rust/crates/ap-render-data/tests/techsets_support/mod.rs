@@ -17,7 +17,7 @@ use ap_gdf::num::format_r;
 use ap_render_data::shaders::{DxbcReflection, ShaderCache, ShaderError, ShaderInputType, ShaderOrigin, reads_constant};
 use ap_render_data::techsets::{
     ElementBody, EvaluatedMaterial, GdtBinding, ImageClass, MaterialElementKind, MaterialFields, SamplerDescription,
-    StateDescription, Techset, TechsetdefLibrary, TechsetdefTweak, ToolsGfxTechnique, bind_stage, evaluate_material,
+    StateDescription, Techset, TechsetdefLibrary, ToolsGfxTechnique, bind_stage, evaluate_material,
 };
 
 pub fn fixtures() -> PathBuf {
@@ -456,45 +456,6 @@ pub fn dump_reflection(out: &mut String, dxbc: &[u8], r: &DxbcReflection) {
         }
         let _ = writeln!(out, "k\t{}\t{}\t{mask:016x}", e(&x.name), x.bind_point);
     }
-}
-
-fn tweak(t: &TechsetdefTweak) -> String {
-    let range = t.range.map_or("\u{2400}".to_owned(), |r| {
-        format!("{}\u{1f}{}\u{1f}{}", format_r(r.min), format_r(r.max), format_r(r.step))
-    });
-    [
-        e(&t.element),
-        e(&t.category),
-        esc(t.title.as_deref()),
-        format_r(t.sort_index),
-        e(&t.fields.join("\u{1f}")),
-        esc(t.default.as_deref()),
-        range,
-    ]
-    .join("\t")
-}
-
-/// The library's answers, in ap-gdf's oracle format.
-pub fn dump_library(lib: &TechsetdefLibrary) -> String {
-    let mut out = String::new();
-    let categories = lib.material_categories().unwrap();
-    for c in &categories {
-        let _ = writeln!(out, "C\t{}", e(c));
-        for t in lib.material_types_in(c).unwrap() {
-            let _ = writeln!(out, "T\t{}\t{}", e(c), e(&t));
-        }
-    }
-    for c in &categories {
-        for t in lib.material_types_in(c).unwrap() {
-            for w in lib.tweaks_of(&t).unwrap().iter() {
-                let _ = writeln!(out, "W\t{}\t{}", e(&t), tweak(w));
-            }
-        }
-    }
-    for (field, w) in lib.tweak_union().unwrap().iter() {
-        let _ = writeln!(out, "U\t{}\t{}", e(field), tweak(w));
-    }
-    out
 }
 
 /// Unescapes one dump field (`␀` is `None`).

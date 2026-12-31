@@ -154,7 +154,7 @@ pub fn dump_overlay(
                 u8::from(l.placed),
                 e(&l.subgroup)
             ));
-            if let Some(c) = &l.component {
+            if let Some(c) = &l.tweak {
                 out.push_str(&format!(
                     "\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     eo(&c.vector_key),
@@ -225,7 +225,7 @@ pub fn dump_overlays(runtime: &GdfRuntime, loaded: &Loaded) -> (String, usize) {
         }
         for (seed_name, seed) in [("empty", CiMap::new()), ("flipped", flipped)] {
             let asset = format!("apex_oracle_{name}");
-            let overlay = runtime.evaluate_overlay(name, &asset, &Arc::new(seed), schema, false);
+            let overlay = runtime.evaluate_overlay(name, &asset, &Arc::new(seed), schema);
             let arranged = overlay.as_ref().map(|o| runtime.arrange(schema, Some(o)));
             dump_overlay(&mut out, name, seed_name, overlay.as_deref(), arranged.as_deref());
             count += usize::from(overlay.is_some());
@@ -272,7 +272,7 @@ pub fn dump_buttons(runtime: &GdfRuntime, loaded: &Loaded, polls_allowed: u64) -
         let Some(schema) = loaded.schemas.get(name) else { continue };
         let asset = format!("apex_oracle_{name}");
         let empty = Arc::new(CiMap::new());
-        let Some(overlay) = runtime.evaluate_overlay(name, &asset, &empty, schema, false) else { continue };
+        let Some(overlay) = runtime.evaluate_overlay(name, &asset, &empty, schema) else { continue };
         let s = schema.clone();
         let value_of: ValueOf = Rc::new(move |k: &str| s.find(k).map(|p| p.default.clone()).unwrap_or_default());
         for g in &overlay.buttons {

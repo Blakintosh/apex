@@ -1085,7 +1085,7 @@ fn evaluate(doc: &Document, id: RecordId, schema: &Arc<AssetSchema>) -> Option<A
     for (k, v) in doc.store.effective_values(id).iter() {
         seed.insert(k, v.clone());
     }
-    doc.runtime.evaluate_overlay(rec.type_name(), rec.name(), &Arc::new(seed), schema, false)
+    doc.runtime.evaluate_overlay(rec.type_name(), rec.name(), &Arc::new(seed), schema)
 }
 
 /// What validation asks the install: loaded assets, and the ones the game ships.

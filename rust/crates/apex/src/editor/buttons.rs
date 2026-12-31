@@ -392,7 +392,7 @@ impl AssetEditor {
         let rec = doc.store.record(self.id);
         let saved = inputs.schema.as_ref().and_then(|schema| {
             doc.runtime
-                .evaluate_overlay(rec.type_name(), rec.name(), &Arc::new(after), schema, false)
+                .evaluate_overlay(rec.type_name(), rec.name(), &Arc::new(after), schema)
                 .map(|o| o.saved_off_schema.clone())
         });
         if let Some(saved) = saved {

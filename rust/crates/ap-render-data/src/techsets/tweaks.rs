@@ -227,7 +227,7 @@ impl TechsetdefLibrary {
                     title,
                     sort_index: sort,
                     fields: t.fields.clone(),
-                    default: t.default.clone(),
+                    defaults: t.defaults.clone(),
                     range: t.range,
                 },
             ));
@@ -263,9 +263,9 @@ fn net_cmp(a: f64, b: f64) -> std::cmp::Ordering {
     }
 }
 
-/// The tweaks a unit declares, sorted by sort index then declaration order.
+/// The tweaks a unit declares, sorted by sort index then declaration order. Each field is in one of them.
 pub(crate) fn collect(unit: &TechsetUnit) -> Vec<TechsetdefTweak> {
-    let mut list: Vec<TechsetdefTweak> = Vec::new();
+    let mut list: Vec<(Option<u8>, TechsetdefTweak)> = Vec::new();
     for (i, b) in unit.declarations() {
         if b.name().is_empty() || b.is_patch {
             continue;
@@ -279,23 +279,70 @@ pub(crate) fn collect(unit: &TechsetUnit) -> Vec<TechsetdefTweak> {
         let title = tweak.text("title").or(arg(1)).map(str::trim).filter(|t| !t.is_empty());
         let sort = tweak.text("sortindex").or(arg(2)).and_then(|s| parse_double(s, Style::Float)).unwrap_or(0.0);
         let refs = field_refs(&fields);
-        if refs.is_empty() {
-            continue;
-        }
-        let default = tweak.text("default").map(str::trim).filter(|d| !d.is_empty());
-        list.push(TechsetdefTweak {
-            element: b.name().to_owned(),
-            category: category.to_owned(),
-            title: title.map(str::to_owned),
-            sort_index: sort,
-            fields: refs,
-            default: default.map(str::to_owned),
-            range: parse_range(&tweak.strings("range")),
-        });
+        list.push((
+            vector_rank(&b.ty),
+            TechsetdefTweak {
+                element: b.name().to_owned(),
+                category: category.to_owned(),
+                title: title.map(str::to_owned),
+                sort_index: sort,
+                defaults: defaults_of(&tweak.strings("default"), &refs),
+                fields: refs.into_iter().map(|r| r.field).collect(),
+                range: parse_range(&tweak.strings("range")),
+            },
+        ));
     }
+    share_out(&mut list);
+    let mut list: Vec<TechsetdefTweak> = list.into_iter().map(|(_, t)| t).filter(|t| !t.fields.is_empty()).collect();
     // Stable: declaration order breaks ties.
     list.sort_by(|a, b| net_cmp(a.sort_index, b.sort_index));
     list
+}
+
+/// Where APE's `AddTechsetdefMaterialEntries` takes a number element: every float1, then float2 to float4, then uint1
+/// to uint4. `None` for the elements it takes after them (colours, bools, textures, samplers).
+fn vector_rank(ty: &str) -> Option<u8> {
+    let (base, n) = ty.strip_prefix("float").map(|n| (0, n)).or_else(|| ty.strip_prefix("uint").map(|n| (4, n)))?;
+    n.parse::<u8>().ok().filter(|n| (1..=4).contains(n)).map(|n| base + n)
+}
+
+/// Leaves each field in one tweak, the one APE shows it by, when several elements read it (`list` in declaration
+/// order). A number element skips the fields already laid out, so the first keeps them; any other element lays its
+/// field out again, so the last does (`emissiveMap1 : "emissiveMap"` moves the map from Emissive to Layer1).
+fn share_out(list: &mut [(Option<u8>, TechsetdefTweak)]) {
+    let mut turns: Vec<usize> = (0..list.len()).collect();
+    turns.sort_by_key(|&i| list[i].0.unwrap_or(u8::MAX));
+    let mut owner: HashMap<String, usize> = HashMap::new();
+    for i in turns {
+        for field in &list[i].1.fields {
+            match list[i].0 {
+                Some(_) => {
+                    owner.entry(fold(field)).or_insert(i);
+                }
+                None => {
+                    owner.insert(fold(field), i);
+                }
+            }
+        }
+    }
+    for (i, (_, t)) in list.iter_mut().enumerate() {
+        let keep: Vec<bool> = t.fields.iter().map(|f| owner.get(&fold(f)) == Some(&i)).collect();
+        let mut k = keep.iter();
+        t.fields.retain(|_| k.next() == Some(&true));
+        let mut k = keep.iter();
+        t.defaults.retain(|_| k.next() == Some(&true));
+    }
+}
+
+/// Each field's default: the value of its component (`default = "1.0", "0.17"`), or the only value given for them all.
+/// Empty when any field has none.
+fn defaults_of(given: &[String], refs: &[FieldRef]) -> Vec<String> {
+    let at = |r: &FieldRef| match given {
+        [one] => Some(one),
+        many => many.get(r.component),
+    };
+    let found = refs.iter().map(|r| at(r).map(|d| d.trim().to_owned()).filter(|d| !d.is_empty()));
+    found.collect::<Option<Vec<_>>>().unwrap_or_default()
 }
 
 fn parse_range(parts: &[String]) -> Option<TweakRange> {
@@ -307,32 +354,39 @@ fn parse_range(parts: &[String]) -> Option<TweakRange> {
     Some(TweakRange { min, max, step: if step.is_nan() { 0.0 } else { step } })
 }
 
+/// A GDT field an element reads, and the component that reads it (0 for one that isn't a vector's).
+struct FieldRef {
+    field: String,
+    component: usize,
+}
+
 /// The GDT fields an element reads through its value fields, in order, once each ignoring case (its tweak left out).
-fn field_refs(f: &TsFields) -> Vec<String> {
-    fn walk(v: &TsValue, out: &mut Vec<String>) {
+fn field_refs(f: &TsFields) -> Vec<FieldRef> {
+    fn walk(v: &TsValue, component: usize, out: &mut Vec<FieldRef>) {
         match v.kind {
-            ValueKind::GdtRef => add(&v.text, out),
-            ValueKind::String => gdt_refs(&v.text).iter().for_each(|r| add(&r.field, out)),
+            ValueKind::GdtRef => add(&v.text, component, out),
+            ValueKind::String => gdt_refs(&v.text).iter().for_each(|r| add(&r.field, component, out)),
             ValueKind::Call if v.text != "Tweak" => {
-                v.args.iter().for_each(|a| walk(a, out));
+                v.args.iter().for_each(|a| walk(a, component, out));
                 // The block form: image = Image() { map = <field, $default> }.
                 for st in v.body.iter().flatten() {
-                    st.values.iter().for_each(|sv| walk(sv, out));
+                    st.values.iter().for_each(|sv| walk(sv, component, out));
                 }
             }
             _ => {}
         }
     }
-    fn add(field: &str, out: &mut Vec<String>) {
+    fn add(field: &str, component: usize, out: &mut Vec<FieldRef>) {
         let field = field.trim();
-        if !field.is_empty() && !out.iter().any(|f| eq_ignore_case(f, field)) {
-            out.push(field.to_owned());
+        if !field.is_empty() && !out.iter().any(|r| eq_ignore_case(&r.field, field)) {
+            out.push(FieldRef { field: field.to_owned(), component });
         }
     }
     let mut result = Vec::new();
     for key in f.keys().iter().filter(|k| *k != "tweak") {
+        let component = ["x", "y", "z", "w"].iter().position(|c| c == key).unwrap_or(0);
         for v in f.all(key) {
-            walk(v, &mut result);
+            walk(v, component, &mut result);
         }
     }
     result

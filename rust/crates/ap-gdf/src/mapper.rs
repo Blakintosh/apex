@@ -4,12 +4,10 @@
 //! to Text, with a tailored editor for Color, FileCombo, BoneCombo and line-list Text entries.
 
 use crate::ci::{CiSet, eq_ignore_case};
-use crate::record::{EntryKind, RecordedEntry, Recording};
+use crate::record::{EntryKind, RecordedEntry, Recording, part_name};
 use crate::schema::{AssetSchema, PropertyDef, PropertyFileKind, PropertyKind, PropertyTextEditor};
 use crate::text::{clean_title, humanize};
 use crate::value::Scalar;
-
-const VECTOR_SUFFIX: [&str; 4] = ["X", "Y", "Z", "W"];
 
 /// The models whose tags hideTags hides: a weapon's gun model (its world model without one), an attachment's first
 /// view or world model. The first that holds a value offers its bones.
@@ -42,8 +40,7 @@ fn map_vector(e: &RecordedEntry, seen: &mut CiSet, props: &mut Vec<PropertyDef>)
         if key.is_empty() || !seen.add(key) {
             continue;
         }
-        let suffix = component_label(e, i)
-            .unwrap_or_else(|| VECTOR_SUFFIX.get(i).map_or_else(|| (i + 1).to_string(), |s| (*s).to_owned()));
+        let suffix = component_label(e, i).unwrap_or_else(|| part_name(i));
         let label = format!("{} {suffix}", title.clone().unwrap_or_else(|| humanize(key)));
         let mut p =
             PropertyDef::new(key, &label, &e.category, PropertyKind::Number, e.tool_tip.as_deref().unwrap_or(""));

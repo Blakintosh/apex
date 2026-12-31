@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use ap_render_data::shaders::{ShaderCache, ShaderCachePaths, ShaderCachePolicy};
 use ap_render_data::techsets::{MaterialType, TechsetdefLibrary, evaluate_material};
-use techsets_support::{diff, dump_bindings, dump_evaluation, dump_library, dump_techset, e, unesc};
+use techsets_support::{diff, dump_bindings, dump_evaluation, dump_techset, e, unesc};
 
 struct Corpus {
     lib: TechsetdefLibrary,
@@ -153,11 +153,10 @@ fn accept_osg5_bindings(want: &str, got: &str) -> (String, usize) {
     (out, fixed)
 }
 
-/// The material editor's answers (categories, types, tweaks, the every-type layout): what `ap-gdf`'s material
-/// overlays are computed from, so equal answers give the C#'s overlays (ap-gdf's corpus test checks those against
-/// the same answers recorded from the C#).
+/// The material editor's answers over an install: the categories, the every-type layout, and material.awi through
+/// ap-gdf's trait.
 #[test]
-fn the_material_editor_answers_like_the_csharp() {
+fn the_material_editor_answers_over_an_install() {
     let Ok(root) = std::env::var("APEX_TEST_BO3") else { return };
     let c = corpus(&root);
     let clock = std::time::Instant::now();
@@ -172,16 +171,81 @@ fn the_material_editor_answers_like_the_csharp() {
     }
     // The Material section's first field is titled as most techsetdefs title it.
     assert!(union.iter().any(|(f, t)| f == "colorMap" && t.title.as_deref() == Some("Color Map")), "colorMap's union title");
-
-    // material.awi through ap-gdf's trait, as the deffile host calls see it.
-    let gdf: Arc<dyn ap_gdf::techset::TechsetdefLibrary> = Arc::new(TechsetdefLibrary::new(c.lib.root()).unwrap());
-    assert_eq!(ap_gdf::techset::new_material_type(Some(gdf.as_ref())).as_deref(), Some("lit"));
+    let gdf: &dyn ap_gdf::techset::TechsetdefLibrary = &c.lib;
+    assert_eq!(ap_gdf::techset::new_material_type(Some(gdf)).as_deref(), Some("lit"));
     assert!(gdf.is_material_type(" LIT ").unwrap());
+}
 
-    let Ok(oracle) = std::env::var("APEX_RENDER_DATA_ORACLE") else { return };
-    let want = std::fs::read_to_string(format!("{oracle}.library")).unwrap();
-    let got = dump_library(&c.lib);
-    let d = diff(&want, &got, 40);
-    assert!(d.is_empty(), "the library answers differently from the C#:\n{}", d.join("\n"));
-    eprintln!("library: {} answers identical to the C#", got.lines().count());
+/// The deffiles folder holding only material.awi (and what it includes).
+struct MaterialDeffile(std::path::PathBuf);
+
+impl ap_gdf::Source for MaterialDeffile {
+    fn read(&self, relative: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.0.join(relative)).ok()
+    }
+    fn files(&self) -> Vec<String> {
+        vec!["material.awi".to_owned()]
+    }
+}
+
+/// Every material type's form over an install: each field a tweak reads shows in the tweak's section under its title,
+/// a tweak's number fields sit together as one row, and no `cg` component shows that no tweak reads (GitHub #3).
+#[test]
+fn every_material_type_shows_its_tweaks_fields_as_titled() {
+    let Ok(root) = std::env::var("APEX_TEST_BO3") else { return };
+    let root = Path::new(&root);
+    let lib = Arc::new(TechsetdefLibrary::new(&root.join("share").join("raw").join("techsetdefs_stable_toolsgfx")).unwrap());
+    let gdf: Arc<dyn ap_gdf::techset::TechsetdefLibrary> = lib.clone();
+    let mut warnings = Vec::new();
+    let source = MaterialDeffile(root.join("deffiles"));
+    let loaded = ap_gdf::load_all(&source, Some(gdf.clone()), &mut |w| warnings.push(w.to_owned()));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let runtime = ap_gdf::GdfRuntime::new(Some(gdf));
+    loaded.register_all(&runtime);
+    let schema = loaded.schemas.get("material").unwrap();
+
+    let (mut wrong, mut types, mut rows) = (Vec::new(), 0, 0);
+    for category in lib.material_categories().unwrap() {
+        for ty in lib.material_types_in(&category).unwrap() {
+            types += 1;
+            let mut seed = ap_gdf::CiMap::new();
+            seed.insert("materialCategory", category.clone());
+            seed.insert("materialType", ty.clone());
+            let overlay = runtime.evaluate_overlay("material", "m", &Arc::new(seed), schema).unwrap();
+            let form = runtime.arrange(schema, Some(&overlay));
+            let shown: Vec<&ap_gdf::PropertyDef> =
+                form.properties.iter().filter(|p| overlay.rules.get(&p.key).is_some_and(|r| r.visible)).collect();
+            let tweaks = lib.tweaks_of(&ty).unwrap();
+            for t in tweaks.iter() {
+                // A field material.awi never adds can't show, in APE either.
+                let fields: Vec<&String> = t.fields.iter().filter(|f| schema.find(f).is_some()).collect();
+                let place = |f: &&String| shown.iter().position(|p| p.key.eq_ignore_ascii_case(f));
+                let Some(at) = fields.iter().map(place).collect::<Option<Vec<usize>>>() else {
+                    wrong.push(format!("{ty}: {} ({fields:?}) isn't all shown", t.element));
+                    continue;
+                };
+                if at.windows(2).any(|w| w[1] != w[0] + 1) {
+                    wrong.push(format!("{ty}: {} ({fields:?}) is scattered", t.element));
+                }
+                for &i in &at {
+                    let p = shown[i];
+                    let title = if at.len() > 1 { p.vector_title.as_deref() } else { Some(p.label.as_str()) };
+                    if t.title.is_some() && title != t.title.as_deref() {
+                        wrong.push(format!("{ty}: {} reads {title:?}, not {:?}", p.key, t.title));
+                    }
+                    if p.vector_key != shown[at[0]].vector_key || (at.len() > 1) != p.vector_key.is_some() {
+                        wrong.push(format!("{ty}: {} isn't in {}'s row", p.key, t.element));
+                    }
+                }
+                rows += 1;
+            }
+            for p in shown.iter().filter(|p| p.key.starts_with("cg") && p.key.contains('_')) {
+                if !tweaks.iter().any(|t| t.fields.iter().any(|f| f.eq_ignore_ascii_case(&p.key))) {
+                    wrong.push(format!("{ty}: {} shows but no tweak reads it", p.key));
+                }
+            }
+        }
+    }
+    eprintln!("materials: {rows} tweak rows over {types} types");
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
 }

@@ -25,10 +25,11 @@ pub struct TechsetdefTweak {
     /// The tweak's title; `None` when it gives none (samplers keep the deffile's titles).
     pub title: Option<String>,
     pub sort_index: f64,
-    /// GDT fields the element reads, first to last.
+    /// The GDT fields this tweak lays out, in the element's component order. A field belongs to one tweak of a
+    /// material type, so one that another element's tweak took is not listed.
     pub fields: Vec<String>,
-    /// What a new material starts with; `None` when the tweak gives none.
-    pub default: Option<String>,
+    /// What each of `fields` starts with in a new material; empty when the tweak gives none.
+    pub defaults: Vec<String>,
     pub range: Option<TweakRange>,
 }
 
@@ -86,7 +87,7 @@ pub(crate) mod fake {
             title: title.map(Into::into),
             sort_index: sort,
             fields: fields.iter().map(|f| (*f).to_owned()).collect(),
-            default: None,
+            defaults: Vec::new(),
             range: None,
         }
     }

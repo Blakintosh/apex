@@ -13,8 +13,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 pub use self::control::{EntryControl, EntryVariable};
-pub use self::entry::{ComponentPlace, EntryKind, RecordedButton, RecordedEntry, Recording};
+pub use self::entry::{EntryKind, FieldPlace, RecordedButton, RecordedEntry, Recording, RowPart};
 
+pub(crate) use self::techsets::part_name;
 use crate::ci::CiMap;
 use crate::techset::TechsetdefLibrary;
 use crate::value::{Host, HostError, Scalar, Value};
@@ -24,7 +25,6 @@ pub struct RecordingAsset {
     name: String,
     seed: Option<Arc<CiMap<String>>>,
     techsets: Option<Arc<dyn TechsetdefLibrary>>,
-    legacy_unadded_reads: bool,
     pub(crate) state: RefCell<Recording>,
 }
 
@@ -40,7 +40,6 @@ impl RecordingAsset {
             name: "default".to_owned(),
             seed: None,
             techsets,
-            legacy_unadded_reads: false,
             state: RefCell::default(),
         }
     }
@@ -52,16 +51,8 @@ impl RecordingAsset {
             name: name.to_owned(),
             seed: Some(seed),
             techsets,
-            legacy_unadded_reads: false,
             state: RefCell::default(),
         }
-    }
-
-    /// Diagnostics only: a key read before its entry is added answers "" (the behaviour before such reads got the
-    /// saved value).
-    pub fn with_legacy_unadded_reads(mut self, on: bool) -> Self {
-        self.legacy_unadded_reads = on;
-        self
     }
 
     /// The default-state run builds the static schema.
@@ -180,9 +171,6 @@ impl RecordingAsset {
     /// A key read before its entry was added: the asset's saved value (a seeded run), recording the read.
     fn unregistered(&self, a: &[Value]) -> Option<String> {
         let seed = self.seed.as_ref()?;
-        if self.legacy_unadded_reads {
-            return None;
-        }
         let name = arg_str(a, 0)?;
         self.state.borrow_mut().unregistered_reads.add(&name);
         seed.get(&name).cloned()
@@ -310,6 +298,10 @@ impl Host for RecordingAsset {
                     if let Some(&i) = st.by_name.get(&name) {
                         st.arena[i].visible = true;
                         st.arena[i].placed = true;
+                        // Shown again after the tweaks laid it out: this place is the later word.
+                        for n in st.arena[i].names.clone() {
+                            st.tweaked.remove(&n);
+                        }
                         let path = st.category_path.clone();
                         st.file(i, &path);
                     }

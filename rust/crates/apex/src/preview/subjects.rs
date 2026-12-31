@@ -66,7 +66,7 @@ pub fn subjects_in(doc: &crate::document::Document, tab: RecordId, has_install: 
         for (k, v) in store.effective_values(tab).iter() {
             seed.insert(k, v.clone());
         }
-        doc.runtime.evaluate_overlay(rec.type_name(), rec.name(), &std::sync::Arc::new(seed), schema, false)
+        doc.runtime.evaluate_overlay(rec.type_name(), rec.name(), &std::sync::Arc::new(seed), schema)
     });
     subjects_hiding(store, tab, has_install, own, &|key| overlay.as_ref().and_then(|o| o.rules.get(key)).is_some_and(|r| !r.visible))
 }

@@ -164,7 +164,7 @@ fn showcase_overlay_follows_the_asset() {
     let mut seed = CiMap::new();
     seed.insert("enabled", "0".to_owned());
     let seed = Arc::new(seed);
-    let Some(o) = rt.evaluate_overlay("showcase", "my_asset", &seed, s, false) else { panic!("an overlay") };
+    let Some(o) = rt.evaluate_overlay("showcase", "my_asset", &seed, s) else { panic!("an overlay") };
     let rule = |k: &str| o.rules.get(k).unwrap_or_else(|| panic!("a rule for {k}"));
     assert!(!rule("advancedValue").visible, "an entry the run didn't add is hidden");
     assert!(!rule("spread").enabled);
@@ -173,12 +173,12 @@ fn showcase_overlay_follows_the_asset() {
     assert!(o.affected_by("ENABLED") && o.affected_by("spread") && !o.affected_by("fx"));
     assert_eq!(o.buttons.len(), 1);
     // The same reads (and, since the script asked, the same name) reuse the overlay; another name doesn't.
-    let again = rt.evaluate_overlay("showcase", "my_asset", &seed, s, false);
+    let again = rt.evaluate_overlay("showcase", "my_asset", &seed, s);
     assert!(again.as_ref().is_some_and(|a| Arc::ptr_eq(a, &o)));
-    let other = rt.evaluate_overlay("showcase", "other_asset", &seed, s, false);
+    let other = rt.evaluate_overlay("showcase", "other_asset", &seed, s);
     assert!(other.as_ref().is_some_and(|a| !Arc::ptr_eq(a, &o)));
     // An unknown type has no overlay.
-    assert!(rt.evaluate_overlay("nope", "x", &seed, s, false).is_none());
+    assert!(rt.evaluate_overlay("nope", "x", &seed, s).is_none());
     // Enablers: setting `enabled` to 1 enables spread.
     let found = rt.find_enablers(
         "showcase",
@@ -266,7 +266,7 @@ impl Clicker {
     }
 
     fn button(&self, label: &str) -> DeffileButton {
-        let o = self.rt.evaluate_overlay("apextest", "apextest_one", &Arc::new(CiMap::new()), &self.schema, false);
+        let o = self.rt.evaluate_overlay("apextest", "apextest_one", &Arc::new(CiMap::new()), &self.schema);
         let groups = o.map(|o| o.buttons.clone()).unwrap_or_default();
         groups
             .iter()
@@ -306,7 +306,7 @@ impl Clicker {
 #[test]
 fn shots_button_question_and_message() {
     let c = Clicker::new();
-    let o = c.rt.evaluate_overlay("apextest", "apextest_one", &Arc::new(CiMap::new()), &c.schema, false);
+    let o = c.rt.evaluate_overlay("apextest", "apextest_one", &Arc::new(CiMap::new()), &c.schema);
     let o = o.unwrap_or_else(|| panic!("an overlay"));
     let reset = &o.buttons[0];
     // "question: one group added twice keeps both buttons", sitting above the next property in its section.

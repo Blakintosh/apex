@@ -1,11 +1,11 @@
 //! What a `GenerateUI` run records: one [`RecordedEntry`] per `AddEntry_*` call, with everything the chained
 //! modifiers set on it, and the bookkeeping that files entries into sections ([`Recording`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::ci::{CiMap, CiSet};
-use crate::runtime::{ComponentLayout, EntryLayout};
+use crate::runtime::{TweakLayout, EntryLayout};
 use crate::techset::TweakRange;
 use crate::text::clean_title;
 use crate::value::Scalar;
@@ -45,19 +45,28 @@ impl EntryKind {
     }
 }
 
-/// A vector component a techsetdef tweak files on its own: its section and place there, and how it reads.
+/// Where a techsetdef tweak files one GDT field of a material, and how it reads there. This is per field, not per
+/// entry: a tweak's row takes its fields from wherever the deffile added them (two floats, or the end of one `cg`
+/// vector and the start of the next), and one vector's components go to several tweaks.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ComponentPlace {
+pub struct FieldPlace {
     pub category: String,
     pub subgroup: String,
     pub order: i32,
     pub title: Option<String>,
-    /// "X".."W", or the component's 1-based number past the fourth.
-    pub part: String,
-    /// The vector's key plus the tweak's element when the tweak reads several components (they stay one row).
-    pub vector_key: Option<String>,
+    /// The row it shares with the tweak's other fields; `None` when it is the tweak's only one.
+    pub row: Option<RowPart>,
     pub default: Option<String>,
     pub range: Option<TweakRange>,
+}
+
+/// A field's part in a tweak's row of several.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowPart {
+    /// The row's first field and its element: the same for every part, and no other row's.
+    pub key: String,
+    /// "X".."W", or the part's 1-based number past the fourth.
+    pub name: String,
 }
 
 /// One button of a ButtonGroup: `.AddButton( "Add Item", "", "void AddItem( asset Asset, const string& params )", "4" )`.
@@ -109,11 +118,10 @@ pub struct RecordedEntry {
     pub value_read: bool,
     /// Place within its section: registration order, or its techset tweak's.
     pub order: i32,
-    /// `ShowEntry` or a techset tweak filed it, rather than where it was registered.
+    /// `ShowEntry` or the schema run's techset layout filed it, rather than where it was registered.
     pub placed: bool,
     /// Combo options the host computes per asset (`GetTechsetdefTypes`): no static list.
     pub options_per_asset: bool,
-    pub parts: Option<BTreeMap<usize, ComponentPlace>>,
     pub buttons: Option<Vec<RecordedButton>>,
 }
 
@@ -149,7 +157,6 @@ impl RecordedEntry {
             order: 0,
             placed: false,
             options_per_asset: false,
-            parts: None,
             buttons: None,
         }
     }
@@ -170,6 +177,9 @@ pub struct Recording {
     pub(crate) by_name: CiMap<usize>,
     pub(crate) category_path: String,
     pub(crate) order: i32,
+    /// The fields a material type's tweaks laid out. Each overrides its entry's own place; an entry with some fields
+    /// here shows only those (see [`Recording::shows`]).
+    pub(crate) tweaked: CiMap<FieldPlace>,
     /// When each section first received an entry: sections appear in that order.
     pub(crate) section_rank: HashMap<String, i32>,
     /// Option strings `GetTechsetdefTypes` handed out, by identity.
@@ -204,30 +214,38 @@ impl Recording {
         (self.rank(&e.category) << 32) | i64::from(e.order as u32)
     }
 
-    /// The layout of a component filed on its own: its tweak's section and order, title, default and range.
-    pub fn part_layout(&self, part: &ComponentPlace) -> EntryLayout {
-        let title = match (&part.vector_key, &part.title) {
-            (None, t) => t.clone(),
-            (Some(_), Some(t)) => Some(format!("{t} {}", part.part)),
-            (Some(_), None) => None,
+    /// The layout a tweak gave `field`, or `None` when none did: the tweak's section and order, title, default and
+    /// range.
+    pub fn tweak_layout(&self, field: &str) -> Option<EntryLayout> {
+        let place = self.tweaked.get(field)?;
+        let title = match (&place.row, &place.title) {
+            (Some(row), Some(t)) => Some(format!("{t} {}", row.name)),
+            (_, t) => t.clone(),
         };
-        let range = part.range;
-        EntryLayout {
-            category: part.category.clone(),
+        let range = place.range;
+        Some(EntryLayout {
+            category: place.category.clone(),
             title,
-            order: (self.rank(&part.category) << 32) | i64::from(part.order as u32),
+            order: (self.rank(&place.category) << 32) | i64::from(place.order as u32),
             placed: true,
-            subgroup: part.subgroup.clone(),
-            component: Some(ComponentLayout {
-                vector_key: part.vector_key.clone(),
-                vector_title: if part.vector_key.is_some() { part.title.clone() } else { None },
-                vector_part: Some(part.part.clone()),
-                default: part.default.clone(),
+            subgroup: place.subgroup.clone(),
+            tweak: Some(TweakLayout {
+                vector_key: place.row.as_ref().map(|r| r.key.clone()),
+                vector_title: place.row.as_ref().and(place.title.clone()),
+                vector_part: place.row.as_ref().map(|r| r.name.clone()),
+                default: place.default.clone(),
                 min: range.map(|r| r.min),
                 max: range.map(|r| r.max),
                 step: range.filter(|r| r.step > 0.0).map(|r| r.step),
             }),
-        }
+        })
+    }
+
+    /// True when the form shows `name`, one of `e`'s keys. APE takes a vector apart once a tweak claims any of it: the
+    /// components no tweak claims aren't the material type's, so they hide. An entry with `SetSave(false)` hides too: APE
+    /// neither displays nor persists it.
+    pub fn shows(&self, e: &RecordedEntry, name: &str) -> bool {
+        e.visible && e.save && (self.tweaked.contains(name) || !e.names.iter().any(|n| self.tweaked.contains(n)))
     }
 
     /// Files an entry under `path` ("Section.Sub"): its section and subgroup, ranking the section on first use.

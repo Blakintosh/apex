@@ -382,7 +382,7 @@ fn ap_data_91_categories_types_and_tweaks() {
             ("glossRange", "Surface.Gloss", Some("Gloss Range"), 20.0, vec!["glossRangeMin", "glossRangeMax"])
         ]
     );
-    assert_eq!(tweaks[2].default.as_deref(), Some("1 1 1 1"));
+    assert_eq!(tweaks[2].defaults, ["1 1 1 1"]);
     let r = tweaks[4].range.unwrap();
     assert_eq!((r.min, r.max, r.step), (0.0, 1.0, 0.01));
     assert!(lib.tweaks_of("color_base").unwrap().is_empty(), "not a material type");
@@ -394,6 +394,41 @@ fn ap_data_91_categories_types_and_tweaks() {
     let filter = &union.iter().find(|(f, _)| f == "filterColor").unwrap().1;
     assert_eq!(filter.sort_index, 2.0, "a sampler's second field takes the next index");
     assert!(union.iter().any(|(f, t)| f == "decalMap" && t.category == "Decal"));
+}
+
+/// APE's `AddTechsetdefMaterialEntries`: which tweak lays out a field that several elements read, and which default
+/// each component takes.
+#[test]
+fn a_field_belongs_to_the_tweak_ape_shows_it_by() {
+    let root = tree(
+        "tweak-owners",
+        &[(
+            "types/layers.techsetdef",
+            r#"Globals() { category = "Geometry" }
+Texture( "emissiveMap" ) { image = Image( <colorMap00> ) tweak = Tweak( "Emissive", "Emissive Map", "0" ) }
+Texture( "emissiveMap1" ) : "emissiveMap" { tweak = Tweak( "Layer1", "Emissive Map", "10" ) }
+Texture( "emissiveMap2" ) { image = Image( <colorMap01> ) tweak = Tweak( "Layer2", "Emissive Map", "10" ) }
+float2( "scale" ) { x = <cg00_x> y = <cg00_y> tweak = Tweak() { category = "Layer1" title = "Scale" sortindex = "20" default = "1.0", "0.17" } }
+float1( "scaleX" ) { x = <cg00_x> tweak = Tweak() { category = "Layer2" title = "Scale X" sortindex = "30" default = "3.0" } }
+float2( "zoom" ) { x = "1" y = <cg00_z> tweak = Tweak() { category = "Layer2" title = "Zoom" sortindex = "40" default = "5", "6" } }
+float2( "same" ) { x = <cg01_x> y = <cg01_y> tweak = Tweak() { category = "Layer2" title = "Same" sortindex = "50" default = "7" } }
+"#,
+        )],
+    );
+    let tweaks = TechsetdefLibrary::new(&root).unwrap().tweaks_of("layers").unwrap();
+    let rows: Vec<(&str, String, String)> =
+        tweaks.iter().map(|t| (t.element.as_str(), t.fields.join(" "), t.defaults.join(" "))).collect();
+    let want = [
+        // The last texture to read a map lays it out, so Emissive keeps nothing and Layer1 comes before Layer2.
+        ("emissiveMap1", "colorMap00", ""),
+        ("emissiveMap2", "colorMap01", ""),
+        // The first number element keeps a field, and every float1 comes before any float2.
+        ("scale", "cg00_y", "0.17"),
+        ("scaleX", "cg00_x", "3.0"),
+        ("zoom", "cg00_z", "6"),
+        ("same", "cg01_x cg01_y", "7 7"),
+    ];
+    assert_eq!(rows, want.map(|(e, f, d)| (e, f.to_owned(), d.to_owned())));
 }
 
 #[test]

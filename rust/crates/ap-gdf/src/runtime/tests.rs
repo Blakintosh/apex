@@ -52,7 +52,7 @@ fn keys(s: &AssetSchema) -> Vec<String> {
 fn overlay_rules_and_read_set() {
     let (rt, schema) = setup(SRC);
     assert!(rt.has("T") && !rt.has("other"));
-    let o = rt.evaluate_overlay("t", "a", &seed(&[("full", "0")]), &schema, false).unwrap();
+    let o = rt.evaluate_overlay("t", "a", &seed(&[("full", "0")]), &schema).unwrap();
     assert!(!o.rules.get("b").unwrap().visible, "not added for this asset: hidden");
     assert!(o.rules.get("full").unwrap().visible);
     assert_eq!(o.rules.get("pick").unwrap().choices.as_deref(), Some(&["1".to_owned(), "2".to_owned()][..]));
@@ -65,24 +65,21 @@ fn overlay_rules_and_read_set() {
 #[test]
 fn overlays_are_cached_by_what_the_run_read() {
     let (rt, schema) = setup(SRC);
-    let first = rt.evaluate_overlay("t", "a", &seed(&[("full", "1"), ("pick", "1")]), &schema, false).unwrap();
+    let first = rt.evaluate_overlay("t", "a", &seed(&[("full", "1"), ("pick", "1")]), &schema).unwrap();
     // `pick` was never read, and the script never asked the name: the same overlay answers.
-    let again = rt.evaluate_overlay("t", "other", &seed(&[("full", "1"), ("pick", "2")]), &schema, false).unwrap();
+    let again = rt.evaluate_overlay("t", "other", &seed(&[("full", "1"), ("pick", "2")]), &schema).unwrap();
     assert!(Arc::ptr_eq(&first, &again));
     assert_eq!(cached_count(&rt, "t"), 1);
     // A read key that differs is a new run.
-    let moved = rt.evaluate_overlay("t", "a", &seed(&[("where", "moved")]), &schema, false).unwrap();
+    let moved = rt.evaluate_overlay("t", "a", &seed(&[("where", "moved")]), &schema).unwrap();
     assert!(!Arc::ptr_eq(&first, &moved));
     assert_eq!(cached_count(&rt, "t"), 2);
     // A failed run is "show everything", and is cached too.
-    assert!(rt.evaluate_overlay("t", "a", &seed(&[("where", "fail")]), &schema, false).is_none());
+    assert!(rt.evaluate_overlay("t", "a", &seed(&[("where", "fail")]), &schema).is_none());
     assert_eq!(cached_count(&rt, "t"), 3);
     for i in 0..10 {
-        rt.evaluate_overlay("t", "a", &seed(&[("where", &format!("w{i}"))]), &schema, false);
+        rt.evaluate_overlay("t", "a", &seed(&[("where", &format!("w{i}"))]), &schema);
     }
-    assert_eq!(cached_count(&rt, "t"), CACHED_PER_TYPE);
-    // Diagnostics runs skip the cache.
-    rt.evaluate_overlay("t", "a", &seed(&[("where", "legacy")]), &schema, true);
     assert_eq!(cached_count(&rt, "t"), CACHED_PER_TYPE);
     // Registering again drops the type's overlays; reset forgets everything.
     rt.register("t", Arc::new(Program::default()), &[]);
@@ -96,12 +93,12 @@ fn arrange_follows_the_run() {
     let (rt, schema) = setup(SRC);
     assert_eq!(keys(&schema), ["full:A", "b:A", "c:A", "d:A", "late:B", "where:B", "pick:B"]);
     // The default state: nothing moves, so the schema itself comes back.
-    let o = rt.evaluate_overlay("t", "a", &seed(&[]), &schema, false).unwrap();
+    let o = rt.evaluate_overlay("t", "a", &seed(&[]), &schema).unwrap();
     assert!(Arc::ptr_eq(&rt.arrange(&schema, Some(&o)), &schema));
     assert!(Arc::ptr_eq(&rt.arrange(&schema, None), &schema));
     // ShowEntry moves b to Z (and what follows is registered there); late, which the schema run placed, keeps the
     // schema's section and goes last.
-    let o = rt.evaluate_overlay("t", "a", &seed(&[("where", "moved")]), &schema, false).unwrap();
+    let o = rt.evaluate_overlay("t", "a", &seed(&[("where", "moved")]), &schema).unwrap();
     let arranged = rt.arrange(&schema, Some(&o));
     assert_eq!(keys(&arranged), ["full:A", "c:A", "d:A", "b:Z", "where:Z", "pick:Z", "late:B"]);
     // Computed once per overlay.
@@ -115,8 +112,8 @@ fn a_run_that_drops_most_entries_fails_open() {
          if ( Asset.GetEntryBool( \"on\" ) ) { for ( int i = 0; i < 6; i++ ) Asset.AddEntry_String( \"k\" + i, \"\" ); } }",
     );
     assert_eq!(schema.properties.len(), 7);
-    assert!(rt.evaluate_overlay("t", "a", &seed(&[("on", "0")]), &schema, false).is_none());
-    assert!(rt.evaluate_overlay("t", "a", &seed(&[("on", "1")]), &schema, false).is_some());
+    assert!(rt.evaluate_overlay("t", "a", &seed(&[("on", "0")]), &schema).is_none());
+    assert!(rt.evaluate_overlay("t", "a", &seed(&[("on", "1")]), &schema).is_some());
 }
 
 #[test]
